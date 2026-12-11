@@ -1334,8 +1334,9 @@ def ui_execution_off():
         row(FP + "/n_mem2").click()
         page.wait_for_selector('section.tag-doc', timeout=8000)
         record("an open tag is read-only with a note and Save disabled",
-               page.locator(".tag-doc-note").count() == 1 and page.locator(".tag-doc-save").is_disabled()
-               and page.locator(".tag-form-section-body[disabled]").count() >= 1, page.locator(".tag-doc-note").count())
+               until(lambda: page.locator(".tag-doc-note").count() == 1 and page.locator(".tag-doc-save").is_disabled()
+                     and page.locator(".tag-form-section-body[disabled]").count() >= 1, 6) is True,
+               {"note": page.locator(".tag-doc-note").count(), "sections": page.locator(".tag-form-section-body[disabled]").count()})
         row(FP + "/n_mem2").click()
         page.keyboard.press("F2")
         page.keyboard.press("Delete")
