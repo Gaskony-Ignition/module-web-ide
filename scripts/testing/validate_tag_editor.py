@@ -1018,8 +1018,12 @@ def tree_checks():
     record("renaming to the same name is refused as you type", dialog().locator("button[type=submit]").is_disabled())
     fill_dialog("n_mem2")
     record("Rename (menu) renames on the gateway", until(lambda: exists(FP + "/n_mem2") and not exists(FP + "/n_mem"), 8) is True)
-    record("...the tree shows the new name and the open tab followed it",
-           row(FP + "/n_mem2").count() == 1 and row(FP + "/n_mem").count() == 0 and "n_mem2" in tabs() and "n_mem" not in tabs(), tabs())
+    # The gateway having the new name (above) does not mean the tree has re-rendered yet: wait for the
+    # state being asserted, and report what was actually there if it never arrives.
+    def renamed_in_ui():
+        return row(FP + "/n_mem2").count() == 1 and row(FP + "/n_mem").count() == 0 and "n_mem2" in tabs() and "n_mem" not in tabs()
+    record("...the tree shows the new name and the open tab followed it", until(renamed_in_ui, 8) is True,
+           [row(FP + "/n_mem2").count(), row(FP + "/n_mem").count(), tabs()])
     close_all_tabs()
     # Rename (F2)
     row(FP + "/n_opc").click()
