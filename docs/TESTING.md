@@ -51,6 +51,9 @@ Beyond that:
   `docker exec` on the rig's Postgres (`qb-postgres-<rig>`). It writes then deletes `e2e_run.test_framework`, the tag
   `ZZ_e2e_run_tag` and the row `E2E-RUN-ROW`.
 - `live-terminal` needs `docker exec` on the gateway container, to check a closed shell's process is gone.
+- `live-named-queries` needs `Template` and `Other` (it makes `Template` inherit from `Other` for the discard-override check and puts both `project.json` files back), `Postgres_Test`, and `docker exec` access. It creates only `NQ_V/` queries.
+- `live-web-dev` needs `Template` and `docker exec` access. It creates endpoints `wd_validate` and `wd_text`; the gateway must have the Web Dev module (the stock image does).
+- `live-workbench` needs `Template`, `Postgres_Test` and `docker exec` access, and Chrome's own headless mode (`channel="chromium"`, which Playwright installs with Chromium) for the pop-up blocker check. It creates only `wbx/` library scripts and logs one WARN line.
 - `live-tag-editor` needs the `default` tag provider with a writable `[default]` and `[default]_types_`, and
   edits `policy.properties` then restores it. It creates only `ZZ_e2e_*` tags.
 
@@ -58,7 +61,7 @@ Beyond that:
 the bundle is current. They do not check what a route returns, so they carry no row here except the SPA
 catch-all. A `<...>` in a Test cell stands for a name the script builds at run time. A covered row means the
 named check does the action on the real gateway, over REST or a socket, or by clicking the real page, and asserts
-the result. The Query Browser suite does not click Run or Stop; those rows are uncovered.
+the result.
 
 ## Action inventory
 
@@ -66,7 +69,7 @@ the result. The Query Browser suite does not click Run or Stop; those rows are u
 | --- | --- | --- | --- |
 | Gateway Home tile "Web IDE" (click) | Gateway home page | `scripts/testing/deploy_gate.py`, TILE: one new tab at /data/scriptide/, Gateway tab back on Home | live-deploy-gate |
 | Gateway Home tile with the pop-up refused | Gateway home page | `scripts/testing/deploy_gate.py`, TILE-BLOCKED: Gateway tab stays, "Open Web IDE" link shown (the block is simulated: Playwright's Chromium does not block pop-ups) | live-deploy-gate |
-| Gateway Home tile with a real browser pop-up blocker (Chrome) | Gateway home page | uncovered (Playwright's Chromium does not block pop-ups; TILE-BLOCKED only stubs `window.open`) |  |
+| Gateway Home tile with a real browser pop-up blocker (Chrome) | Gateway home page | `scripts/testing/validate_workbench.py`, Home tile, real pop-up blocker: Chrome's own blocker (channel chromium, Playwright's --disable-popup-blocking removed) refuses the render-time window.open, the Gateway tab stays and the "Open Web IDE" link opens the IDE | live-workbench |
 | GET /api/auth/session | Gateway REST | `scripts/testing/deploy_gate.py`, AUTH | live-deploy-gate |
 | GET /api/projects | Gateway REST | `scripts/testing/validate_query_browser.py`, Console: the project picker actually switches which project a run uses | live-query-browser |
 | GET /api/scripts | Gateway REST | uncovered (unit: gateway/src/test/java/com/gaskony/scriptide/gateway/routes/ProjectsListingTest.java) |  |
@@ -78,16 +81,16 @@ the result. The Query Browser suite does not click Run or Stop; those rows are u
 | POST /api/scripts/rename | Gateway REST | uncovered |  |
 | GET /api/scripts/inherited/:path | Gateway REST | uncovered |  |
 | POST /api/scripts/organise-imports | Gateway REST | uncovered (unit: gateway/src/test/java/com/gaskony/scriptide/gateway/lang/ImportOrganiserTest.java) |  |
-| GET /api/webdev/config/:path | Gateway REST | uncovered (unit: gateway/src/test/java/com/gaskony/scriptide/gateway/routes/WebDevResourcesTest.java) |  |
-| POST /api/webdev/config/:path | Gateway REST | uncovered (unit: gateway/src/test/java/com/gaskony/scriptide/gateway/routes/WebDevResourcesTest.java) |  |
-| GET /api/named-queries | Gateway REST | uncovered (unit: gateway/src/test/java/com/gaskony/scriptide/gateway/routes/NamedQueryRouteHandlerTest.java) |  |
-| GET /api/named-queries/content/:path | Gateway REST | uncovered (unit: gateway/src/test/java/com/gaskony/scriptide/gateway/routes/NamedQueryRouteHandlerTest.java) |  |
+| GET /api/webdev/config/:path | Gateway REST | `scripts/testing/validate_web_dev.py`, GET /api/webdev/config/:path: returns the saved per-method settings and a signature | live-web-dev |
+| POST /api/webdev/config/:path | Gateway REST | `scripts/testing/validate_web_dev.py`, POST /api/webdev/config/:path: Save doGet writes config.json, and the gateway then serves the endpoint | live-web-dev |
+| GET /api/named-queries | Gateway REST | `scripts/testing/validate_named_queries.py`, GET /api/named-queries: the listing carries the new query and its folders | live-named-queries |
+| GET /api/named-queries/content/:path | Gateway REST | `scripts/testing/validate_named_queries.py`, GET /api/named-queries/content/:path: opening a query returns the SQL that is on disk | live-named-queries |
 | POST /api/named-queries/content/:path | Gateway REST | `scripts/testing/validate_query_browser.py`, C: the named query's SQL on disk matches exactly what was typed | live-query-browser |
 | DELETE /api/named-queries/content/:path | Gateway REST | `scripts/testing/validate_query_browser.py`, C: the saved query is deleted afterward | live-query-browser |
 | GET /api/named-queries/settings/:path | Gateway REST | `scripts/testing/validate_query_browser.py`, C: the CHOSEN query type (not just the sql) reached disk in one write | live-query-browser |
-| POST /api/named-queries/settings/:path | Gateway REST | uncovered (unit: gateway/src/test/java/com/gaskony/scriptide/gateway/routes/NamedQueryRouteHandlerTest.java) |  |
-| POST /api/named-queries/rename | Gateway REST | uncovered (unit: gateway/src/test/java/com/gaskony/scriptide/gateway/routes/NamedQueryRouteHandlerTest.java) |  |
-| POST /api/named-queries/test | Gateway REST | uncovered (unit: gateway/src/test/java/com/gaskony/scriptide/gateway/routes/NamedQueryTestRouteHandlerTest.java) |  |
+| POST /api/named-queries/settings/:path | Gateway REST | `scripts/testing/validate_named_queries.py`, POST /api/named-queries/settings/:path: the save answered 200 with a new signature and the files hold the settings | live-named-queries |
+| POST /api/named-queries/rename | Gateway REST | `scripts/testing/validate_named_queries.py`, POST /api/named-queries/rename: the files move and the response names the destination | live-named-queries |
+| POST /api/named-queries/test | Gateway REST | `scripts/testing/validate_named_queries.py`, POST /api/named-queries/test: the response carries columns n, label and the row [42, 'hello'] | live-named-queries |
 | GET /api/db-queries/datasources | Gateway REST | `scripts/testing/validate_query_browser.py`, the filter box narrows the tree to matching table names (the UI section picks the datasource from the list this route fills) | live-query-browser |
 | GET /api/db-queries/tables | Gateway REST | `scripts/testing/validate_query_browser.py`, A: tables route reports the scratch schema's tables with schema+type | live-query-browser |
 | GET /api/db-queries/columns | Gateway REST | `scripts/testing/validate_query_browser.py`, clicking a column inserts its name at the cursor | live-query-browser |
@@ -113,10 +116,10 @@ the result. The Query Browser suite does not click Run or Stop; those rows are u
 | GET /api/runs | Gateway REST | `scripts/testing/validate_console.py`, run history: the list the dialog loads is this user's runs newest first with source, output and outcome | live-console |
 | GET /api/presence | Gateway REST | uncovered (unit: gateway/src/test/java/com/gaskony/scriptide/gateway/presence/PresenceRegistryTest.java) |  |
 | GET /api/git/status | Gateway REST | uncovered (unit: gateway/src/test/java/com/gaskony/scriptide/gateway/git/GitStatusRegistryTest.java) |  |
-| GET /api/runtime/errors | Gateway REST | uncovered (unit: gateway/src/test/java/com/gaskony/scriptide/gateway/runtime/ScriptErrorsTest.java) |  |
-| GET /api/scripts/export | Gateway REST | uncovered (unit: gateway/src/test/java/com/gaskony/scriptide/gateway/routes/TransferRouteHandlerTest.java) |  |
-| POST /api/scripts/import/inspect | Gateway REST | uncovered (unit: gateway/src/test/java/com/gaskony/scriptide/gateway/routes/TransferRouteHandlerTest.java) |  |
-| POST /api/scripts/import | Gateway REST | uncovered (unit: gateway/src/test/java/com/gaskony/scriptide/gateway/routes/TransferRouteHandlerTest.java) |  |
+| GET /api/runtime/errors | Gateway REST | `scripts/testing/validate_workbench.py`, GET /api/runtime/errors: 200 with the warning grouped, level WARN, project in the message | live-workbench |
+| GET /api/scripts/export | Gateway REST | `scripts/testing/validate_workbench.py`, GET /api/scripts/export: 200, a zip, named after the project | live-workbench |
+| POST /api/scripts/import/inspect | Gateway REST | `scripts/testing/validate_workbench.py`, POST /api/scripts/import/inspect: answered 200 and the dialog lists alpha as existing and the view as not importable | live-workbench |
+| POST /api/scripts/import | Gateway REST | `scripts/testing/validate_workbench.py`, POST /api/scripts/import: 200 and the Perspective view was not written to the project | live-workbench |
 | GET /api/tests | Gateway REST | `scripts/testing/validate_tests_panel.py`, discovery lists the fixture module with its hooks, a @test function and a @skip test | live-tests-panel |
 | POST /api/tests/run | Gateway REST | `scripts/testing/validate_tests_panel.py`, Run all, Run one and a failing run return the gateway's per-test status and message; every decorator, assertion and mock has a passing and a failing case | live-tests-panel |
 | GET /* (SPA catch-all, served last) | Gateway REST | `scripts/testing/deploy_gate.py`, FRONTEND | live-deploy-gate |
@@ -173,18 +176,18 @@ the result. The Query Browser suite does not click Run or Stop; those rows are u
 | Activity bar: Tags view | Web page | `scripts/testing/validate_tag_editor.py`, the Tags activity button opens the Tags view (role=tree, rail titled Tags) | live-tag-editor |
 | Activity bar: Scripting | Web page | uncovered (unit: web/src/components/ActivityBar.test.tsx) |  |
 | Activity bar: Search | Web page | uncovered (unit: web/src/components/ActivityBar.test.tsx) |  |
-| Activity bar: Named Queries | Web page | uncovered (unit: web/src/components/ActivityBar.test.tsx) |  |
-| Activity bar: Web Dev | Web page | uncovered (unit: web/src/components/ActivityBar.test.tsx) |  |
+| Activity bar: Named Queries | Web page | `scripts/testing/validate_workbench.py`, Activity bar: Named Queries shows the Named Queries tree in the side bar | live-workbench |
+| Activity bar: Web Dev | Web page | `scripts/testing/validate_workbench.py`, Activity bar: Web Dev shows the Web Dev tree and un-presses Named Queries | live-workbench |
 | Activity bar: Tests | Web page | `scripts/testing/validate_tests_panel.py`, the button opens the Tests tab and shows pressed | live-tests-panel |
-| Activity bar: Problems | Web page | uncovered (unit: web/src/components/ActivityBar.test.tsx) |  |
+| Activity bar: Problems | Web page | `scripts/testing/validate_workbench.py`, Activity bar: Problems opens the Problems panel at the bottom | live-workbench |
 | Activity bar: Terminal | Web page | `scripts/testing/validate_terminal.py`, the button opens the Terminal tab and shows pressed | live-terminal |
 | Activity bar: Script Console (opens as an editor tab) | Web page | `scripts/testing/validate_tag_editor.py`, Script Console opens as an editor-area tab (not in the bottom panel) | live-tag-editor |
 | Activity bar: Query (opens as an editor tab) | Web page | `scripts/testing/validate_tag_editor.py`, Query opens as a second editor-area tab beside the console tab | live-tag-editor |
 | Layout: toggle bottom panel | Web page | `scripts/testing/validate_tag_editor.py`, the bottom panel offers Problems, Terminal and Tests and no Console, Query or Tags | live-tag-editor |
-| Layout: toggle primary side bar | Web page | uncovered (unit: web/src/components/LayoutControls.test.tsx) |  |
+| Layout: toggle primary side bar | Web page | `scripts/testing/validate_workbench.py`, Layout: the primary side bar toggle removes the side bar from the page and restores it | live-workbench |
 | Layout: toggle secondary side bar (outline) | Web page | `scripts/testing/validate_tag_editor.py`, ...and the secondary side bar toggle is pressed and enabled again | live-tag-editor |
-| Layout: customise layout menu | Web page | uncovered (unit: web/src/components/LayoutControls.test.tsx) |  |
-| Resize the side bar, editors, outline and panel by dragging | Web page | uncovered |  |
+| Layout: customise layout menu | Web page | `scripts/testing/validate_workbench.py`, Layout: ticking Panel opens the panel and unticking Primary side bar removes the side bar; Reset layout brings it back | live-workbench |
+| Resize the side bar, editors, outline and panel by dragging | Web page | `scripts/testing/validate_workbench.py`, Resize: each divider dragged with the mouse changes the element's width or height by the drag distance | live-workbench |
 | Theme picker: choose a theme | Web page | `scripts/testing/validate_tag_editor.py`, theme <id>: Properties tab of the UDT member is showing with the tree expanded | live-tag-editor |
 | Tab strip: close a tab with its x | Web page | uncovered (unit: web/src/workspace/Workspace.test.tsx) |  |
 | Tab strip: close a dirty tag tab asks to save first | Web page | `scripts/testing/validate_tag_editor.py`, closing a dirty tab asks to save first | live-tag-editor |
@@ -217,7 +220,8 @@ the result. The Query Browser suite does not click Run or Stop; those rows are u
 | Import suggestion: insert or dismiss | Web page | uncovered (unit: web/src/workspace/insertImport.test.ts) |  |
 | Compare with parent project (inherited script) | Web page | uncovered (unit: web/src/components/ParentDiffDialog.test.tsx) |  |
 | Override an inherited script | Web page | uncovered (unit: web/src/workspace/Workspace.test.tsx) |  |
-| Rename a script or named query (dialog) | Web page | uncovered (unit: web/src/components/RenameDialog.test.tsx) |  |
+| Rename a named query (dialog) | Web page | `scripts/testing/validate_named_queries.py`, Rename dialog: opens on the current path, refuses an illegal name, and Rename moves the files on the gateway | live-named-queries |
+| Rename a script (dialog) | Web page | uncovered (unit: web/src/components/RenameDialog.test.tsx) |  |
 | Script settings strip: edit and Save settings | Web page | uncovered (unit: web/src/components/ConfigStrip.test.tsx) |  |
 | Outline panel: filter and jump to a symbol | Web page | uncovered |  |
 | Outline panel: hide the outline | Web page | uncovered (unit: web/src/components/LayoutControls.test.tsx) |  |
@@ -229,26 +233,26 @@ the result. The Query Browser suite does not click Run or Stop; those rows are u
 | Search: Replace with and Replace all | Web page | uncovered (unit: web/src/workspace/replaceAll.test.ts) |  |
 | Search: Unused library functions | Web page | uncovered (unit: web/src/components/SearchPanel.test.tsx) |  |
 | Split editors: Ctrl+backslash | Web page | uncovered (unit: web/src/workspace/panes.test.ts) |  |
-| Problems panel: open a problem and Copy this message | Web page | uncovered (unit: web/src/components/ProblemsPanel.test.tsx) |  |
-| Problems panel: Refresh runtime errors | Web page | uncovered (unit: web/src/components/ProblemsPanel.test.tsx) |  |
+| Problems panel: open a problem and Copy this message | Web page | `scripts/testing/validate_workbench.py`, Problems: opening a problem puts the caret on the reported line; Copy this message copies file:line:col and the message | live-workbench |
+| Problems panel: Refresh runtime errors | Web page | `scripts/testing/validate_workbench.py`, Problems: Refresh reads the gateway log and shows the warning that was just logged | live-workbench |
 | Tests panel: Run all | Web page | `scripts/testing/validate_tests_panel.py`, Run all posts an empty id list and the tally and row results are the gateway's | live-tests-panel |
 | Tests panel: Run one test | Web page | `scripts/testing/validate_tests_panel.py`, the row's run button posts only its id; a failing one is reported failed | live-tests-panel |
 | Tests panel: Why (show a failure) | Web page | `scripts/testing/validate_tests_panel.py`, Why opens the gateway's message, traceback and output for a failure and an error | live-tests-panel |
 | Terminal panel: New terminal and typing into it | Web page | `scripts/testing/validate_terminal.py`, New terminal opens a fresh shell; typing runs commands in it | live-terminal |
-| Import resources zip (Import...) | Web page | uncovered (unit: web/src/components/ImportDialog.test.tsx) |  |
-| Export resources zip | Web page | uncovered (unit: web/src/api/transfer.test.ts) |  |
-| Web Dev tree: New Web Dev endpoint | Web page | uncovered (unit: web/src/components/WebDevTree.test.tsx) |  |
-| Web Dev tree: endpoint settings dialog | Web page | uncovered (unit: web/src/components/WebDevTree.test.tsx) |  |
-| Web Dev tree: delete an endpoint | Web page | uncovered (unit: web/src/components/WebDevTree.test.tsx) |  |
-| Web Dev tree: add a method and edit its script | Web page | uncovered (unit: web/src/components/WebDevTree.test.tsx) |  |
-| Web Dev tree: edit the served text file | Web page | uncovered (unit: web/src/components/WebDevTree.test.tsx) |  |
-| Named Queries tree: New named query dialog | Web page | uncovered (unit: web/src/components/NamedQueryTree.test.tsx) |  |
-| Named Queries tree: open, rename and delete | Web page | uncovered (unit: web/src/components/NamedQueryTree.test.tsx) |  |
-| Named Queries tree: discard a local override | Web page | uncovered (unit: web/src/components/NamedQueryTree.test.tsx) |  |
-| Named query editor: Save query | Web page | uncovered (unit: web/src/components/NamedQueryEditor.test.tsx) |  |
-| Named query editor: add, reorder and remove parameters | Web page | uncovered (unit: web/src/components/NamedQueryEditor.test.tsx) |  |
-| Named query editor: add and remove security rows | Web page | uncovered (unit: web/src/components/NamedQueryEditor.test.tsx) |  |
-| Named query editor: Run with parameter values | Web page | uncovered (unit: web/src/components/NamedQueryEditor.test.tsx) |  |
+| Import resources zip (Import...) | Web page | `scripts/testing/validate_workbench.py`, Import: replaced alpha is the archive's version on the gateway; a missing script returns byte-identical; the Perspective view is not written | live-workbench |
+| Export resources zip | Web page | `scripts/testing/validate_workbench.py`, Export: the downloaded zip holds both scripts, each code.py byte-identical to the gateway's | live-workbench |
+| Web Dev tree: New Web Dev endpoint | Web page | `scripts/testing/validate_web_dev.py`, Web Dev tree: New endpoint creates the resource on the gateway with a doGet.py stub | live-web-dev |
+| Web Dev tree: endpoint settings dialog | Web page | `scripts/testing/validate_web_dev.py`, Endpoint settings: after saving, GET and POST return what the edited scripts return | live-web-dev |
+| Web Dev tree: delete an endpoint | Web page | `scripts/testing/validate_web_dev.py`, Web Dev tree: confirming the delete removes the endpoint from the gateway and stops it being served | live-web-dev |
+| Web Dev tree: add a method and edit its script | Web page | `scripts/testing/validate_web_dev.py`, Web Dev tree: Add doPost writes doPost.py and the edited script is saved | live-web-dev |
+| Web Dev tree: edit the served text file | Web page | `scripts/testing/validate_web_dev.py`, Web Dev tree: saving the served text file rewrites config.json's text and the gateway serves it with its MIME type | live-web-dev |
+| Named Queries tree: New named query dialog | Web page | `scripts/testing/validate_named_queries.py`, New named query: an illegal name is refused; Create writes an empty query.sql and a resource.json | live-named-queries |
+| Named Queries tree: open, rename and delete | Web page | `scripts/testing/validate_named_queries.py`, Rename dialog moves the files; Tree delete removes the resource from the gateway and closes its tab | live-named-queries |
+| Named Queries tree: discard a local override | Web page | `scripts/testing/validate_named_queries.py`, Discard override: Template's copy is gone from disk, the parent's stays, and the query is inherited again | live-named-queries |
+| Named query editor: Save query | Web page | `scripts/testing/validate_named_queries.py`, Save query: query.sql holds the typed SQL; parameters, database, description and security are on disk | live-named-queries |
+| Named query editor: add, reorder and remove parameters | Web page | `scripts/testing/validate_named_queries.py`, Parameters: Add, Move up and Remove change the order and rows written to resource.json | live-named-queries |
+| Named query editor: add and remove security rows | Web page | `scripts/testing/validate_named_queries.py`, Security rows: Add and Remove change the permissions written to resource.json | live-named-queries |
+| Named query editor: Run with parameter values | Web page | `scripts/testing/validate_named_queries.py`, Named query editor: Run with parameter values returns the rows the database computes | live-named-queries |
 | Script Console: Run button | Web page | `scripts/testing/validate_tag_editor.py`, running `print 1+1` in the console tab prints 2 | live-tag-editor |
 | Script Console: Run selection (Ctrl+Shift+Enter) | Web page | `scripts/testing/validate_console.py`, only the selected line runs, with a blank line of padding, and prints its output | live-console |
 | Script Console: Run file | Web page | `scripts/testing/validate_console.py`, runs the open script (sent with its path as the target), not the console buffer | live-console |
@@ -270,11 +274,11 @@ the result. The Query Browser suite does not click Run or Stop; those rows are u
 | Query Browser: Refresh tables (covered on the MySQL and MSSQL runs, SI_QB_DATASOURCE) | Web page | `scripts/testing/validate_query_browser.py`, A: Refresh tables shows tables created since the tree loaded | live-query-browser |
 | Query Browser: Run with Ctrl+Enter, selection only | Web page | `scripts/testing/validate_query_browser.py`, Ctrl+Enter with a selection runs only the selected line, recorded verbatim in history | live-query-browser |
 | Query Browser: Run statement (Ctrl+Shift+Enter) | Web page | `scripts/testing/validate_query_browser.py`, G: Run statement runs only the statement containing the cursor | live-query-browser |
-| Query Browser: Run button for the whole buffer | Web page | uncovered (unit: web/src/components/QueryBrowser.test.tsx) |  |
-| Query Browser: Stop button | Web page | uncovered (unit: web/src/components/QueryBrowser.test.tsx) |  |
+| Query Browser: Run button for the whole buffer | Web page | `scripts/testing/validate_workbench.py`, Query Browser: the Run button sends the whole buffer and returns one result per statement | live-workbench |
+| Query Browser: Stop button | Web page | `scripts/testing/validate_workbench.py`, Query Browser: Stop cancels a 30 second query within seconds and the run is recorded as failed | live-workbench |
 | Query Browser: Clear SQL | Web page | `scripts/testing/validate_query_browser.py`, Clear SQL: empties the editor and forgets the saved buffer across a reload | live-query-browser |
 | Query Browser: Save as Named Query dialog | Web page | `scripts/testing/validate_query_browser.py`, C: the named query's SQL on disk matches exactly what was typed | live-query-browser |
-| Query Browser: history dialog (open, search, reuse a query) | Web page | uncovered (unit: web/src/components/QueryHistoryDialog.test.tsx) |  |
+| Query Browser: history dialog (open, search, reuse a query) | Web page | `scripts/testing/validate_workbench.py`, History dialog: open, search narrows the list, Load into editor puts the run's SQL in the editor | live-workbench |
 | Query Browser: SQL completion popup | Web page | `scripts/testing/validate_query_browser.py`, B: typing a table prefix offers the table in the completion popup | live-query-browser |
 | Query Browser: auto-refresh | Web page | `scripts/testing/validate_query_browser.py`, E: auto-refresh reruns the last executed SQL at the chosen interval | live-query-browser |
 | Results grid: click a header to sort | Web page | `scripts/testing/validate_query_browser.py`, D: clicking a column header sorts ascending | live-query-browser |
@@ -321,6 +325,9 @@ Run from the repo root. Each needs the gateway setup above. `modules/test-mark.s
 | live-lsp | `SI_GATEWAY_CONFIG=$PWD/scripts/testing/config.local.json PLAYWRIGHT_BROWSERS_PATH=$HOME/.cache/ms-playwright scripts/testing/.venv/bin/python scripts/testing/validate_lsp.py` |
 | live-query-browser | `SI_GATEWAY_CONFIG=$PWD/scripts/testing/config.local.json PLAYWRIGHT_BROWSERS_PATH=$HOME/.cache/ms-playwright scripts/testing/.venv/bin/python scripts/testing/validate_query_browser.py` |
 | live-tag-editor | `SI_GATEWAY_CONFIG=$PWD/scripts/testing/config.local.json PLAYWRIGHT_BROWSERS_PATH=$HOME/.cache/ms-playwright scripts/testing/.venv/bin/python scripts/testing/validate_tag_editor.py` |
+| live-named-queries | `SI_GATEWAY_CONFIG=$PWD/scripts/testing/config.local.json PLAYWRIGHT_BROWSERS_PATH=$HOME/.cache/ms-playwright scripts/testing/.venv/bin/python scripts/testing/validate_named_queries.py` |
+| live-web-dev | `SI_GATEWAY_CONFIG=$PWD/scripts/testing/config.local.json PLAYWRIGHT_BROWSERS_PATH=$HOME/.cache/ms-playwright scripts/testing/.venv/bin/python scripts/testing/validate_web_dev.py` |
+| live-workbench | `SI_GATEWAY_CONFIG=$PWD/scripts/testing/config.local.json PLAYWRIGHT_BROWSERS_PATH=$HOME/.cache/ms-playwright scripts/testing/.venv/bin/python scripts/testing/validate_workbench.py` |
 | live-console | `SI_GATEWAY_CONFIG=$PWD/scripts/testing/config.local.json PLAYWRIGHT_BROWSERS_PATH=$HOME/.cache/ms-playwright scripts/testing/.venv/bin/python scripts/testing/validate_console.py` |
 | live-tests-panel | `SI_GATEWAY_CONFIG=$PWD/scripts/testing/config.local.json PLAYWRIGHT_BROWSERS_PATH=$HOME/.cache/ms-playwright scripts/testing/.venv/bin/python scripts/testing/validate_tests_panel.py` |
 | live-terminal | `SI_GATEWAY_CONFIG=$PWD/scripts/testing/config.local.json PLAYWRIGHT_BROWSERS_PATH=$HOME/.cache/ms-playwright scripts/testing/.venv/bin/python scripts/testing/validate_terminal.py` |
