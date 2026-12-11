@@ -230,7 +230,7 @@ the result.
 | Compare with parent project (inherited script) | Web page | `scripts/testing/validate_editor_library.py`, compare: the removed line is the parent's and the added line is the override's | live-editor-library |
 | Override an inherited script | Web page | `scripts/testing/validate_editor_library.py`, inherit: saving creates the child's own copy on the gateway | live-editor-library |
 | Rename a named query (dialog) | Web page | `scripts/testing/validate_named_queries.py`, Rename dialog: opens on the current path, refuses an illegal name, and Rename moves the files on the gateway | live-named-queries |
-| Rename a script (dialog) | Web page | uncovered (unit: web/src/components/RenameDialog.test.tsx) |  |
+| Rename a script (dialog) | Web page | `scripts/testing/validate_editor_library.py` rename section, through the dialog; unit: web/src/components/RenameDialog.test.tsx | live-editor-library |
 | Script settings strip: edit and Save settings | Web page | `scripts/testing/validate_editor_library.py`, settings: resource.json on disk carries the new hint scope | live-editor-library |
 | Outline panel: filter and jump to a symbol | Web page | `scripts/testing/validate_editor_buffer.py`, outline: clicking a symbol puts the caret on its line | live-editor-buffer |
 | Outline panel: hide the outline | Web page | `scripts/testing/validate_editor_buffer.py`, outline: Hide the outline removes the panel | live-editor-buffer |
