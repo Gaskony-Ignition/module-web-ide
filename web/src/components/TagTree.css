@@ -69,6 +69,12 @@
   background: var(--accent-primary-bg);
 }
 
+/* The accent wash lifts the row's ground; muted text drops under 4.5:1 on it in nine of the ten themes. */
+.tag-tree-row.is-selected .tag-tree-value,
+.tag-tree-row.is-selected .tag-tree-quality {
+  color: var(--text-primary);
+}
+
 /* The tag in the focused editor tab, marked even when the selection moves on. */
 .tag-tree-row.is-open .tag-tree-name {
   font-weight: 600;

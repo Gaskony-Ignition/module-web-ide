@@ -722,6 +722,14 @@ public final class TagRouteHandler {
                 .importTagsAsync(base, content, format, collisionPolicy(body.collision),
                     SecurityContext.systemContext())
                 .get(HandlerSupport.PUSH_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+            // The platform answers an import that Abort refused (the tag already exists) with no codes at
+            // all, where a real import returns one Good per tag; an empty list must not read as success.
+            if (codes.isEmpty()) {
+                JsonObject refused = new JsonObject();
+                refused.addProperty("ok", false);
+                refused.add("results", new JsonArray());
+                return refused;
+            }
             return qualityResult(resp, codes);
         } catch (Exception e) {
             return failure(resp, "Could not import tags under '" + body.basePath + "'", e);
