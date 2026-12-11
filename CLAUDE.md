@@ -26,7 +26,7 @@ builds and tests it with the other released modules.
 ## Build, deploy, verify
 
 ```bash
-./gradlew clean build        # includes the Vitest suite via `check`
+./gradlew clean build        # Vitest and the .modl packaging guard run via `check`; npm ci reruns when package*.json change
 cd scripts/testing
 SI_GATEWAY_CONFIG=$PWD/config.local.json PLAYWRIGHT_BROWSERS_PATH=$HOME/.cache/ms-playwright \
   <venv>/python install_via_webui.py

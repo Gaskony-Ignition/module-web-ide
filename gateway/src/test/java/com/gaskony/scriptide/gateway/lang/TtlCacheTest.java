@@ -135,7 +135,9 @@ class TtlCacheTest {
         // An executor that would fail the test if getOrLoadNow ever used it —
         // the whole point is that it does NOT hand the load off anywhere.
         TtlCache<String> cache = new TtlCache<>(60_000, 100, clock::get,
-            r -> { throw new AssertionError("getOrLoadNow must not use the refresh executor"); });
+            r -> {
+                throw new AssertionError("getOrLoadNow must not use the refresh executor");
+            });
 
         String value = cache.getOrLoadNow("k", () -> {
             calls.incrementAndGet();

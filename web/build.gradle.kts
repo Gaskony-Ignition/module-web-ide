@@ -57,19 +57,22 @@ val npmInstall by tasks.registering(Exec::class) {
 
     workingDir = project.projectDir
     commandLine = if (System.getProperty("os.name").lowercase().contains("windows")) {
-        listOf("cmd", "/c", "npm", "install")
+        listOf("cmd", "/c", "npm", "ci")
     } else {
-        listOf("npm", "install")
+        listOf("npm", "ci")
     }
 
-    inputs.files(
-        fileTree(project.projectDir).matching {
-            include("**/package.json", "**/package-lock.json")
-        }
-    )
-    outputs.dirs(file("node_modules"))
+    // Re-run when the manifest or lockfile change, not only when node_modules is
+    // missing: a bumped pin otherwise left the old tree installed and the bundle
+    // and Vitest ran on the previous Vite/TypeScript. Explicit files, not a
+    // fileTree: a tree over projectDir walks node_modules and hashes every
+    // nested package.json.
+    inputs.files("package.json", "package-lock.json")
+    // npm writes this on every install, so it moves with the tree and is absent
+    // when node_modules is.
+    outputs.file("node_modules/.package-lock.json")
 
-    onlyIf { !skipWeb && !file("${project.projectDir}/node_modules").exists() }
+    onlyIf { !skipWeb }
 
     doFirst {
         requireNpm("npmInstall")

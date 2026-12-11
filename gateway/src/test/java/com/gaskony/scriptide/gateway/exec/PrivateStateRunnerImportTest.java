@@ -86,7 +86,7 @@ class PrivateStateRunnerImportTest {
         try {
             // Stand in for what the platform's importer does to the thread.
             Py.setSystemState(new PySystemState());
-            hook.__call__(new PyObject[] { Py.newString("sys") }, new String[0]);
+            hook.__call__(new PyObject[] {Py.newString("sys")}, new String[0]);
             assertThat(Py.getSystemState()).isSameAs(state);
         } finally {
             Py.setSystemState(previous);
@@ -112,7 +112,7 @@ class PrivateStateRunnerImportTest {
         PySystemState previous = Py.getSystemState();
         try {
             Py.setSystemState(new PySystemState());
-            secondHook.__call__(new PyObject[] { Py.newString("sys") }, new String[0]);
+            secondHook.__call__(new PyObject[] {Py.newString("sys")}, new String[0]);
             // Not `first`: restoring the earlier run's state would send this
             // run's output into a capture that has already been closed.
             assertThat(Py.getSystemState()).isSameAs(second);
@@ -131,7 +131,7 @@ class PrivateStateRunnerImportTest {
 
         PySystemState previous = Py.getSystemState();
         try {
-            PyObject module = hook.__call__(new PyObject[] { Py.newString("sys") }, new String[0]);
+            PyObject module = hook.__call__(new PyObject[] {Py.newString("sys")}, new String[0]);
             assertThat(module).isNotNull();
             assertThat(module.__findattr__("modules")).isNotNull();
         } finally {

@@ -2,6 +2,15 @@
 
 All notable changes to this module (Script IDE until 1.28.0). Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [2.0.2] — 2026-12-11
+
+Build and test fixes. No change in behaviour of the shipped module.
+
+- **Build:** `:web:npmInstall` now runs `npm ci` and re-runs when `package.json` or `package-lock.json` change, instead of only when `node_modules` was missing, so a bumped pin no longer leaves the bundle and Vitest on the old Vite and TypeScript. Its inputs are the two files, not a tree walk over `node_modules`.
+- **Test:** `ModuleJarPackagingTest`, the guard against Jython, Jetty, the servlet API and SLF4J being packaged, no longer skips when there is no `.modl`. It runs as `:gateway:verifyPackaging`, which builds the `.modl` first and is part of `check`; `:gateway:test` excludes it.
+- **Lint:** Checkstyle failures now fail the build (`isIgnoreFailures = false`, `maxWarnings = 0`; the config reports at warning severity, which never failed a build alone). Four existing violations in tests fixed.
+- **Docs:** `docs/TESTING.md` lists every action with the test that covers it, and which have none.
+
 ## [2.0.1] — 2026-11-25
 
 Dependencies upgraded to latest stable. No change in behaviour.

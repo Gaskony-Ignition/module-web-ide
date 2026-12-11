@@ -13,7 +13,7 @@ configure<org.owasp.dependencycheck.gradle.extension.DependencyCheckExtension> {
     analyzers.assemblyEnabled = false
 }
 
-version = "2.0.1"
+version = "2.0.2"
 group = "com.gaskony"
 
 allprojects {
@@ -61,7 +61,10 @@ subprojects {
         configure<CheckstyleExtension> {
             toolVersion = "14.4.0"
             configFile = rootProject.file("config/checkstyle/checkstyle.xml")
-            isIgnoreFailures = true
+            isIgnoreFailures = false
+            // The config reports at "warning" severity, which never fails a build
+            // on its own; zero tolerated warnings makes isIgnoreFailures bite.
+            maxWarnings = 0
         }
 
         // Checkstyle 11+ runs only on Java 21+. Only the Checkstyle worker uses this
@@ -85,6 +88,9 @@ subprojects {
         }
     }
 }
+
+// The packaging guard needs the built .modl, so it is not part of :gateway:test.
+tasks.named("check") { dependsOn(":gateway:verifyPackaging") }
 
 // ── Version sync ─────────────────────────────────────────────────────────────
 tasks.register("syncVersion") {

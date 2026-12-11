@@ -99,6 +99,8 @@ sourceSets {
 
 tasks.test {
     useJUnitPlatform()
+    // Needs a built .modl; runs as verifyPackaging instead of skipping here.
+    exclude("**/ModuleJarPackagingTest*")
     // Fail hung tests fast rather than spinning the executor indefinitely —
     // this module runs user-supplied code, so a runaway test is a real risk.
     systemProperty("junit.jupiter.execution.timeout.default", "60 s")
@@ -108,6 +110,24 @@ tasks.test {
         showStandardStreams = false
     }
     finalizedBy(tasks.jacocoTestReport)
+}
+
+// Opens the built .modl and checks nothing the platform owns is packaged in it.
+// A separate task so it depends on the module build and cannot skip silently.
+val verifyPackaging by tasks.registering(Test::class) {
+    group = "verification"
+    description = "Checks the built .modl ships no Jython, Jetty, servlet API or SLF4J"
+    testClassesDirs = sourceSets.test.get().output.classesDirs
+    classpath = sourceSets.test.get().runtimeClasspath
+    useJUnitPlatform()
+    filter { includeTestsMatching("*ModuleJarPackagingTest") }
+    dependsOn(rootProject.tasks.named("zipModule"))
+    // The .modl is not a declared input, so Gradle would call a rerun up to date.
+    outputs.upToDateWhen { false }
+    testLogging {
+        events("passed", "skipped", "failed")
+        exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+    }
 }
 
 jacoco {

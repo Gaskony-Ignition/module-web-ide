@@ -2,7 +2,6 @@ package com.gaskony.scriptide.gateway;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIf;
 
 import java.io.File;
 import java.io.IOException;
@@ -36,8 +35,9 @@ import static org.assertj.core.api.Assertions.assertThat;
  *       logger and losing every log line this module writes.</li>
  * </ul>
  *
- * <p>Skipped when no {@code .modl} has been built yet, so a bare {@code test} run
- * stays green — but a release build always produces one.</p>
+ * <p>Runs only through {@code :gateway:verifyPackaging}, which builds the
+ * {@code .modl} first and is wired into {@code check}; the plain {@code test}
+ * task excludes it. It fails, rather than skips, when no {@code .modl} exists.</p>
  */
 class ModuleJarPackagingTest {
 
@@ -59,11 +59,11 @@ class ModuleJarPackagingTest {
             candidates = buildDir.listFiles((dir, name) ->
                 name.startsWith("WebIDE-") && name.endsWith(".modl"));
         }
-        return (candidates == null || candidates.length == 0) ? null : candidates[0].toPath();
-    }
-
-    static boolean modlExists() {
-        return builtModl() != null;
+        assertThat(candidates)
+            .as("no WebIDE-*.modl in %s — run via :gateway:verifyPackaging, which builds one", buildDir.getAbsolutePath())
+            .isNotNull()
+            .isNotEmpty();
+        return candidates[0].toPath();
     }
 
     private static List<String> entriesOf(Path modl) throws IOException {
@@ -77,7 +77,6 @@ class ModuleJarPackagingTest {
     }
 
     @Test
-    @EnabledIf("modlExists")
     @DisplayName("the .modl bundles no library the platform must own")
     void shipsNoBoundaryLibraries() throws IOException {
         Path modl = builtModl();
@@ -120,7 +119,6 @@ class ModuleJarPackagingTest {
     }
 
     @Test
-    @EnabledIf("modlExists")
     @DisplayName("the .modl contains the built SPA, not an empty shell")
     void shipsTheSpaBundle() throws IOException {
         Path modl = builtModl();
@@ -155,7 +153,6 @@ class ModuleJarPackagingTest {
     }
 
     @Test
-    @EnabledIf("modlExists")
     @DisplayName("the .modl bundles both Jython test-harness resources")
     void shipsTestHarnessResources() throws IOException {
         // TestHarness reads these with getResourceAsStream at class-init and fails
