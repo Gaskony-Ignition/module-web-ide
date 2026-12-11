@@ -593,6 +593,46 @@ public final class TagRouteHandler {
     }
 
     /** Tag names are case-insensitive in Ignition, so "Pump" collides with "pump". */
+    /** Top-level tags of an exported JSON document ({@code {"tags":[..]}} or one tag) that already exist under base. */
+    private static List<String> collidingNames(GatewayTagManager manager, TagPath base, String content) {
+        List<String> names = new ArrayList<>();
+        try {
+            JsonElement root = JsonParser.parseString(content);
+            if (root.isJsonObject()) {
+                JsonObject object = root.getAsJsonObject();
+                if (object.has("tags") && !object.has("tagType") && object.get("tags").isJsonArray()) {
+                    for (JsonElement tag : object.getAsJsonArray("tags")) {
+                        if (tag.isJsonObject() && tag.getAsJsonObject().has("name")) {
+                            names.add(tag.getAsJsonObject().get("name").getAsString());
+                        }
+                    }
+                } else if (object.has("name")) {
+                    names.add(object.get("name").getAsString());
+                }
+            }
+            Results<NodeDescription> existing = manager
+                .browseAsync(base, BrowseFilter.NONE, SecurityContext.systemContext())
+                .get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+            if (existing == null || existing.getResults() == null) {
+                return List.of();
+            }
+            List<String> taken = new ArrayList<>();
+            for (String name : names) {
+                for (NodeDescription node : existing.getResults()) {
+                    if (name.equalsIgnoreCase(node.getName())) {
+                        taken.add(name);
+                        break;
+                    }
+                }
+            }
+            return taken;
+        } catch (Exception e) {
+            // Unknown is not "refused": the import goes ahead as it did before.
+            logger.debug("Collision check failed for '{}': {}", base, e.toString());
+            return List.of();
+        }
+    }
+
     private static boolean siblingExists(GatewayTagManager manager, TagPath path, String newName) {
         TagPath parent = path.getParentPath();
         if (parent == null || newName.equalsIgnoreCase(path.getItemName())) {
@@ -718,19 +758,24 @@ public final class TagRouteHandler {
             if ("xml".equals(format) && !TagXml.isCurrentFormat(content)) {
                 content = TagXml.rebaseLegacy(content, base.toStringPartial());
             }
+            CollisionPolicy policy = collisionPolicy(body.collision);
+            // The platform skips an Abort-refused tag and returns no codes at all, the same as for a
+            // successful import, so a refusal is found beforehand. JSON only: XML names are not listed here.
+            List<String> refused = policy == CollisionPolicy.Abort && "json".equals(format)
+                ? collidingNames(manager, base, content) : List.of();
             List<QualityCode> codes = provider
-                .importTagsAsync(base, content, format, collisionPolicy(body.collision),
-                    SecurityContext.systemContext())
+                .importTagsAsync(base, content, format, policy, SecurityContext.systemContext())
                 .get(HandlerSupport.PUSH_TIMEOUT_SECONDS, TimeUnit.SECONDS);
-            // The platform answers an import that Abort refused (the tag already exists) with no codes at
-            // all, where a real import returns one Good per tag; an empty list must not read as success.
-            if (codes.isEmpty()) {
-                JsonObject refused = new JsonObject();
-                refused.addProperty("ok", false);
-                refused.add("results", new JsonArray());
-                return refused;
+            Object result = qualityResult(resp, codes);
+            if (!refused.isEmpty()) {
+                JsonObject out = (JsonObject) result;
+                out.addProperty("ok", false);
+                JsonArray results = out.getAsJsonArray("results");
+                for (String name : refused) {
+                    results.add("Aborted: '" + name + "' already exists");
+                }
             }
-            return qualityResult(resp, codes);
+            return result;
         } catch (Exception e) {
             return failure(resp, "Could not import tags under '" + body.basePath + "'", e);
         }
