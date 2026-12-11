@@ -138,9 +138,16 @@ def lift_to_contrast(rgb, surfaces, minimum: float, dark: bool):
     return ((1.0, 1.0, 1.0) if dark else (0.0, 0.0, 0.0)), True
 
 
-def accent_bg(hex_colour: str, dark: bool) -> str:
+# `newsprint-night`'s accent is near-white paper, so a 30% wash lifts a selected
+# row to 3.72:1 against the primary text; 20% gives 4.86:1. The other dark packs
+# keep 30%.
+LIGHT_WASH_PACKS = {"newsprint-night"}
+
+
+def accent_bg(hex_colour: str, dark: bool, pack_id: str = "") -> str:
     """A translucent wash of the accent, for selections and active rows."""
-    return f"color-mix(in srgb, {hex_colour} {'30' if dark else '20'}%, transparent)"
+    pct = "20" if not dark or pack_id in LIGHT_WASH_PACKS else "30"
+    return f"color-mix(in srgb, {hex_colour} {pct}%, transparent)"
 
 
 # ---- geometry -------------------------------------------------------------
@@ -1402,7 +1409,7 @@ def block(pack: dict, report: list[str]) -> str:
     out["--page-glow"] = page_glow(tokens, page, glass, dark, out["--accent-primary"])
 
     accent = out["--accent-primary"]
-    out["--accent-primary-bg"] = accent_bg(accent, dark)
+    out["--accent-primary-bg"] = accent_bg(accent, dark, pack["id"])
 
     # The accent AS IT PAINTS ON THE ACTIVITY BAR.
     #

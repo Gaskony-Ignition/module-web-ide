@@ -353,7 +353,7 @@
   --syntax-function: #8fc1e0;
   --syntax-comment: #a8a196;
   --page-glow: none;
-  --accent-primary-bg: color-mix(in srgb, #e8e2d6 30%, transparent);
+  --accent-primary-bg: color-mix(in srgb, #e8e2d6 20%, transparent);
   --accent-chrome: #e8e2d6;
   --accent-ink: #000000;
   --radius: 0;
