@@ -22,6 +22,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 from gateway_session import CONFIG, GATEWAY_URL, login  # noqa: E402
 from playwright.sync_api import sync_playwright  # noqa: E402
+from editor_common import api, delete_script  # noqa: E402
 
 SPA = CONFIG.get("spa_path", "/data/scriptide/")
 SOCKET = CONFIG.get("socket_path", "/system/scriptide")
@@ -83,7 +84,19 @@ async ([path, project, frames]) => {
 """
 
 
+_used = {}
+
+
 def main():
+    rc = 1
+    try:
+        rc = _main()
+    finally:
+        clean = remove_probe(_used.get("project"), PKG)
+    return rc or (0 if clean else 1)
+
+
+def _main():
     with sync_playwright() as p:
         browser = p.chromium.launch()
         page = browser.new_context(viewport={"width": 1400, "height": 900}).new_page()
@@ -100,6 +113,7 @@ def main():
         if not target:
             sys.exit("FAIL: no mutable project to test against")
         project = target["name"]
+        _used["project"] = project
         print(f"Validating language features against project '{project}'")
 
         # Put a known module in the project so navigation has something real to find.
@@ -226,6 +240,23 @@ def main():
         return 1
     print(f"LSP VALIDATION: PASS ({len(results)} checks)")
     return 0
+
+
+def remove_probe(project, pkg):
+    """Delete the probe package through the module's own route, so no later suite finds it in the listing."""
+    if not project:
+        return True
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        page = browser.new_context().new_page()
+        login(page)
+        page.goto(GATEWAY_URL + SPA, wait_until="load", timeout=30000)
+        delete_script(page, project, f"ignition/script-python/{pkg}")
+        left = [x["path"] for x in api(page, "GET", f"api/scripts?project={project}")["json"]["scripts"]
+                if x["path"].endswith("/" + pkg)]
+        browser.close()
+    print(f"probe cleanup: {'removed' if not left else 'STILL PRESENT ' + str(left)}")
+    return not left
 
 
 def diagnostics_for(page, project, uri, source):

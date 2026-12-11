@@ -25,6 +25,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 from gateway_session import CONFIG, GATEWAY_URL, login  # noqa: E402
 from playwright.sync_api import sync_playwright  # noqa: E402
+from editor_common import api, delete_script  # noqa: E402
 
 SPA = CONFIG.get("spa_path", "/data/scriptide/")
 SOCKET = CONFIG.get("socket_path", "/system/scriptide")
@@ -43,7 +44,19 @@ def record(name, ok, detail):
     print(f"  [{'PASS' if ok else 'FAIL'}] {name}: {detail}")
 
 
+_used = {}
+
+
 def main():
+    rc = 1
+    try:
+        rc = _main()
+    finally:
+        clean = remove_probe(_used.get("project"), PROBE_PKG)
+    return rc or (0 if clean else 1)
+
+
+def _main():
     with sync_playwright() as p:
         browser = p.chromium.launch()
         page = browser.new_context(viewport={"width": 1400, "height": 900}).new_page()
@@ -63,6 +76,7 @@ def main():
         if not target:
             sys.exit("FAIL: no mutable project on this gateway to write into")
         project = target["name"]
+        _used["project"] = project
         print(f"Validating against project '{project}'")
 
         # ---------- P1: write a script, then read the BYTES off disk ----------
@@ -196,20 +210,6 @@ def main():
                f"type={err.get('type')} frames={len(frames)} "
                f"lines={[f.get('line') for f in frames]}")
 
-        # ---------- cleanup ----------
-        page.evaluate(
-            """async ([spa, enc, project, csrf]) => {
-                 const url = spa + 'api/scripts/content/' + enc + '?project='
-                             + encodeURIComponent(project);
-                 const existing = await fetch(url, {credentials:'include'});
-                 const headers = {'Content-Type':'application/json','X-CSRF-Token':csrf};
-                 const etag = existing.ok ? existing.headers.get('ETag') : null;
-                 if (etag) { headers['If-Match'] = etag; }
-                 await fetch(url, {method:'POST', credentials:'include', headers: headers,
-                    body: JSON.stringify({source: '# removed by validate_p1_p2.py'})});
-               }""",
-            [SPA, encoded, project, session.get("csrfToken")])
-
         browser.close()
 
     print()
@@ -219,6 +219,23 @@ def main():
         return 1
     print(f"VALIDATION: PASS ({len(results)} checks)")
     return 0
+
+
+def remove_probe(project, pkg):
+    """Delete the probe package through the module's own route, so no later suite finds it in the listing."""
+    if not project:
+        return True
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        page = browser.new_context().new_page()
+        login(page)
+        page.goto(GATEWAY_URL + SPA, wait_until="load", timeout=30000)
+        delete_script(page, project, f"ignition/script-python/{pkg}")
+        left = [x["path"] for x in api(page, "GET", f"api/scripts?project={project}")["json"]["scripts"]
+                if x["path"].endswith("/" + pkg)]
+        browser.close()
+    print(f"probe cleanup: {'removed' if not left else 'STILL PRESENT ' + str(left)}")
+    return not left
 
 
 def run_script(page, project, session, source):
