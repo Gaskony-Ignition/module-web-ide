@@ -54,6 +54,15 @@ Beyond that:
 - `live-named-queries` needs `Template` and `Other` (it makes `Template` inherit from `Other` for the discard-override check and puts both `project.json` files back), `Postgres_Test`, and `docker exec` access. It creates only `NQ_V/` queries.
 - `live-web-dev` needs `Template` and `docker exec` access. It creates endpoints `wd_validate` and `wd_text`; the gateway must have the Web Dev module (the stock image does).
 - `live-workbench` needs `Template`, `Postgres_Test` and `docker exec` access, and Chrome's own headless mode (`channel="chromium"`, which Playwright installs with Chromium) for the pop-up blocker check. It creates only `wbx/` library scripts and logs one WARN line.
+- `live-editor-library` needs a mutable project `Template` (and `Other`) and `docker exec` access. When missing it writes two
+  scratch projects, `EdParent` (inheritable) and `EdChild` (inherits it), into the gateway's projects folder and picks them
+  up with `system.project.requestScan()` run from the IDE's own console. It removes its scripts and event scripts from
+  those projects before and after, and uses a fresh package name per run because the save history it creates outlives the files.
+- `live-editor-buffer` needs the same projects, `docker exec`, and a local `git` (the gateway image has none, so it builds a
+  repository from a copy of `EdChild` and streams the `.git` folder in). It records every WebSocket frame the page sends and
+  receives and asserts on them, opens a second logged-in browser for the presence checks and a third, with its cookies cleared,
+  for the session-ended banner. Its scripts live in the package `edbuf`. `SI_ONLY=t_sync,t_navigation` runs chosen sections.
+  `SI_BREAK=<check>|all` (both editor suites) corrupts the expected side of the named checks to show they can fail.
 - `live-tag-editor` needs the `default` tag provider with a writable `[default]` and `[default]_types_`, and
   edits `policy.properties` then restores it. It creates only `ZZ_e2e_*` tags.
 
@@ -72,15 +81,15 @@ the result.
 | Gateway Home tile with a real browser pop-up blocker (Chrome) | Gateway home page | `scripts/testing/validate_workbench.py`, Home tile, real pop-up blocker: Chrome's own blocker (channel chromium, Playwright's --disable-popup-blocking removed) refuses the render-time window.open, the Gateway tab stays and the "Open Web IDE" link opens the IDE | live-workbench |
 | GET /api/auth/session | Gateway REST | `scripts/testing/deploy_gate.py`, AUTH | live-deploy-gate |
 | GET /api/projects | Gateway REST | `scripts/testing/validate_query_browser.py`, Console: the project picker actually switches which project a run uses | live-query-browser |
-| GET /api/scripts | Gateway REST | uncovered (unit: gateway/src/test/java/com/gaskony/scriptide/gateway/routes/ProjectsListingTest.java) |  |
-| GET /api/scripts/content/:path | Gateway REST | uncovered (unit: gateway/src/test/java/com/gaskony/scriptide/gateway/routes/NamedQueryByteFidelityTest.java) |  |
+| GET /api/scripts | Gateway REST | `scripts/testing/validate_editor_library.py`, picker: switching project loads that project's listing | live-editor-library |
+| GET /api/scripts/content/:path | Gateway REST | `scripts/testing/validate_editor_library.py`, tree: GET /api/scripts/content/:path returns the script's exact source | live-editor-library |
 | POST /api/scripts/content/:path | Gateway REST | `scripts/testing/validate_p1_p2.py`, P1 byte-identical | live-p1-p2 |
-| DELETE /api/scripts/content/:path | Gateway REST | uncovered (unit: gateway/src/test/java/com/gaskony/scriptide/gateway/routes/ScriptDeleteHandlerTest.java) |  |
-| GET /api/scripts/attributes/:path | Gateway REST | uncovered |  |
-| POST /api/scripts/attributes/:path | Gateway REST | uncovered (unit: gateway/src/test/java/com/gaskony/scriptide/gateway/routes/TagChangeAttributesTest.java) |  |
-| POST /api/scripts/rename | Gateway REST | uncovered |  |
-| GET /api/scripts/inherited/:path | Gateway REST | uncovered |  |
-| POST /api/scripts/organise-imports | Gateway REST | uncovered (unit: gateway/src/test/java/com/gaskony/scriptide/gateway/lang/ImportOrganiserTest.java) |  |
+| DELETE /api/scripts/content/:path | Gateway REST | `scripts/testing/validate_editor_library.py`, tree: DELETE /api/scripts/content/:path answers ok and names the path | live-editor-library |
+| GET /api/scripts/attributes/:path | Gateway REST | `scripts/testing/validate_editor_library.py`, settings: GET /api/scripts/attributes reports the editable hintScope | live-editor-library |
+| POST /api/scripts/attributes/:path | Gateway REST | `scripts/testing/validate_editor_library.py`, settings: POST /api/scripts/attributes accepts the change | live-editor-library |
+| POST /api/scripts/rename | Gateway REST | `scripts/testing/validate_editor_library.py`, rename: POST /api/scripts/rename moves the script | live-editor-library |
+| GET /api/scripts/inherited/:path | Gateway REST | `scripts/testing/validate_editor_library.py`, compare: GET /api/scripts/inherited returns the parent's source and names the parent | live-editor-library |
+| POST /api/scripts/organise-imports | Gateway REST | `scripts/testing/validate_editor_buffer.py`, organise: POST /api/scripts/organise-imports drops the unused and duplicate imports | live-editor-buffer |
 | GET /api/webdev/config/:path | Gateway REST | `scripts/testing/validate_web_dev.py`, GET /api/webdev/config/:path: returns the saved per-method settings and a signature | live-web-dev |
 | POST /api/webdev/config/:path | Gateway REST | `scripts/testing/validate_web_dev.py`, POST /api/webdev/config/:path: Save doGet writes config.json, and the gateway then serves the endpoint | live-web-dev |
 | GET /api/named-queries | Gateway REST | `scripts/testing/validate_named_queries.py`, GET /api/named-queries: the listing carries the new query and its folders | live-named-queries |
@@ -111,11 +120,11 @@ the result.
 | POST /api/tags/move | Gateway REST | `scripts/testing/validate_tag_editor.py`, move relocates the tag: gone from the source, present in the destination | live-tag-editor |
 | POST /api/tags/import | Gateway REST | `scripts/testing/validate_tag_editor.py`, import of an export recreates it, and re-exporting gives the same configuration (round trip) | live-tag-editor |
 | GET /api/tags/export | Gateway REST | `scripts/testing/validate_tag_editor.py`, export of one folder is its recursive config (not wrapped) | live-tag-editor |
-| GET /api/history | Gateway REST | uncovered (unit: gateway/src/test/java/com/gaskony/scriptide/gateway/history/SaveHistoryTest.java) |  |
-| GET /api/history/content | Gateway REST | uncovered (unit: gateway/src/test/java/com/gaskony/scriptide/gateway/history/SaveHistoryTest.java) |  |
+| GET /api/history | Gateway REST | `scripts/testing/validate_editor_library.py`, history: GET /api/history lists the versions this IDE saved, newest first | live-editor-library |
+| GET /api/history/content | Gateway REST | `scripts/testing/validate_editor_library.py`, history: GET /api/history/content returns the version's exact source | live-editor-library |
 | GET /api/runs | Gateway REST | `scripts/testing/validate_console.py`, run history: the list the dialog loads is this user's runs newest first with source, output and outcome | live-console |
-| GET /api/presence | Gateway REST | uncovered (unit: gateway/src/test/java/com/gaskony/scriptide/gateway/presence/PresenceRegistryTest.java) |  |
-| GET /api/git/status | Gateway REST | uncovered (unit: gateway/src/test/java/com/gaskony/scriptide/gateway/git/GitStatusRegistryTest.java) |  |
+| GET /api/presence | Gateway REST | `scripts/testing/validate_editor_buffer.py`, presence: GET /api/presence reports both sessions, each with the script open | live-editor-buffer |
+| GET /api/git/status | Gateway REST | `scripts/testing/validate_editor_buffer.py`, git: GET /api/git/status reports the same repository and marks | live-editor-buffer |
 | GET /api/runtime/errors | Gateway REST | `scripts/testing/validate_workbench.py`, GET /api/runtime/errors: 200 with the warning grouped, level WARN, project in the message | live-workbench |
 | GET /api/scripts/export | Gateway REST | `scripts/testing/validate_workbench.py`, GET /api/scripts/export: 200, a zip, named after the project | live-workbench |
 | POST /api/scripts/import/inspect | Gateway REST | `scripts/testing/validate_workbench.py`, POST /api/scripts/import/inspect: answered 200 and the dialog lists alpha as existing and the view as not importable | live-workbench |
@@ -125,23 +134,23 @@ the result.
 | GET /* (SPA catch-all, served last) | Gateway REST | `scripts/testing/deploy_gate.py`, FRONTEND | live-deploy-gate |
 | ping channel: ping answers pong | WebSocket | `scripts/testing/deploy_gate.py`, SOCKET | live-deploy-gate |
 | lsp channel: initialize | WebSocket | `scripts/testing/validate_lsp.py`, P3 initialize | live-lsp |
-| lsp channel: initialized | WebSocket | uncovered (unit: gateway/src/test/java/com/gaskony/scriptide/gateway/lang/LanguageServerTest.java) |  |
-| lsp channel: shutdown | WebSocket | uncovered (unit: gateway/src/test/java/com/gaskony/scriptide/gateway/lang/LanguageServerTest.java) |  |
-| lsp channel: exit | WebSocket | uncovered (unit: gateway/src/test/java/com/gaskony/scriptide/gateway/lang/LanguageServerTest.java) |  |
+| lsp channel: initialized | WebSocket | `scripts/testing/validate_editor_buffer.py`, lsp: the client sends initialized after initialize | live-editor-buffer |
+| lsp channel: shutdown | WebSocket | `scripts/testing/validate_editor_buffer.py`, lsp wire: shutdown is answered with a null result and no error | live-editor-buffer |
+| lsp channel: exit | WebSocket | `scripts/testing/validate_editor_buffer.py`, lsp wire: after exit the channel still answers requests | live-editor-buffer |
 | lsp channel: textDocument/didOpen | WebSocket | `scripts/testing/validate_lsp.py`, P5 a real syntax error IS flagged | live-lsp |
 | lsp channel: textDocument/didChange | WebSocket | `scripts/testing/validate_lsp.py`, P3 completion from the running gateway | live-lsp |
-| lsp channel: textDocument/didClose | WebSocket | uncovered (unit: gateway/src/test/java/com/gaskony/scriptide/gateway/lang/LanguageServerTest.java) |  |
-| lsp channel: textDocument/didSave | WebSocket | uncovered (unit: gateway/src/test/java/com/gaskony/scriptide/gateway/lang/LanguageServerTest.java) |  |
+| lsp channel: textDocument/didClose | WebSocket | `scripts/testing/validate_editor_buffer.py`, lsp: closing a tab sends didClose for its document; lsp wire: after didClose the server has forgotten the document and offers nothing | live-editor-buffer |
+| lsp channel: textDocument/didSave | WebSocket | `scripts/testing/validate_editor_buffer.py`, lsp: saving sends didSave for that document | live-editor-buffer |
 | lsp channel: textDocument/completion | WebSocket | `scripts/testing/validate_lsp.py`, P3 completion from the running gateway | live-lsp |
-| lsp channel: completionItem/resolve | WebSocket | uncovered (unit: gateway/src/test/java/com/gaskony/scriptide/gateway/lang/LanguageServerTest.java) |  |
-| lsp channel: textDocument/hover | WebSocket | uncovered (unit: gateway/src/test/java/com/gaskony/scriptide/gateway/lang/LanguageServerTest.java) |  |
+| lsp channel: completionItem/resolve | WebSocket | `scripts/testing/validate_editor_buffer.py`, lsp: showing the highlighted item sends completionItem/resolve and gets documentation back | live-editor-buffer |
+| lsp channel: textDocument/hover | WebSocket | `scripts/testing/validate_editor_buffer.py`, hover: documentation appears for the word under the pointer and matches the gateway's reply | live-editor-buffer |
 | lsp channel: textDocument/signatureHelp | WebSocket | `scripts/testing/validate_lsp.py`, P3 signature help | live-lsp |
-| lsp channel: textDocument/definition | WebSocket | uncovered (unit: gateway/src/test/java/com/gaskony/scriptide/gateway/lang/LanguageServerTest.java) |  |
+| lsp channel: textDocument/definition | WebSocket | `scripts/testing/validate_editor_buffer.py`, definition: F12 asks the gateway where the name is defined | live-editor-buffer |
 | lsp channel: textDocument/documentSymbol | WebSocket | `scripts/testing/validate_lsp.py`, P4 outline survives a half-typed line | live-lsp |
 | lsp channel: workspace/symbol | WebSocket | `scripts/testing/validate_lsp.py`, P4 workspace symbol search | live-lsp |
 | lsp channel: scriptide/searchText | WebSocket | `scripts/testing/validate_lsp.py`, P6 cross-file text search | live-lsp |
-| lsp channel: scriptide/unusedSymbols | WebSocket | uncovered (unit: gateway/src/test/java/com/gaskony/scriptide/gateway/lang/UnusedSymbolsTest.java) |  |
-| lsp channel: scriptide/references | WebSocket | uncovered (unit: gateway/src/test/java/com/gaskony/scriptide/gateway/lang/ProjectIndexReferencesTest.java) |  |
+| lsp channel: scriptide/unusedSymbols | WebSocket | `scripts/testing/validate_editor_buffer.py`, unused: the gateway reports library functions nothing calls | live-editor-buffer |
+| lsp channel: scriptide/references | WebSocket | `scripts/testing/validate_editor_buffer.py`, references: Shift+F12 asks the gateway for the name's references | live-editor-buffer |
 | term channel: open | WebSocket | `scripts/testing/validate_terminal.py`, open frame sends the size and the gateway answers opened with a pty | live-terminal |
 | term channel: input | WebSocket | `scripts/testing/validate_terminal.py`, typed commands reach the real shell and its output comes back | live-terminal |
 | term channel: resize | WebSocket | `scripts/testing/validate_terminal.py`, the shell's own `stty size` equals the last resize frame | live-terminal |
@@ -149,8 +158,8 @@ the result.
 | exec channel: run | WebSocket | `scripts/testing/validate_p1_p2.py`, P2 isolation AAA | live-p1-p2 |
 | exec channel: stop | WebSocket | `scripts/testing/validate_console.py`, Stop ends a busy loop on the gateway: stopping frame, '— stopped —', the pool slot is free | live-console |
 | exec channel: reset | WebSocket | `scripts/testing/validate_console.py`, Reset drops a console local: the next run gets a NameError | live-console |
-| git channel: status frames for the open project | WebSocket | uncovered (unit: gateway/src/test/java/com/gaskony/scriptide/gateway/git/GitStatusRegistryTest.java) |  |
-| presence channel: who has a resource open | WebSocket | uncovered (unit: gateway/src/test/java/com/gaskony/scriptide/gateway/presence/PresenceRegistryTest.java) |  |
+| git channel: status frames for the open project | WebSocket | `scripts/testing/validate_editor_buffer.py`, git: the channel sends a status frame for the open project | live-editor-buffer |
+| presence channel: who has a resource open | WebSocket | `scripts/testing/validate_editor_buffer.py`, presence: the presence channel pushed the peer to my socket | live-editor-buffer |
 | scriptide @test decorator | Script API | `scripts/testing/validate_tests_panel.py`, a @test function not named test_* is discovered and passes | live-tests-panel |
 | scriptide @skip decorator | Script API | `scripts/testing/validate_tests_panel.py`, the skipped test is reported skip with its reason and its body never runs | live-tests-panel |
 | scriptide @timeout(seconds) decorator | Script API | `scripts/testing/validate_tests_panel.py`, over budget fails with 'over its 0.05 s budget', within budget passes | live-tests-panel |
@@ -174,8 +183,8 @@ the result.
 | scriptide mockTags | Script API | `scripts/testing/validate_tests_panel.py`, read and recorded write; an unmocked read fails with 'mockTags has no value' | live-tests-panel |
 | scriptide mockQuery | Script API | `scripts/testing/validate_tests_panel.py`, answers by fragment and records queries; an unanswered query fails with 'mockQuery has no answer' | live-tests-panel |
 | Activity bar: Tags view | Web page | `scripts/testing/validate_tag_editor.py`, the Tags activity button opens the Tags view (role=tree, rail titled Tags) | live-tag-editor |
-| Activity bar: Scripting | Web page | uncovered (unit: web/src/components/ActivityBar.test.tsx) |  |
-| Activity bar: Search | Web page | uncovered (unit: web/src/components/ActivityBar.test.tsx) |  |
+| Activity bar: Scripting | Web page | `scripts/testing/validate_editor_library.py`, activity bar: Scripting shows the script tree again | live-editor-library |
+| Activity bar: Search | Web page | `scripts/testing/validate_editor_library.py`, activity bar: Search shows the search rail | live-editor-library |
 | Activity bar: Named Queries | Web page | `scripts/testing/validate_workbench.py`, Activity bar: Named Queries shows the Named Queries tree in the side bar | live-workbench |
 | Activity bar: Web Dev | Web page | `scripts/testing/validate_workbench.py`, Activity bar: Web Dev shows the Web Dev tree and un-presses Named Queries | live-workbench |
 | Activity bar: Tests | Web page | `scripts/testing/validate_tests_panel.py`, the button opens the Tests tab and shows pressed | live-tests-panel |
@@ -189,50 +198,50 @@ the result.
 | Layout: customise layout menu | Web page | `scripts/testing/validate_workbench.py`, Layout: ticking Panel opens the panel and unticking Primary side bar removes the side bar; Reset layout brings it back | live-workbench |
 | Resize the side bar, editors, outline and panel by dragging | Web page | `scripts/testing/validate_workbench.py`, Resize: each divider dragged with the mouse changes the element's width or height by the drag distance | live-workbench |
 | Theme picker: choose a theme | Web page | `scripts/testing/validate_tag_editor.py`, theme <id>: Properties tab of the UDT member is showing with the tree expanded | live-tag-editor |
-| Tab strip: close a tab with its x | Web page | uncovered (unit: web/src/workspace/Workspace.test.tsx) |  |
+| Tab strip: close a tab with its x | Web page | `scripts/testing/validate_editor_buffer.py`, tabs: the x closes the tab and its editor | live-editor-buffer |
 | Tab strip: close a dirty tag tab asks to save first | Web page | `scripts/testing/validate_tag_editor.py`, closing a dirty tab asks to save first | live-tag-editor |
 | Tab strip: Move to the other editor (split) | Web page | `scripts/testing/validate_tag_editor.py`, Split on the console tab opens a second pane | live-tag-editor |
 | Tab strip: New browser tab (pop out Script Console or Query) | Web page | `scripts/testing/validate_tag_editor.py`, New browser tab on <tool> opens ?view=<tool> in a new page | live-tag-editor |
-| Tab strip: pull a document changed on the gateway | Web page | uncovered (unit: web/src/workspace/Workspace.test.tsx) |  |
-| Pull all changed documents button | Web page | uncovered (unit: web/src/workspace/Workspace.test.tsx) |  |
-| Restore or forget unsaved drafts after a reload | Web page | uncovered (unit: web/src/workspace/drafts.test.ts) |  |
-| Dismiss the gateway-session-ended banner | Web page | uncovered (unit: web/src/workspace/Workspace.test.tsx) |  |
-| Project Library tree: expand and collapse | Web page | uncovered (unit: web/src/components/FileTree.test.tsx) |  |
-| Project Library tree: open a script | Web page | uncovered (unit: web/src/components/FileTree.test.tsx) |  |
-| Project Library tree: New library script | Web page | uncovered (unit: web/src/components/FileTree.test.tsx) |  |
-| Project Library tree: delete a script | Web page | uncovered (unit: web/src/components/FileTree.test.tsx) |  |
-| Project Library tree: context menu | Web page | uncovered (unit: web/src/components/FileTree.test.tsx) |  |
-| Gateway Events tree: create or open an event script | Web page | uncovered (unit: web/src/components/FileTree.test.tsx) |  |
-| Gateway Events tree: delete an event script | Web page | uncovered (unit: web/src/components/FileTree.test.tsx) |  |
-| Project picker: switch project | Web page | uncovered (unit: web/src/workspace/Workspace.test.tsx) |  |
-| Save script button | Web page | uncovered (unit: web/src/workspace/Workspace.test.tsx) |  |
-| Editor: Ctrl+S saves a script | Web page | uncovered (unit: web/src/components/CodeEditor.test.tsx) |  |
-| Editor: Tab indents and Shift+Tab outdents | Web page | uncovered (unit: web/src/components/CodeEditor.test.tsx) |  |
-| Editor: completion popup from the gateway | Web page | uncovered (unit: web/src/components/lspExtension.test.tsx) |  |
-| Editor: hover documentation | Web page | uncovered (unit: web/src/components/lspExtension.test.tsx) |  |
-| Editor: signature help while typing a call | Web page | uncovered (unit: web/src/components/lspExtension.test.tsx) |  |
-| Editor: go to definition | Web page | uncovered (unit: web/src/workspace/locations.test.ts) |  |
-| Editor: live diagnostics and the problem ruler | Web page | uncovered (unit: web/src/components/ProblemRuler.test.tsx) |  |
-| Editor: save conflict dialog for a script (Reload theirs, Keep mine, Cancel) | Web page | uncovered (unit: web/src/workspace/Workspace.test.tsx) |  |
+| Tab strip: pull a document changed on the gateway | Web page | `scripts/testing/validate_editor_buffer.py`, pull: the tab arrow pulls that document's current text | live-editor-buffer |
+| Pull all changed documents button | Web page | `scripts/testing/validate_editor_buffer.py`, pull: Pull all brought the remaining document up to date | live-editor-buffer |
+| Restore or forget unsaved drafts after a reload | Web page | `scripts/testing/validate_editor_buffer.py`, drafts: Restore reopens it with the unsaved text, still unsaved; drafts: Discard removes the bar and forgets the draft | live-editor-buffer |
+| Dismiss the gateway-session-ended banner | Web page | `scripts/testing/validate_editor_buffer.py`, banner: the dismiss button removes it | live-editor-buffer |
+| Project Library tree: expand and collapse | Web page | `scripts/testing/validate_editor_library.py`, tree: clicking an expanded package collapses it again | live-editor-library |
+| Project Library tree: open a script | Web page | `scripts/testing/validate_editor_library.py`, tree: clicking a script opens its source in the editor | live-editor-library |
+| Project Library tree: New library script | Web page | `scripts/testing/validate_editor_library.py`, tree: New library script writes code.py on the gateway | live-editor-library |
+| Project Library tree: delete a script | Web page | `scripts/testing/validate_editor_library.py`, tree: confirming the delete removes the file from the gateway | live-editor-library |
+| Project Library tree: context menu | Web page | `scripts/testing/validate_editor_library.py`, tree: Export from the menu downloads a zip holding the package's scripts | live-editor-library |
+| Gateway Events tree: create or open an event script | Web page | `scripts/testing/validate_editor_library.py`, events: clicking an undefined Startup row and saving writes onStartup.py on the gateway | live-editor-library |
+| Gateway Events tree: delete an event script | Web page | `scripts/testing/validate_editor_library.py`, events: deleting Startup removes its files from the gateway | live-editor-library |
+| Project picker: switch project | Web page | `scripts/testing/validate_editor_library.py`, picker: switching project loads that project's listing | live-editor-library |
+| Save script button | Web page | `scripts/testing/validate_editor_library.py`, save: the bytes on the gateway are exactly the typed text, tab kept, no trailing newline | live-editor-library |
+| Editor: Ctrl+S saves a script | Web page | `scripts/testing/validate_editor_buffer.py`, editor: Ctrl+S saves: the tab character is in the file on the gateway | live-editor-buffer |
+| Editor: Tab indents and Shift+Tab outdents | Web page | `scripts/testing/validate_editor_buffer.py`, editor: Tab inserts a literal tab character; editor: Shift+Tab outdents | live-editor-buffer |
+| Editor: completion popup from the gateway | Web page | `scripts/testing/validate_editor_buffer.py`, completion: the popup offers readBlocking from the running gateway | live-editor-buffer |
+| Editor: hover documentation | Web page | `scripts/testing/validate_editor_buffer.py`, hover: documentation appears for the word under the pointer and matches the gateway's reply | live-editor-buffer |
+| Editor: signature help while typing a call | Web page | `scripts/testing/validate_editor_buffer.py`, signature help: typing ( shows the call's signature, from the gateway | live-editor-buffer |
+| Editor: go to definition | Web page | `scripts/testing/validate_editor_buffer.py`, definition: F12 opens the defining script | live-editor-buffer |
+| Editor: live diagnostics and the problem ruler | Web page | `scripts/testing/validate_editor_buffer.py`, ruler: the problem ruler marks line 3 as an error | live-editor-buffer |
+| Editor: save conflict dialog for a script (Reload theirs, Keep mine, Cancel) | Web page | `scripts/testing/validate_editor_buffer.py`, conflict: Keep mine overwrites the gateway copy with my text | live-editor-buffer |
 | Editor: save conflict dialog for a tag (Reload theirs, Keep mine, Cancel) | Web page | `scripts/testing/validate_tag_editor.py`, 'Keep mine' overwrites: the gateway now holds my Documentation | live-tag-editor |
-| History button: versions this IDE saved of a file, and restore | Web page | uncovered (unit: web/src/components/HistoryDialog.test.tsx) |  |
-| Organise imports button | Web page | uncovered (unit: gateway/src/test/java/com/gaskony/scriptide/gateway/lang/ImportOrganiserTest.java) |  |
-| Import suggestion: insert or dismiss | Web page | uncovered (unit: web/src/workspace/insertImport.test.ts) |  |
-| Compare with parent project (inherited script) | Web page | uncovered (unit: web/src/components/ParentDiffDialog.test.tsx) |  |
-| Override an inherited script | Web page | uncovered (unit: web/src/workspace/Workspace.test.tsx) |  |
+| History button: versions this IDE saved of a file, and restore | Web page | `scripts/testing/validate_editor_library.py`, history: saving the restored text puts the old version on the gateway | live-editor-library |
+| Organise imports button | Web page | `scripts/testing/validate_editor_buffer.py`, organise: POST /api/scripts/organise-imports drops the unused and duplicate imports | live-editor-buffer |
+| Import suggestion: insert or dismiss | Web page | `scripts/testing/validate_editor_buffer.py`, suggestions: Insert adds the import to the buffer | live-editor-buffer |
+| Compare with parent project (inherited script) | Web page | `scripts/testing/validate_editor_library.py`, compare: the removed line is the parent's and the added line is the override's | live-editor-library |
+| Override an inherited script | Web page | `scripts/testing/validate_editor_library.py`, inherit: saving creates the child's own copy on the gateway | live-editor-library |
 | Rename a named query (dialog) | Web page | `scripts/testing/validate_named_queries.py`, Rename dialog: opens on the current path, refuses an illegal name, and Rename moves the files on the gateway | live-named-queries |
 | Rename a script (dialog) | Web page | uncovered (unit: web/src/components/RenameDialog.test.tsx) |  |
-| Script settings strip: edit and Save settings | Web page | uncovered (unit: web/src/components/ConfigStrip.test.tsx) |  |
-| Outline panel: filter and jump to a symbol | Web page | uncovered |  |
-| Outline panel: hide the outline | Web page | uncovered (unit: web/src/components/LayoutControls.test.tsx) |  |
-| Presence: another user has this open | Web page | uncovered (unit: web/src/components/Presence.test.tsx) |  |
-| Status footer | Web page | uncovered (unit: web/src/components/StatusFooter.test.tsx) |  |
-| Quick open: Ctrl+P script palette | Web page | uncovered (unit: web/src/components/QuickOpen.test.tsx) |  |
-| Quick open: Ctrl+T or # symbol palette | Web page | uncovered (unit: web/src/components/QuickOpen.test.tsx) |  |
-| Search: Ctrl+Shift+F project search | Web page | uncovered (unit: web/src/components/SearchPanel.test.tsx) |  |
-| Search: Replace with and Replace all | Web page | uncovered (unit: web/src/workspace/replaceAll.test.ts) |  |
-| Search: Unused library functions | Web page | uncovered (unit: web/src/components/SearchPanel.test.tsx) |  |
-| Split editors: Ctrl+backslash | Web page | uncovered (unit: web/src/workspace/panes.test.ts) |  |
+| Script settings strip: edit and Save settings | Web page | `scripts/testing/validate_editor_library.py`, settings: resource.json on disk carries the new hint scope | live-editor-library |
+| Outline panel: filter and jump to a symbol | Web page | `scripts/testing/validate_editor_buffer.py`, outline: clicking a symbol puts the caret on its line | live-editor-buffer |
+| Outline panel: hide the outline | Web page | `scripts/testing/validate_editor_buffer.py`, outline: Hide the outline removes the panel | live-editor-buffer |
+| Presence: another user has this open | Web page | `scripts/testing/validate_editor_buffer.py`, presence: another session opening the script shows the bar naming them | live-editor-buffer |
+| Status footer | Web page | `scripts/testing/validate_editor_library.py`, footer: the count follows the project | live-editor-library |
+| Quick open: Ctrl+P script palette | Web page | `scripts/testing/validate_editor_buffer.py`, quick open: Enter opens the chosen script | live-editor-buffer |
+| Quick open: Ctrl+T or # symbol palette | Web page | `scripts/testing/validate_editor_buffer.py`, quick open: choosing a symbol opens its script at the definition | live-editor-buffer |
+| Search: Ctrl+Shift+F project search | Web page | `scripts/testing/validate_editor_buffer.py`, search: clicking a hit opens the file on that line | live-editor-buffer |
+| Search: Replace with and Replace all | Web page | `scripts/testing/validate_editor_buffer.py`, replace: Replace all rewrote every occurrence on the gateway | live-editor-buffer |
+| Search: Unused library functions | Web page | `scripts/testing/validate_editor_buffer.py`, unused: the gateway reports library functions nothing calls | live-editor-buffer |
+| Split editors: Ctrl+backslash | Web page | `scripts/testing/validate_editor_buffer.py`, split: Ctrl+\ moves the document to a second pane | live-editor-buffer |
 | Problems panel: open a problem and Copy this message | Web page | `scripts/testing/validate_workbench.py`, Problems: opening a problem puts the caret on the reported line; Copy this message copies file:line:col and the message | live-workbench |
 | Problems panel: Refresh runtime errors | Web page | `scripts/testing/validate_workbench.py`, Problems: Refresh reads the gateway log and shows the warning that was just logged | live-workbench |
 | Tests panel: Run all | Web page | `scripts/testing/validate_tests_panel.py`, Run all posts an empty id list and the tally and row results are the gateway's | live-tests-panel |
@@ -331,6 +340,8 @@ Run from the repo root. Each needs the gateway setup above. `modules/test-mark.s
 | live-console | `SI_GATEWAY_CONFIG=$PWD/scripts/testing/config.local.json PLAYWRIGHT_BROWSERS_PATH=$HOME/.cache/ms-playwright scripts/testing/.venv/bin/python scripts/testing/validate_console.py` |
 | live-tests-panel | `SI_GATEWAY_CONFIG=$PWD/scripts/testing/config.local.json PLAYWRIGHT_BROWSERS_PATH=$HOME/.cache/ms-playwright scripts/testing/.venv/bin/python scripts/testing/validate_tests_panel.py` |
 | live-terminal | `SI_GATEWAY_CONFIG=$PWD/scripts/testing/config.local.json PLAYWRIGHT_BROWSERS_PATH=$HOME/.cache/ms-playwright scripts/testing/.venv/bin/python scripts/testing/validate_terminal.py` |
+| live-editor-library | `SI_GATEWAY_CONFIG=$PWD/scripts/testing/config.local.json PLAYWRIGHT_BROWSERS_PATH=$HOME/.cache/ms-playwright scripts/testing/.venv/bin/python scripts/testing/validate_editor_library.py` |
+| live-editor-buffer | `SI_GATEWAY_CONFIG=$PWD/scripts/testing/config.local.json PLAYWRIGHT_BROWSERS_PATH=$HOME/.cache/ms-playwright scripts/testing/.venv/bin/python scripts/testing/validate_editor_buffer.py` |
 
 ### Rig setup
 
