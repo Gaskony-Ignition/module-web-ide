@@ -316,3 +316,25 @@ Run from the repo root. Each needs the gateway setup above. `modules/test-mark.s
 | live-lsp | `SI_GATEWAY_CONFIG=$PWD/scripts/testing/config.local.json PLAYWRIGHT_BROWSERS_PATH=$HOME/.cache/ms-playwright scripts/testing/.venv/bin/python scripts/testing/validate_lsp.py` |
 | live-query-browser | `SI_GATEWAY_CONFIG=$PWD/scripts/testing/config.local.json PLAYWRIGHT_BROWSERS_PATH=$HOME/.cache/ms-playwright scripts/testing/.venv/bin/python scripts/testing/validate_query_browser.py` |
 | live-tag-editor | `SI_GATEWAY_CONFIG=$PWD/scripts/testing/config.local.json PLAYWRIGHT_BROWSERS_PATH=$HOME/.cache/ms-playwright scripts/testing/.venv/bin/python scripts/testing/validate_tag_editor.py` |
+
+### Rig setup
+
+`scripts/testing/rig_setup.sh <rig-name> <signed WebIDE.modl>` takes a fresh rig gateway to the state the five suites assume, and writes `scripts/testing/config.local.json`. `scripts/testing/rig_teardown.sh <rig-name>` removes it. The win rig only: the suites call `docker exec` on the container, so export `DOCKER_HOST=ssh://win-host` before running them.
+
+```bash
+scripts/testing/rig_setup.sh webide-live /path/to/WebIDE-<version>.modl
+export DOCKER_HOST=ssh://win-host
+for s in live-deploy-gate live-p1-p2 live-lsp live-tag-editor live-query-browser; do ../test-mark.sh . $s; done   # from the repo root
+scripts/testing/rig_teardown.sh webide-live
+```
+
+What it sets up, and why each is needed:
+
+- `rig up`, then the signed module and stub projects `Template` and `Other` through `rig modl --project`. `Template` is the project the suites run against; `Other` lets the Console project-picker check run instead of skipping.
+- The folder `data/modules/scriptide` in the container, which the policy checks write into and a fresh gateway lacks.
+- A Postgres container `qb-postgres-<rig-name>` on its own docker network `qbnet-<rig-name>`, with an empty `oi_customer(customer_code, customer_name)` table. The suite uses only that table name and column; the repo defines no data for it.
+- Datasources `Postgres_Test` (to that Postgres) and `Postgres_Faulted` (an address that never answers, so the faulted-datasource check has one), added through the Web IDE's own script console.
+- An internal user source `temp` with an `Administrator` role and an `admin` user, and the identity provider `default` pointed at it: `validate_query_browser.py` creates and deletes users in a source named `temp` and logs in through it. The new admin password is generated, because `temp` enforces a complexity rule the rig's own admin password fails; it goes into `config.local.json` and nowhere else.
+- `config.local.json`: gateway URL, `container_name`, the login, and `module_folder`.
+
+Needs: the signed `.modl` (signing keys are not on every host), a local build of the same commit for `live-deploy-gate`'s FRONTEND check (`./gradlew :web:jar`), and Chromium's system libraries (`sudo scripts/testing/.venv/bin/playwright install-deps chromium`, once per host). The `.venv` and the Chromium download are created if missing.
