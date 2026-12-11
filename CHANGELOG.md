@@ -2,6 +2,10 @@
 
 All notable changes to this module (Script IDE until 1.28.0). Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [2.0.6] — 2026-12-11
+
+- **Web Dev:** saving an endpoint's settings refreshes the script tree. The settings write changes the resource's signature, and the tree kept the old one, so deleting the endpoint afterwards was refused with a 409 ("changed on the gateway") and the endpoint kept being served.
+
 ## [2.0.4] — 2026-12-11
 
 Fixes found by the Named Queries, Web Dev and workbench live suites.

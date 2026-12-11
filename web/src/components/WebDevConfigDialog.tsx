@@ -30,6 +30,8 @@ export interface WebDevConfigDialogProps {
   csrfToken?: string;
   readOnly: boolean;
   onClose: () => void;
+  /** Called after a save; the settings write changes the resource's signature. */
+  onSaved?: () => void;
 }
 
 export default function WebDevConfigDialog({
@@ -39,6 +41,7 @@ export default function WebDevConfigDialog({
   csrfToken,
   readOnly,
   onClose,
+  onSaved,
 }: WebDevConfigDialogProps) {
   const [method, setMethod] = useState<WebDevMethod>('doGet');
   const [settings, setSettings] = useState<MethodSettings>(DEFAULT_METHOD_SETTINGS);
@@ -90,6 +93,7 @@ export default function WebDevConfigDialog({
       });
       if (result.signature) setSignature(result.signature);
       setStatus(`Saved ${method}.`);
+      onSaved?.();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {

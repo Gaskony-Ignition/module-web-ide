@@ -4084,6 +4084,8 @@ export default function Workspace({ session }: WorkspaceProps) {
           csrfToken={session.csrfToken}
           readOnly={readOnly}
           onClose={() => setConfigEntry(null)}
+          // The tree holds each resource's signature; a stale one makes the next delete a 409.
+          onSaved={() => void fetchScriptTree(project).then(setTree).catch(() => {})}
         />
       )}
 
