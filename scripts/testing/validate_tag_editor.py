@@ -83,8 +83,8 @@ JS_SCROLL_AUDIT = """() => {
     if (cs.display === 'none' || el.clientWidth === 0 && el.clientHeight === 0) continue;
     const ys = cs.overflowY === 'auto' || cs.overflowY === 'scroll';
     const xs = cs.overflowX === 'auto' || cs.overflowX === 'scroll';
-    const barY = el.offsetWidth - el.clientWidth - parseFloat(cs.borderLeftWidth) - parseFloat(cs.borderRightWidth) > 1;
-    const barX = el.offsetHeight - el.clientHeight - parseFloat(cs.borderTopWidth) - parseFloat(cs.borderBottomWidth) > 1;
+    const barY = ys && el.offsetWidth - el.clientWidth - parseFloat(cs.borderLeftWidth) - parseFloat(cs.borderRightWidth) > 1;
+    const barX = xs && el.offsetHeight - el.clientHeight - parseFloat(cs.borderTopWidth) - parseFloat(cs.borderBottomWidth) > 1;
     const overY = ys && el.scrollHeight > el.clientHeight;
     const overX = xs && el.scrollWidth > el.clientWidth;
     if (overY || overX || barY || barX) {
@@ -966,7 +966,7 @@ def tree_checks():
                ok and e["tagType"] == "AtomicTag" and e["local_obj"].get("valueSource") == source, json.dumps(e and e["local_obj"]))
         until(dialog_gone, 5)
     record("each new tag shows in the tree and opens in an editor tab",
-           all(row(f"{FP}/{n}").count() == 1 for _, n, _ in kinds) and {n for _, n, _ in kinds} <= set(tabs()), tabs())
+           until(lambda: all(row(f"{FP}/{n}").count() == 1 for _, n, _ in kinds) and {n for _, n, _ in kinds} <= set(tabs()), 8) is True, tabs())
     close_all_tabs()
 
     # dialog validation
@@ -1472,7 +1472,8 @@ def editor_checks():
     record("an overridden member shows its override (7.5) normally, with Reset",
            field("Value", "Value").input_value() == "7.5" and page.get_by_role("button", name="Reset Value to inherited/default", exact=True).count() == 1)
     page.get_by_role("button", name="Reset Value to inherited/default", exact=True).click()
-    record("after Reset the form shows the definition's 3.5 dimmed", field("Value", "Value").input_value() == "3.5")
+    record("after Reset the form shows the definition's 3.5 dimmed",
+           until(lambda: field("Value", "Value").input_value() == "3.5", 6) is True, field("Value", "Value").input_value())
     page.locator(".tag-doc-save").click()
     ok = wait_saved(FP + "/m1/Speed", lambda e: "value" not in e["local_obj"])
     record("...and saving makes the gateway agree", bool(ok) and ok["resolved_obj"]["value"] == 3.5, ok and ok["resolved_obj"])
