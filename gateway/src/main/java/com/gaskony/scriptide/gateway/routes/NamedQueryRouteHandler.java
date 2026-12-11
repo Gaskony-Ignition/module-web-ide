@@ -207,6 +207,12 @@ public final class NamedQueryRouteHandler {
                 : ScriptResourceRouteHandler.ORIGIN_LOCAL)
             : ScriptResourceRouteHandler.ORIGIN_INHERITED);
         out.addProperty("owner", owner == null ? project : owner);
+        // For an override, `owner` is this project (it defines the winning copy),
+        // so the project a discard returns to has to be said separately.
+        if (ownedHere && definedIn.size() > 1) {
+            definedIn.stream().filter(defining -> !project.equals(defining)).findFirst()
+                .ifPresent(parent -> out.addProperty("inheritedFrom", parent));
+        }
         return out;
     }
 

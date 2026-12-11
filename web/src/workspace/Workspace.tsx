@@ -4132,7 +4132,8 @@ export default function Workspace({ session }: WorkspaceProps) {
                 </h2>
                 <p className="muted">
                   This removes <strong>{project}</strong>&rsquo;s copy and returns the query to
-                  the version inherited from <strong>{pendingQueryDelete.owner}</strong>. The
+                  the version inherited from{' '}
+                  <strong>{pendingQueryDelete.inheritedFrom ?? pendingQueryDelete.owner}</strong>. The
                   query keeps working; the local changes are lost.
                 </p>
               </>

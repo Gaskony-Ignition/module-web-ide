@@ -193,6 +193,17 @@ public final class WebDevConfigRouteHandler {
         }
 
         JsonObject config = parseConfig(existing);
+        if (!config.has(WebDevResources.RESOURCE_TYPE)) {
+            // An endpoint this IDE created has no config.json until its first
+            // settings write, and the platform refuses to serve one without a
+            // resource type ("Unknown resource factory"). A text resource was
+            // rejected above, so what is being configured here is Python.
+            // Written first, where the Designer puts it.
+            JsonObject typed = new JsonObject();
+            typed.addProperty(WebDevResources.RESOURCE_TYPE, WebDevResources.PYTHON_RESOURCE);
+            config.entrySet().forEach(e -> typed.add(e.getKey(), e.getValue()));
+            config = typed;
+        }
         JsonObject method = config.has(body.method) && config.get(body.method).isJsonObject()
             ? config.getAsJsonObject(body.method)
             : JsonParser.parseString(DEFAULT_METHOD_CONFIG).getAsJsonObject();

@@ -2,6 +2,14 @@
 
 All notable changes to this module (Script IDE until 1.28.0). Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [2.0.4] — 2026-12-11
+
+Fixes found by the Named Queries, Web Dev and workbench live suites.
+
+- **Web Dev:** saving an endpoint's settings now writes `"resource-type": "python-resource"` into `config.json` when the file has none. An endpoint made in this IDE had no `config.json`, and the settings dialog wrote one without a resource type, so the gateway answered every call with 500 "Unknown resource factory" however it was configured.
+- **Named queries:** the discard-override dialog and tooltip name the project the query returns to. The gateway lists the open project as `owner` of an override, so they said it was inherited from itself; the listing now carries `inheritedFrom`.
+- **Test:** `live-named-queries`, `live-web-dev` and `live-workbench` cover the named-query tree and editor, the Web Dev tree and settings, the layout, activity bar and resize dividers, Query Browser Run, Stop and history, Problems, resource zip import and export, and the Home tile behind Chrome's real pop-up blocker.
+
 ## [2.0.3] — 2026-12-11
 
 Fixes found by the live suites on a rig.

@@ -221,6 +221,12 @@ export interface NamedQueryEntry {
   origin: ScriptOrigin;
   /** Project that defines the resource; differs from the open one when inherited. */
   owner: string;
+  /**
+   * For an override, the project whose copy it returns to when discarded.
+   * `owner` is the open project there (it defines the winning copy), so wording
+   * built from it would say a project inherits from itself.
+   */
+  inheritedFrom?: string;
   /** Resource version. 2 is current; 1 is the dead legacy format — see `legacy`. */
   version?: number;
   /**

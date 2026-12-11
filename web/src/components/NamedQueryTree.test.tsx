@@ -165,6 +165,24 @@ describe('NamedQueryTree', () => {
     expect(screen.getByRole('button', { name: 'Discard overrides on Rates' })).toBeInTheDocument();
   });
 
+  it('names the PARENT in an override\'s discard tooltip, not the project that holds the override', () => {
+    // The gateway reports the open project as `owner` of an override, because it
+    // defines the winning copy; `inheritedFrom` is where the discard returns to.
+    render(
+      <NamedQueryTree
+        queries={[entry({
+          path: 'Shared/Rates', name: 'Rates', folder: 'Shared', origin: 'override',
+          owner: 'MyProject', inheritedFrom: 'ParentProject',
+        })]}
+        selectedPath={null}
+        onSelect={vi.fn()}
+        onDelete={vi.fn()}
+      />
+    );
+    expect(screen.getByRole('button', { name: 'Discard overrides on Rates' }).getAttribute('title'))
+      .toContain('inherited from ParentProject');
+  });
+
   it('badges a legacy query, which is DEAD rather than merely unusual', () => {
     // fromResource returns a blank query for a version-1 resource and
     // runNamedQuery raises on it. Without the badge the row looks like every
