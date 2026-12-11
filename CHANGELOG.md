@@ -2,6 +2,15 @@
 
 All notable changes to this module (Script IDE until 1.28.0). Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [2.0.3] — 2026-12-11
+
+Fixes found by the live suites on a rig.
+
+- **Home tile:** the launcher opens the IDE once per click, never redirects the Gateway tab after a tab opened, and goes back to the page it came from instead of leaving the blank `/app/script-ide` route showing. If the browser blocks the tab, the Gateway tab stays put and shows an "Open Web IDE" link (`target=_blank`) rather than being replaced.
+- **Tags:** an Abort import of JSON whose top-level tags already exist now answers `ok:false` with an "Aborted: 'x' already exists" entry per name; before, the platform's silent skip read as success. XML imports are not checked.
+- **Tag tree:** selected-row value and quality text uses the primary text colour, so it keeps 4.5:1 on the accent wash; `newsprint-night` uses a 20% wash instead of 30%.
+- **Test:** `deploy_gate.py` clicks the real Home tile (TILE) and covers a refused pop-up (TILE-BLOCKED); `validate_tag_editor.py` no longer flags padded inputs as scroll bars and waits for the new tab and the Reset value.
+
 ## [2.0.2] — 2026-12-11
 
 Build and test fixes. No change in behaviour of the shipped module.

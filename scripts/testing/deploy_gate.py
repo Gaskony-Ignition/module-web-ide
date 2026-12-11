@@ -226,6 +226,42 @@ def main():
         record("EXECUTE", bool(exec_result.get("ok")),
                f"print 1+1 -> {exec_result.get('why')}")
 
+        # 7. TILE — the Home page tile opens the IDE in one new tab and leaves this
+        # tab on the Gateway. The launcher is the file the shell renders for
+        # /app/script-ide; it used to leave that blank route showing.
+        ctx = browser.new_context(viewport={"width": 1600, "height": 1000})
+        tile_page = ctx.new_page()
+        login(tile_page)
+        tile_page.goto(GATEWAY_URL + "/app/home", wait_until="load", timeout=30000)
+        home_url = tile_page.url
+        tile = tile_page.locator("a[href*='script-ide']").first
+        tile.wait_for(state="visible", timeout=20000)
+        tile.click()
+        tile_page.wait_for_timeout(4000)
+        others = [pg for pg in ctx.pages if pg != tile_page]
+        record("TILE", len(others) == 1 and others[0].url.rstrip("/").endswith(SPA_PATH.rstrip("/"))
+               and tile_page.url == home_url,
+               f"new tabs {[pg.url for pg in others]}, gateway tab {tile_page.url} (was {home_url})")
+        ctx.close()
+
+        # 8. TILE-BLOCKED — a pop-up the browser refuses must leave the Gateway tab
+        # alone and offer a link. Playwright's Chromium does not block pop-ups, so
+        # the block is stood in for: window.open returns null without user activation,
+        # which is what a blocker does to the launcher's render-time call.
+        ctx = browser.new_context(viewport={"width": 1600, "height": 1000})
+        ctx.add_init_script("""(() => { const o = window.open.bind(window);
+            window.open = (...a) => (navigator.userActivation.isActive ? o(...a) : null); })()""")
+        blocked_page = ctx.new_page()
+        login(blocked_page)
+        blocked_page.goto(GATEWAY_URL + "/app/script-ide", wait_until="load", timeout=30000)
+        blocked_page.wait_for_timeout(3000)
+        link = blocked_page.get_by_role("link", name="Open Web IDE")
+        record("TILE-BLOCKED", "/app/script-ide" in blocked_page.url and len(ctx.pages) == 1
+               and link.count() == 1 and link.get_attribute("href") == SPA_PATH
+               and link.get_attribute("target") == "_blank",
+               f"gateway tab {blocked_page.url}, tabs {len(ctx.pages)}, links {link.count()}")
+        ctx.close()
+
         browser.close()
 
     print()

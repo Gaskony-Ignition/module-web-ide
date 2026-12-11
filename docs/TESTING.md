@@ -59,6 +59,8 @@ the result. The Query Browser suite does not click Run or Stop; those rows are u
 
 | Action | Surface | Test | Suite |
 | --- | --- | --- | --- |
+| Gateway Home tile "Web IDE" (click) | Gateway home page | `scripts/testing/deploy_gate.py`, TILE: one new tab at /data/scriptide/, Gateway tab back on Home | live-deploy-gate |
+| Gateway Home tile with the pop-up refused | Gateway home page | `scripts/testing/deploy_gate.py`, TILE-BLOCKED: Gateway tab stays, "Open Web IDE" link shown (the block is simulated: Playwright's Chromium does not block pop-ups) | live-deploy-gate |
 | GET /api/auth/session | Gateway REST | `scripts/testing/deploy_gate.py`, AUTH | live-deploy-gate |
 | GET /api/projects | Gateway REST | `scripts/testing/validate_query_browser.py`, Console: the project picker actually switches which project a run uses | live-query-browser |
 | GET /api/scripts | Gateway REST | uncovered (unit: gateway/src/test/java/com/gaskony/scriptide/gateway/routes/ProjectsListingTest.java) |  |
