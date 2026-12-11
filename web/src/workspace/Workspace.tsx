@@ -3986,7 +3986,7 @@ export default function Workspace({ session }: WorkspaceProps) {
                 </h2>
                 <p className="muted">
                   This removes <strong>{project}</strong>&rsquo;s copy and returns the script
-                  to the version inherited from <strong>{pendingDelete.owner}</strong>. The
+                  to the version inherited from <strong>{pendingDelete.inheritedFrom ?? pendingDelete.owner}</strong>. The
                   script keeps working; the local changes are lost.
                 </p>
               </>

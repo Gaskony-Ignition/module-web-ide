@@ -70,6 +70,8 @@ export interface ScriptEntry {
   origin: ScriptOrigin;
   /** Project that defines the resource — differs from the open one when inherited. */
   owner: string;
+  /** For an override: the ancestor project whose copy it overrides (`owner` is then the open project). */
+  inheritedFrom?: string;
   /**
    * True for a project-library PACKAGE with nothing in it — a directory the
    * gateway reports as a resource in its own right (`dataKeys: []`) alongside

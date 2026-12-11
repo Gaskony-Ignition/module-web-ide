@@ -767,7 +767,7 @@ function ScriptRow({
           className={`file-tree-action ${discards ? 'file-tree-discard' : 'file-tree-delete'}`}
           title={
             discards
-              ? `Discard the local override of ${entry.name} and return to the copy inherited from ${entry.owner}`
+              ? `Discard the local override of ${entry.name} and return to the copy inherited from ${entry.inheritedFrom ?? entry.owner}`
               : `Delete ${entry.name}`
           }
           aria-label={
@@ -785,7 +785,7 @@ function ScriptRow({
 function originTitle(entry: ScriptEntry): string {
   return entry.origin === 'inherited'
     ? `Inherited from ${entry.owner}. Read-only until you override it.`
-    : `Overrides the copy inherited from ${entry.owner}. Discarding the override returns to it.`;
+    : `Overrides the copy inherited from ${entry.inheritedFrom ?? entry.owner}. Discarding the override returns to it.`;
 }
 
 /** Indentation per tree level, in the token scale. */

@@ -313,6 +313,12 @@ public final class ScriptResourceRouteHandler {
             ? (alsoAbove ? ORIGIN_OVERRIDE : ORIGIN_LOCAL)
             : ORIGIN_INHERITED);
         out.addProperty("owner", owner == null ? project : owner);
+        // For an override `owner` is this project (it defines the winning copy), so the
+        // project a discard returns to is said separately.
+        if (ownedHere && alsoAbove) {
+            definedIn.stream().filter(defining -> !project.equals(defining)).findFirst()
+                .ifPresent(parent -> out.addProperty("inheritedFrom", parent));
+        }
         return out;
     }
 
