@@ -168,6 +168,38 @@ def checks(project, csrf):
     text = run_and_wait(lambda: page.locator(".console-toolbar button.primary").click(), 20)
     record("the gateway runs the next script at once after a Stop (pool slot freed)", "AFTER-STOP" in text, text[-200:])
 
+    # ---- A Stop that lands as a run ends must not poison the pool thread. The Stop is sent a
+    # random few ms after `started`, so it falls on the script, on the flush after it, or on
+    # nothing; a thread left with the stopped frame answers every later run `cancelled`, no output.
+    bad = page.evaluate(
+        """async ([project, csrf, rounds]) => {
+             const url = (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/system/scriptide';
+             const one = (source, stopAfter) => new Promise((resolve) => {
+               const ws = new WebSocket(url); let id = null, out = '';
+               const t = setTimeout(() => { try { ws.close(); } catch (e) {} resolve({error: 'timeout'}); }, 45000);
+               ws.onopen = () => ws.send(JSON.stringify({ch: 'exec', msg: {action: 'run', project, source, csrfToken: csrf}}));
+               ws.onmessage = (ev) => { const f = JSON.parse(ev.data); if (f.ch !== 'exec') return; const m = f.msg;
+                 if (m.event === 'started' && stopAfter !== null) { id = m.executionId;
+                   setTimeout(() => ws.send(JSON.stringify({ch: 'exec', msg: {action: 'stop', executionId: id, csrfToken: csrf}})), stopAfter); }
+                 else if (m.event === 'output' && m.stream === 'stdout') out += m.text;
+                 else if (m.event === 'finished') { clearTimeout(t); ws.close(); resolve({out, cancelled: m.cancelled}); }
+                 else if (m.error) { clearTimeout(t); ws.close(); resolve({error: m.error}); } };
+             });
+             const shapes = ["print 'S'", "x = 0\\nfor i in range(300000):\\n    x += i\\nprint 'S'", "import system\\nprint 'S'"];
+             const bad = [];
+             for (let i = 0; i < rounds; i++) {
+               await one(shapes[i % 3], Math.floor(Math.random() * 60));
+               // four checks: one per pool thread, whichever the gateway hands them to
+               for (let k = 0; k < 4; k++) {
+                 const r = await one("print 'CHK'", null);
+                 if (!r.out || r.out.indexOf('CHK') < 0) bad.push({round: i, shape: i % 3, result: r});
+               }
+             }
+             return bad;
+           }""", [project, csrf, 30])
+    record("a Stop sent as a run ends does not leave a pool thread cancelling every later run (30 rounds, 4 plain runs after each)",
+           not bad, bad[:3])
+
     # ---- Times toggle
     stamp = page.locator(".console-stamp")
     before_on = stamp.count()

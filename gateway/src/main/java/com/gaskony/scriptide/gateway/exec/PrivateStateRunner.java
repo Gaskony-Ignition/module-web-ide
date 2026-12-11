@@ -247,10 +247,22 @@ public final class PrivateStateRunner implements ScriptRunner {
             failure = t;
             cancelled = isCancellation(t);
         } finally {
-            before.restore(ts);
             // Still routed: if a load moved the thread, this flush reaches the
             // manager's sys, and must land in this run's capture.
-            flushQuietly(scriptManager, locals);
+            //
+            // The flush runs Jython, so it has a frame a Stop can land on, and a
+            // Stop that lands there poisons the thread exactly as one on the
+            // script does. The snapshot is therefore restored AFTER it, never
+            // before: restored first, a Stop during the flush left a dead frame
+            // with a BreakTraceFunction as the thread's frame, and every later run
+            // on that pool thread came back cancelled with no output (measured
+            // on 2.0.6: a Stop sent a few ms after a run started poisoned all
+            // four pool threads within a handful of runs).
+            try {
+                flushQuietly(scriptManager, locals);
+            } finally {
+                before.restore(ts);
+            }
             RunOutputRouter.exit();
             try {
                 Py.setSystemState(previous);

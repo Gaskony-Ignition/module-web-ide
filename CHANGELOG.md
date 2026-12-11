@@ -2,6 +2,11 @@
 
 All notable changes to this module (Script IDE until 1.28.0). Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [2.0.7] — 2026-12-12
+
+- **Console and tests:** a Stop that lands while a run is finishing no longer leaves its pool thread cancelling every later run. The flush that runs after a script is Jython too; a Stop on it left a dead frame carrying the stop trace as the thread's frame, because the thread's frame state was restored before the flush instead of after. Every later run on that thread came back cancelled with no output (run history showed a failed `print`, the Tests panel "The test run was stopped before it finished"). Four threads, so a few such Stops took the whole pool.
+- **Test:** `live-console` sends a Stop at a random few ms after each of 30 runs start and checks that 4 plain runs after each still print.
+
 ## [2.0.6] — 2026-12-11
 
 - **Web Dev:** saving an endpoint's settings refreshes the script tree. The settings write changes the resource's signature, and the tree kept the old one, so deleting the endpoint afterwards was refused with a 409 ("changed on the gateway") and the endpoint kept being served.
