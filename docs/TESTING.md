@@ -46,6 +46,11 @@ Beyond that:
   `MySQL_QB_Test` or `MSSQL_QB_Test` for the other dialects, which also run the Refresh tables checks), the
   `Template` project, and `docker exec` access. It creates and deletes temporary gateway users and edits
   `policy.properties` then restores it.
+- `live-console` needs a mutable project and writes then deletes the library module `e2e_run.runfile_probe`.
+- `live-tests-panel` needs the same, plus the `default` tag provider, `Postgres_Test` with the `oi_customer` table, and
+  `docker exec` on the rig's Postgres (`qb-postgres-<rig>`). It writes then deletes `e2e_run.test_framework`, the tag
+  `ZZ_e2e_run_tag` and the row `E2E-RUN-ROW`.
+- `live-terminal` needs `docker exec` on the gateway container, to check a closed shell's process is gone.
 - `live-tag-editor` needs the `default` tag provider with a writable `[default]` and `[default]_types_`, and
   edits `policy.properties` then restores it. It creates only `ZZ_e2e_*` tags.
 
@@ -105,15 +110,15 @@ the result. The Query Browser suite does not click Run or Stop; those rows are u
 | GET /api/tags/export | Gateway REST | `scripts/testing/validate_tag_editor.py`, export of one folder is its recursive config (not wrapped) | live-tag-editor |
 | GET /api/history | Gateway REST | uncovered (unit: gateway/src/test/java/com/gaskony/scriptide/gateway/history/SaveHistoryTest.java) |  |
 | GET /api/history/content | Gateway REST | uncovered (unit: gateway/src/test/java/com/gaskony/scriptide/gateway/history/SaveHistoryTest.java) |  |
-| GET /api/runs | Gateway REST | uncovered |  |
+| GET /api/runs | Gateway REST | `scripts/testing/validate_console.py`, run history: the list the dialog loads is this user's runs newest first with source, output and outcome | live-console |
 | GET /api/presence | Gateway REST | uncovered (unit: gateway/src/test/java/com/gaskony/scriptide/gateway/presence/PresenceRegistryTest.java) |  |
 | GET /api/git/status | Gateway REST | uncovered (unit: gateway/src/test/java/com/gaskony/scriptide/gateway/git/GitStatusRegistryTest.java) |  |
 | GET /api/runtime/errors | Gateway REST | uncovered (unit: gateway/src/test/java/com/gaskony/scriptide/gateway/runtime/ScriptErrorsTest.java) |  |
 | GET /api/scripts/export | Gateway REST | uncovered (unit: gateway/src/test/java/com/gaskony/scriptide/gateway/routes/TransferRouteHandlerTest.java) |  |
 | POST /api/scripts/import/inspect | Gateway REST | uncovered (unit: gateway/src/test/java/com/gaskony/scriptide/gateway/routes/TransferRouteHandlerTest.java) |  |
 | POST /api/scripts/import | Gateway REST | uncovered (unit: gateway/src/test/java/com/gaskony/scriptide/gateway/routes/TransferRouteHandlerTest.java) |  |
-| GET /api/tests | Gateway REST | uncovered (unit: gateway/src/test/java/com/gaskony/scriptide/gateway/testing/TestDiscoveryTest.java) |  |
-| POST /api/tests/run | Gateway REST | uncovered (unit: gateway/src/test/java/com/gaskony/scriptide/gateway/testing/TestHarnessTest.java) |  |
+| GET /api/tests | Gateway REST | `scripts/testing/validate_tests_panel.py`, discovery lists the fixture module with its hooks, a @test function and a @skip test | live-tests-panel |
+| POST /api/tests/run | Gateway REST | `scripts/testing/validate_tests_panel.py`, Run all, Run one and a failing run return the gateway's per-test status and message; every decorator, assertion and mock has a passing and a failing case | live-tests-panel |
 | GET /* (SPA catch-all, served last) | Gateway REST | `scripts/testing/deploy_gate.py`, FRONTEND | live-deploy-gate |
 | ping channel: ping answers pong | WebSocket | `scripts/testing/deploy_gate.py`, SOCKET | live-deploy-gate |
 | lsp channel: initialize | WebSocket | `scripts/testing/validate_lsp.py`, P3 initialize | live-lsp |
@@ -134,45 +139,45 @@ the result. The Query Browser suite does not click Run or Stop; those rows are u
 | lsp channel: scriptide/searchText | WebSocket | `scripts/testing/validate_lsp.py`, P6 cross-file text search | live-lsp |
 | lsp channel: scriptide/unusedSymbols | WebSocket | uncovered (unit: gateway/src/test/java/com/gaskony/scriptide/gateway/lang/UnusedSymbolsTest.java) |  |
 | lsp channel: scriptide/references | WebSocket | uncovered (unit: gateway/src/test/java/com/gaskony/scriptide/gateway/lang/ProjectIndexReferencesTest.java) |  |
-| term channel: open | WebSocket | uncovered (unit: gateway/src/test/java/com/gaskony/scriptide/gateway/term/TerminalPolicyTest.java) |  |
-| term channel: input | WebSocket | uncovered (unit: gateway/src/test/java/com/gaskony/scriptide/gateway/term/ChannelStreamsTest.java) |  |
-| term channel: resize | WebSocket | uncovered |  |
-| term channel: close | WebSocket | uncovered |  |
+| term channel: open | WebSocket | `scripts/testing/validate_terminal.py`, open frame sends the size and the gateway answers opened with a pty | live-terminal |
+| term channel: input | WebSocket | `scripts/testing/validate_terminal.py`, typed commands reach the real shell and its output comes back | live-terminal |
+| term channel: resize | WebSocket | `scripts/testing/validate_terminal.py`, the shell's own `stty size` equals the last resize frame | live-terminal |
+| term channel: close | WebSocket | `scripts/testing/validate_terminal.py`, New terminal sends close and the old shell's process is gone from the container | live-terminal |
 | exec channel: run | WebSocket | `scripts/testing/validate_p1_p2.py`, P2 isolation AAA | live-p1-p2 |
-| exec channel: stop | WebSocket | uncovered (unit: gateway/src/test/java/com/gaskony/scriptide/gateway/exec/PrivateStateRunnerStopTest.java) |  |
-| exec channel: reset | WebSocket | uncovered (unit: gateway/src/test/java/com/gaskony/scriptide/gateway/ws/ScriptIdeSocketExecTest.java) |  |
+| exec channel: stop | WebSocket | `scripts/testing/validate_console.py`, Stop ends a busy loop on the gateway: stopping frame, '— stopped —', the pool slot is free | live-console |
+| exec channel: reset | WebSocket | `scripts/testing/validate_console.py`, Reset drops a console local: the next run gets a NameError | live-console |
 | git channel: status frames for the open project | WebSocket | uncovered (unit: gateway/src/test/java/com/gaskony/scriptide/gateway/git/GitStatusRegistryTest.java) |  |
 | presence channel: who has a resource open | WebSocket | uncovered (unit: gateway/src/test/java/com/gaskony/scriptide/gateway/presence/PresenceRegistryTest.java) |  |
-| scriptide @test decorator | Script API | uncovered (unit: gateway/src/test/java/com/gaskony/scriptide/gateway/testing/TestHarnessTest.java) |  |
-| scriptide @skip decorator | Script API | uncovered (unit: gateway/src/test/java/com/gaskony/scriptide/gateway/testing/TestHarnessTest.java) |  |
-| scriptide @timeout(seconds) decorator | Script API | uncovered (unit: gateway/src/test/java/com/gaskony/scriptide/gateway/testing/TestHarnessTest.java) |  |
-| scriptide @cases(...) decorator | Script API | uncovered (unit: gateway/src/test/java/com/gaskony/scriptide/gateway/testing/TestHarnessTest.java) |  |
-| scriptide @beforeAll decorator | Script API | uncovered (unit: gateway/src/test/java/com/gaskony/scriptide/gateway/testing/TestHarnessTest.java) |  |
-| scriptide @afterAll decorator | Script API | uncovered (unit: gateway/src/test/java/com/gaskony/scriptide/gateway/testing/TestHarnessTest.java) |  |
-| scriptide @beforeEach decorator | Script API | uncovered (unit: gateway/src/test/java/com/gaskony/scriptide/gateway/testing/TestHarnessTest.java) |  |
-| scriptide @afterEach decorator | Script API | uncovered (unit: gateway/src/test/java/com/gaskony/scriptide/gateway/testing/TestHarnessTest.java) |  |
-| scriptide assertEquals | Script API | uncovered (unit: gateway/src/test/java/com/gaskony/scriptide/gateway/testing/TestHarnessTest.java) |  |
-| scriptide assertNotEquals | Script API | uncovered (unit: gateway/src/test/java/com/gaskony/scriptide/gateway/testing/TestHarnessTest.java) |  |
-| scriptide assertTrue | Script API | uncovered (unit: gateway/src/test/java/com/gaskony/scriptide/gateway/testing/TestHarnessTest.java) |  |
-| scriptide assertFalse | Script API | uncovered (unit: gateway/src/test/java/com/gaskony/scriptide/gateway/testing/TestHarnessTest.java) |  |
-| scriptide assertNone | Script API | uncovered (unit: gateway/src/test/java/com/gaskony/scriptide/gateway/testing/TestHarnessTest.java) |  |
-| scriptide assertNotNone | Script API | uncovered (unit: gateway/src/test/java/com/gaskony/scriptide/gateway/testing/TestHarnessTest.java) |  |
-| scriptide assertIn | Script API | uncovered (unit: gateway/src/test/java/com/gaskony/scriptide/gateway/testing/TestHarnessTest.java) |  |
-| scriptide assertNotIn | Script API | uncovered (unit: gateway/src/test/java/com/gaskony/scriptide/gateway/testing/TestHarnessTest.java) |  |
-| scriptide assertAlmostEquals | Script API | uncovered (unit: gateway/src/test/java/com/gaskony/scriptide/gateway/testing/TestHarnessTest.java) |  |
-| scriptide assertRaises | Script API | uncovered (unit: gateway/src/test/java/com/gaskony/scriptide/gateway/testing/TestHarnessTest.java) |  |
-| scriptide assertTagValue | Script API | uncovered (unit: gateway/src/test/java/com/gaskony/scriptide/gateway/testing/TestHarnessTest.java) |  |
-| scriptide assertDbRowCount | Script API | uncovered (unit: gateway/src/test/java/com/gaskony/scriptide/gateway/testing/TestHarnessTest.java) |  |
-| scriptide mockTags | Script API | uncovered (unit: gateway/src/test/java/com/gaskony/scriptide/gateway/testing/TestHarnessTest.java) |  |
-| scriptide mockQuery | Script API | uncovered (unit: gateway/src/test/java/com/gaskony/scriptide/gateway/testing/TestHarnessTest.java) |  |
+| scriptide @test decorator | Script API | `scripts/testing/validate_tests_panel.py`, a @test function not named test_* is discovered and passes | live-tests-panel |
+| scriptide @skip decorator | Script API | `scripts/testing/validate_tests_panel.py`, the skipped test is reported skip with its reason and its body never runs | live-tests-panel |
+| scriptide @timeout(seconds) decorator | Script API | `scripts/testing/validate_tests_panel.py`, over budget fails with 'over its 0.05 s budget', within budget passes | live-tests-panel |
+| scriptide @cases(...) decorator | Script API | `scripts/testing/validate_tests_panel.py`, one result per row; the wrong row fails alone with its message | live-tests-panel |
+| scriptide @beforeAll decorator | Script API | `scripts/testing/validate_tests_panel.py`, runs once before the module's tests (READY seen by every test) | live-tests-panel |
+| scriptide @afterAll decorator | Script API | `scripts/testing/validate_tests_panel.py`, runs once after the last test (its output lands on it) | live-tests-panel |
+| scriptide @beforeEach decorator | Script API | `scripts/testing/validate_tests_panel.py`, runs before each test (CUR seen by each) | live-tests-panel |
+| scriptide @afterEach decorator | Script API | `scripts/testing/validate_tests_panel.py`, runs after each test, even a failing one, and clears state for the next | live-tests-panel |
+| scriptide assertEquals | Script API | `scripts/testing/validate_tests_panel.py`, pass case and a failing case with 'expected 3, got 2'; custom message honoured | live-tests-panel |
+| scriptide assertNotEquals | Script API | `scripts/testing/validate_tests_panel.py`, failing case 'expected something other than 5' | live-tests-panel |
+| scriptide assertTrue | Script API | `scripts/testing/validate_tests_panel.py`, failing case 'expected a true value, got 0' | live-tests-panel |
+| scriptide assertFalse | Script API | `scripts/testing/validate_tests_panel.py`, failing case 'expected a false value, got 1' | live-tests-panel |
+| scriptide assertNone | Script API | `scripts/testing/validate_tests_panel.py`, failing case 'expected None, got 1' | live-tests-panel |
+| scriptide assertNotNone | Script API | `scripts/testing/validate_tests_panel.py`, failing case 'expected something other than None' | live-tests-panel |
+| scriptide assertIn | Script API | `scripts/testing/validate_tests_panel.py`, failing case "'z' is not in 'abc'" | live-tests-panel |
+| scriptide assertNotIn | Script API | `scripts/testing/validate_tests_panel.py`, failing case "'a' is in 'abc', and should not be" | live-tests-panel |
+| scriptide assertAlmostEquals | Script API | `scripts/testing/validate_tests_panel.py`, pass to 3 places, failing case names the places | live-tests-panel |
+| scriptide assertRaises | Script API | `scripts/testing/validate_tests_panel.py`, both forms pass; the with-form fails when nothing is raised | live-tests-panel |
+| scriptide assertTagValue | Script API | `scripts/testing/validate_tests_panel.py`, a real memory tag read back as 7 on the gateway; a mocked mismatch fails with 'is 3, expected 4' | live-tests-panel |
+| scriptide assertDbRowCount | Script API | `scripts/testing/validate_tests_panel.py`, a real insert counted in Postgres_Test and seen in Postgres; a mocked mismatch fails with the row counts | live-tests-panel |
+| scriptide mockTags | Script API | `scripts/testing/validate_tests_panel.py`, read and recorded write; an unmocked read fails with 'mockTags has no value' | live-tests-panel |
+| scriptide mockQuery | Script API | `scripts/testing/validate_tests_panel.py`, answers by fragment and records queries; an unanswered query fails with 'mockQuery has no answer' | live-tests-panel |
 | Activity bar: Tags view | Web page | `scripts/testing/validate_tag_editor.py`, the Tags activity button opens the Tags view (role=tree, rail titled Tags) | live-tag-editor |
 | Activity bar: Scripting | Web page | uncovered (unit: web/src/components/ActivityBar.test.tsx) |  |
 | Activity bar: Search | Web page | uncovered (unit: web/src/components/ActivityBar.test.tsx) |  |
 | Activity bar: Named Queries | Web page | uncovered (unit: web/src/components/ActivityBar.test.tsx) |  |
 | Activity bar: Web Dev | Web page | uncovered (unit: web/src/components/ActivityBar.test.tsx) |  |
-| Activity bar: Tests | Web page | uncovered (unit: web/src/components/ActivityBar.test.tsx) |  |
+| Activity bar: Tests | Web page | `scripts/testing/validate_tests_panel.py`, the button opens the Tests tab and shows pressed | live-tests-panel |
 | Activity bar: Problems | Web page | uncovered (unit: web/src/components/ActivityBar.test.tsx) |  |
-| Activity bar: Terminal | Web page | uncovered (unit: web/src/components/ActivityBar.test.tsx) |  |
+| Activity bar: Terminal | Web page | `scripts/testing/validate_terminal.py`, the button opens the Terminal tab and shows pressed | live-terminal |
 | Activity bar: Script Console (opens as an editor tab) | Web page | `scripts/testing/validate_tag_editor.py`, Script Console opens as an editor-area tab (not in the bottom panel) | live-tag-editor |
 | Activity bar: Query (opens as an editor tab) | Web page | `scripts/testing/validate_tag_editor.py`, Query opens as a second editor-area tab beside the console tab | live-tag-editor |
 | Layout: toggle bottom panel | Web page | `scripts/testing/validate_tag_editor.py`, the bottom panel offers Problems, Terminal and Tests and no Console, Query or Tags | live-tag-editor |
@@ -226,10 +231,10 @@ the result. The Query Browser suite does not click Run or Stop; those rows are u
 | Split editors: Ctrl+backslash | Web page | uncovered (unit: web/src/workspace/panes.test.ts) |  |
 | Problems panel: open a problem and Copy this message | Web page | uncovered (unit: web/src/components/ProblemsPanel.test.tsx) |  |
 | Problems panel: Refresh runtime errors | Web page | uncovered (unit: web/src/components/ProblemsPanel.test.tsx) |  |
-| Tests panel: Run all | Web page | uncovered (unit: web/src/components/TestsPanel.test.tsx) |  |
-| Tests panel: Run one test | Web page | uncovered (unit: web/src/components/TestsPanel.test.tsx) |  |
-| Tests panel: Why (show a failure) | Web page | uncovered (unit: web/src/components/TestsPanel.test.tsx) |  |
-| Terminal panel: New terminal and typing into it | Web page | uncovered (unit: web/src/api/termClient.test.ts) |  |
+| Tests panel: Run all | Web page | `scripts/testing/validate_tests_panel.py`, Run all posts an empty id list and the tally and row results are the gateway's | live-tests-panel |
+| Tests panel: Run one test | Web page | `scripts/testing/validate_tests_panel.py`, the row's run button posts only its id; a failing one is reported failed | live-tests-panel |
+| Tests panel: Why (show a failure) | Web page | `scripts/testing/validate_tests_panel.py`, Why opens the gateway's message, traceback and output for a failure and an error | live-tests-panel |
+| Terminal panel: New terminal and typing into it | Web page | `scripts/testing/validate_terminal.py`, New terminal opens a fresh shell; typing runs commands in it | live-terminal |
 | Import resources zip (Import...) | Web page | uncovered (unit: web/src/components/ImportDialog.test.tsx) |  |
 | Export resources zip | Web page | uncovered (unit: web/src/api/transfer.test.ts) |  |
 | Web Dev tree: New Web Dev endpoint | Web page | uncovered (unit: web/src/components/WebDevTree.test.tsx) |  |
@@ -245,16 +250,16 @@ the result. The Query Browser suite does not click Run or Stop; those rows are u
 | Named query editor: add and remove security rows | Web page | uncovered (unit: web/src/components/NamedQueryEditor.test.tsx) |  |
 | Named query editor: Run with parameter values | Web page | uncovered (unit: web/src/components/NamedQueryEditor.test.tsx) |  |
 | Script Console: Run button | Web page | `scripts/testing/validate_tag_editor.py`, running `print 1+1` in the console tab prints 2 | live-tag-editor |
-| Script Console: Run selection (Ctrl+Shift+Enter) | Web page | uncovered (unit: web/src/components/ScriptConsole.test.tsx) |  |
-| Script Console: Run file | Web page | uncovered (unit: web/src/components/ScriptConsole.test.tsx) |  |
-| Script Console: Stop | Web page | uncovered (unit: web/src/components/ScriptConsole.test.tsx) |  |
-| Script Console: Reset | Web page | uncovered (unit: web/src/components/ScriptConsole.test.tsx) |  |
+| Script Console: Run selection (Ctrl+Shift+Enter) | Web page | `scripts/testing/validate_console.py`, only the selected line runs, with a blank line of padding, and prints its output | live-console |
+| Script Console: Run file | Web page | `scripts/testing/validate_console.py`, runs the open script (sent with its path as the target), not the console buffer | live-console |
+| Script Console: Stop | Web page | `scripts/testing/validate_console.py`, Stop ends a busy loop on the gateway | live-console |
+| Script Console: Reset | Web page | `scripts/testing/validate_console.py`, Reset drops a console local | live-console |
 | Script Console: Clear script | Web page | `scripts/testing/validate_query_browser.py`, Console: Clear script resets to the starter text and forgets the saved buffer across a reload | live-query-browser |
-| Script Console: Clear output | Web page | uncovered (unit: web/src/components/ScriptConsole.test.tsx) |  |
-| Script Console: output below or beside the editor | Web page | uncovered (unit: web/src/components/ScriptConsole.test.tsx) |  |
-| Script Console: timestamps toggle | Web page | uncovered (unit: web/src/components/ScriptConsole.test.tsx) |  |
-| Script Console: Export output | Web page | uncovered (unit: web/src/components/consoleExport.test.ts) |  |
-| Script Console: run history dialog | Web page | uncovered (unit: web/src/components/RunHistoryDialog.test.tsx) |  |
+| Script Console: Clear output | Web page | `scripts/testing/validate_console.py`, Clear output empties the output and disables Export | live-console |
+| Script Console: output below or beside the editor | Web page | `scripts/testing/validate_console.py`, Output beside and Output below move the output panel (measured geometry) | live-console |
+| Script Console: timestamps toggle | Web page | `scripts/testing/validate_console.py`, Times shows a clock time on every block and hides them again | live-console |
+| Script Console: Export output | Web page | `scripts/testing/validate_console.py`, the downloaded file holds the project header and the run's real output | live-console |
+| Script Console: run history dialog | Web page | `scripts/testing/validate_console.py`, the dialog lists the runs, shows source and output, and Load into console fills the buffer without running | live-console |
 | Script Console: project picker | Web page | `scripts/testing/validate_query_browser.py`, Console: the picker's SELECTED project (not the IDE's) is what a run actually uses | live-query-browser |
 | Script Console: script survives a reload | Web page | `scripts/testing/validate_query_browser.py`, Console: the script survives a reload (shared buffer autosave) | live-query-browser |
 | Query Browser: choose a datasource (and it is restored on reload) | Web page | `scripts/testing/validate_query_browser.py`, datasource is restored after a reload | live-query-browser |
@@ -316,6 +321,9 @@ Run from the repo root. Each needs the gateway setup above. `modules/test-mark.s
 | live-lsp | `SI_GATEWAY_CONFIG=$PWD/scripts/testing/config.local.json PLAYWRIGHT_BROWSERS_PATH=$HOME/.cache/ms-playwright scripts/testing/.venv/bin/python scripts/testing/validate_lsp.py` |
 | live-query-browser | `SI_GATEWAY_CONFIG=$PWD/scripts/testing/config.local.json PLAYWRIGHT_BROWSERS_PATH=$HOME/.cache/ms-playwright scripts/testing/.venv/bin/python scripts/testing/validate_query_browser.py` |
 | live-tag-editor | `SI_GATEWAY_CONFIG=$PWD/scripts/testing/config.local.json PLAYWRIGHT_BROWSERS_PATH=$HOME/.cache/ms-playwright scripts/testing/.venv/bin/python scripts/testing/validate_tag_editor.py` |
+| live-console | `SI_GATEWAY_CONFIG=$PWD/scripts/testing/config.local.json PLAYWRIGHT_BROWSERS_PATH=$HOME/.cache/ms-playwright scripts/testing/.venv/bin/python scripts/testing/validate_console.py` |
+| live-tests-panel | `SI_GATEWAY_CONFIG=$PWD/scripts/testing/config.local.json PLAYWRIGHT_BROWSERS_PATH=$HOME/.cache/ms-playwright scripts/testing/.venv/bin/python scripts/testing/validate_tests_panel.py` |
+| live-terminal | `SI_GATEWAY_CONFIG=$PWD/scripts/testing/config.local.json PLAYWRIGHT_BROWSERS_PATH=$HOME/.cache/ms-playwright scripts/testing/.venv/bin/python scripts/testing/validate_terminal.py` |
 
 ### Rig setup
 
