@@ -214,19 +214,25 @@ public final class PrivateStateRunner implements ScriptRunner {
         ScheduledFuture<?> pump = (listener == null || flushScheduler == null) ? null
             : schedulePump(out, err);
 
-        ScriptManager scriptManager = scriptManagerSupplier.get();
-        PySystemState mgr = managerState(scriptManager);
-        RunOutputRouter.install(mgr);
-        PySystemState state = ScriptManager.createUtf8PySystemState(out, err);
-        applyModuleRegistry(state, mgr);
-        installImportHook(state, locals);
-
+        // Snapshot BEFORE any Jython runs on this thread. Building the private
+        // state below imports encodings and codecs the first time a thread does it,
+        // and a Stop that lands there leaves the thread's frame pointing at the dead
+        // import frame; a snapshot taken after that would capture it and "restore"
+        // it for ever (measured on 2.0.7: the thread was idle with ts.frame at
+        // codecs.py under encodings/__init__.py, both carrying the stop trace).
         PySystemState previous = Py.getSystemState();
         ThreadState ts = Py.getThreadState();
         FrameSnapshot before = FrameSnapshot.of(ts);
+        ScriptManager scriptManager = scriptManagerSupplier.get();
         Throwable failure = null;
         boolean cancelled = false;
         try {
+            PySystemState mgr = managerState(scriptManager);
+            RunOutputRouter.install(mgr);
+            PySystemState state = ScriptManager.createUtf8PySystemState(out, err);
+            applyModuleRegistry(state, mgr);
+            installImportHook(state, locals);
+
             // Thread-local: this is what makes the streams private.
             Py.setSystemState(state);
             // And this keeps them private after a library load moves the thread

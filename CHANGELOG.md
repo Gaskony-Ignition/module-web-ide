@@ -2,6 +2,10 @@
 
 All notable changes to this module (Script IDE until 1.28.0). Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [2.0.8] — 2026-12-12
+
+- **Console and tests:** a Stop that lands in the first few milliseconds of a run no longer leaves its pool thread cancelling every later run. The run builds its private interpreter state before the script starts, and on a thread's first run that imports `encodings` and `codecs`; a Stop on those frames left the thread's frame pointing at the dead import with the stop trace attached, and the run took its restore point after that, so it restored the dead frame every time. The restore point is now taken before any Jython runs, and the setup is inside the same try as the script. 2.0.7 moved the restore after the flush, which was not where the Stop landed.
+
 ## [2.0.7] — 2026-12-12
 
 - **Console and tests:** a Stop that lands while a run is finishing no longer leaves its pool thread cancelling every later run. The flush that runs after a script is Jython too; a Stop on it left a dead frame carrying the stop trace as the thread's frame, because the thread's frame state was restored before the flush instead of after. Every later run on that thread came back cancelled with no output (run history showed a failed `print`, the Tests panel "The test run was stopped before it finished"). Four threads, so a few such Stops took the whole pool.
