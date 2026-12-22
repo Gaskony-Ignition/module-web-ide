@@ -46,3 +46,8 @@ dependency-check-report.*
 __pycache__/
 *.pyc
 
+
+# Eclipse (Buildship)
+.project
+.classpath
+.settings/
