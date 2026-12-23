@@ -226,6 +226,7 @@ validate_editor_library.py	tree: the opened script is the selected row
 validate_editor_library.py	tree: the package menu is New, Rename (greyed: a package moves a script at a time), Delete (greyed), Export, Import
 validate_editor_library.py	tree: the package row is listed once the library is open
 validate_editor_library.py	{fn.__name__} ran to the end
+validate_flows.py	Find References on a library function lists its caller once the project index is ready
 validate_flows.py	Save anyway on the call-sites bar writes the script
 validate_flows.py	Save anyway on the does-not-parse bar writes the broken script as it is
 validate_flows.py	Save as Named Query writes query.sql, and Open in editor opens that query

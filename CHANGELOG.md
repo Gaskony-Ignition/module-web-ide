@@ -43,7 +43,16 @@ The UI review's fixes (GAS-455), done on an unattended run. Items that were not 
 - Ctrl+S in the tag editor with unparseable JSON now says so in the message strip instead of doing nothing.
 - Two racy Java tests fixed (`GitStatusRegistryTest`, `ExecutionServiceTest`); the editor-buffer suite's git step failed because tar kept the gateway user's ownership ("dubious ownership", exit 128).
 
-**Still not done:** folder rename for script packages; the missing live tests for Tests "Re-run N failed", both "Save anyway" bars, "Show the call sites", "Open in editor", result column resize and traceback frames; `a11y.json` still scans three URLs; the two "Disabled" badges have no live test.
+**Defects the new live tests found, fixed here**
+- "Open in editor" after Save as Named Query never appeared in the workspace's Query tab (the callbacks were only ever passed to a pop-out).
+- A result column's resize handle sat under the next header's sort button, so most of it could not be grabbed, and it started from the default width instead of the column's real width.
+- The script tree did not refresh after a settings save, so the "Disabled" badge appeared only after a later poll.
+- The status bar had lost its stylesheet (a file written empty by mistake): it rendered as stacked lines. It is one 24 px row again, and a check asserts its height and that its items share a line.
+- Save and close in the tag editor decided from documents that had not re-rendered yet; Ctrl+S outside an editor read `defaultPrevented` after setting it, so never saved; a repeated Stop could stack and outlive the script's own code; a second production question left the first unanswered; the Tests panel and a named query's test did not ask on a production gateway, and "Continue" had the focus.
+
+**Break-checks, against product code** (each: the product line was changed, the build deployed to the Docker rig, the named check failed, then restored): dialog Escape handler off (shell: "production: Escape refuses…"); Ctrl+B handler off; error auto-clear timer on errors; beforeunload listener off; F2 key dead in the tree model; confirmProduction always true; saveAll without the settings write; Save anyway sending force=false on both bars; Re-run sending no ids; traceback frame click a no-op; column resize direction inverted; Open in editor callback dead; tree refresh after settings removed; named-query Disabled badge off; Show the call sites not switching view. Unit-level: shared production question, repeater guard, repeats after the body returned, the repeated Stop, tree F2, status bar totals, notice timer.
+
+**Still not done:** folder rename for script packages; an audit profile in the Docker rig and a live check that reads a `script-ide-write` row back (the audit call has a unit test only); the missing live check of a Stop landing in the flush on every shape.
 
 ## [2.0.8] — 2026-12-12
 

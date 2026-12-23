@@ -24,7 +24,7 @@ PY = VENV / "bin" / "python"
 
 # In the order the inventory lists them: the gate first, the long ones last.
 SUITES = [
-    "deploy_gate.py", "validate_shell.py", "validate_p1_p2.py", "validate_lsp.py", "validate_console.py",
+    "deploy_gate.py", "validate_shell.py", "validate_flows.py", "validate_p1_p2.py", "validate_lsp.py", "validate_console.py",
     "validate_terminal.py", "validate_tests_panel.py", "validate_workbench.py", "validate_web_dev.py",
     "validate_named_queries.py", "validate_tag_editor.py", "validate_editor_library.py",
     "validate_editor_buffer.py", "validate_query_browser.py",

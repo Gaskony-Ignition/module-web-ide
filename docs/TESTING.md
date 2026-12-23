@@ -25,7 +25,7 @@ moves the mtime on, as a real later edit does), and `ExecutionServiceTest` "subm
 and Stop then lands" read the running count before the worker had removed its entry (it now waits for it, which is the design:
 the entry stays while the thread can still be stopped). The test heap needs no setting: the suite passes at the default.
 
-`:web:frontendTest` runs Vitest under jsdom (1199 pass, 2 skipped at 2.1.0): components, the API clients against fakes,
+`:web:frontendTest` runs Vitest under jsdom (1200 pass, 2 skipped at 2.1.0): components, the API clients against fakes,
 the workspace state and the SQL and CSV helpers. `npm ci` runs first whenever `web/package.json` or
 `web/package-lock.json` change.
 
@@ -86,6 +86,7 @@ Beyond that:
 - `live-shell` needs `Template` and `docker exec` access. It writes `policy.properties` (environment label and production
   on) and removes it again, and creates only `shellx/` library scripts. `SI_BREAK=<id>` skips the user action of one check
   (ids are in the script's docstring), which is how each of its action checks was shown to fail.
+- `live-flows` needs `Template` with a Postgres datasource `Postgres_Test`, and `docker exec`. It creates `shellflow/` library scripts, a `ShellFlow/` named query and a timer script `shellx_timer`, and removes them. `SI_BREAK=<id>` skips one check's user action (ids in the script's docstring).
 - `live-tag-editor` needs the `default` tag provider with a writable `[default]` and `[default]_types_`, and
   edits `policy.properties` then restores it. It creates only `ZZ_e2e_*` tags.
 
@@ -380,6 +381,16 @@ the result.
 | Web Dev tree: right-click menu, Delete asks then removes the endpoint | Web page | `scripts/testing/validate_shell.py`, Web Dev tree: Delete on an endpoint asks, and confirming removes it from the gateway | live-shell |
 | Query Browser (MySQL): a multi-statement batch with allowMultiQueries=true | Web page | uncovered: needs a second connect URL on the same named datasource | |
 | Query Browser (MySQL): an uncommitted START TRANSACTION; UPDATE is rolled back | Web page | uncovered: needs allowMultiQueries=true on the connect URL to send as one batch | |
+| Save: Show the call sites (the call-sites bar) | Web page | `scripts/testing/validate_flows.py`, Show the call sites opens the search view listing the caller | live-flows |
+| Save: Save anyway on the call-sites bar | Web page | `scripts/testing/validate_flows.py`, Save anyway on the call-sites bar writes the script | live-flows |
+| Save: Keep editing and Save anyway on the does-not-parse bar | Web page | `scripts/testing/validate_flows.py`, Save anyway on the does-not-parse bar writes the broken script as it is | live-flows |
+| Tests panel: Re-run N failed | Web page | `scripts/testing/validate_flows.py`, Tests: Re-run 1 failed runs only the failing test, and it still fails | live-flows |
+| Console: click a traceback frame | Web page | `scripts/testing/validate_flows.py`, a traceback frame in the console opens that script with the caret on the frame's line | live-flows |
+| Query Browser: drag a result column's resize handle | Web page | `scripts/testing/validate_flows.py`, results: dragging a column's resize handle widens that column by about the drag distance | live-flows |
+| Query Browser: Save as Named Query, then Open in editor | Web page | `scripts/testing/validate_flows.py`, Save as Named Query writes query.sql, and Open in editor opens that query | live-flows |
+| Named Queries tree: the Disabled badge | Web page | `scripts/testing/validate_flows.py`, a disabled named query is marked off in the tree, and the resource says enabled false | live-flows |
+| Scripting tree: the Disabled badge | Web page | `scripts/testing/validate_flows.py`, a disabled event script is marked off in the tree | live-flows |
+| Ctrl+S with the focus in the settings strip or the named query settings | Keyboard | `scripts/testing/validate_shell.py`, one Save: Ctrl+S with the focus in the script settings strip writes the setting | live-shell |
 | Audit of a save, delete, rename, Web Dev settings write or import (`script-ide-write`) | Gateway audit log | uncovered | |
 
 ## Suites
@@ -390,6 +401,7 @@ Run from the repo root. Each needs the gateway setup above. `modules/test-mark.s
 | --- | --- |
 | live-deploy-gate | `SI_GATEWAY_CONFIG=$PWD/scripts/testing/config.local.json PLAYWRIGHT_BROWSERS_PATH=$HOME/.cache/ms-playwright scripts/testing/.venv/bin/python scripts/testing/deploy_gate.py` |
 | live-shell | `SI_GATEWAY_CONFIG=$PWD/scripts/testing/config.local.json PLAYWRIGHT_BROWSERS_PATH=$HOME/.cache/ms-playwright scripts/testing/.venv/bin/python scripts/testing/validate_shell.py` |
+| live-flows | `SI_GATEWAY_CONFIG=$PWD/scripts/testing/config.local.json PLAYWRIGHT_BROWSERS_PATH=$HOME/.cache/ms-playwright scripts/testing/.venv/bin/python scripts/testing/validate_flows.py` |
 | live-p1-p2 | `SI_GATEWAY_CONFIG=$PWD/scripts/testing/config.local.json PLAYWRIGHT_BROWSERS_PATH=$HOME/.cache/ms-playwright scripts/testing/.venv/bin/python scripts/testing/validate_p1_p2.py` |
 | live-lsp | `SI_GATEWAY_CONFIG=$PWD/scripts/testing/config.local.json PLAYWRIGHT_BROWSERS_PATH=$HOME/.cache/ms-playwright scripts/testing/.venv/bin/python scripts/testing/validate_lsp.py` |
 | live-query-browser | `SI_GATEWAY_CONFIG=$PWD/scripts/testing/config.local.json PLAYWRIGHT_BROWSERS_PATH=$HOME/.cache/ms-playwright scripts/testing/.venv/bin/python scripts/testing/validate_query_browser.py` |
@@ -418,8 +430,8 @@ Every static `aria-label` and `title` in `web/src`, by the name a person or a te
 | Close panel | validate_shell.py |
 | Console layout | validate_shell.py |
 | Differences | validate_editor_buffer.py |
-| Disabled — this query will not run | uncovered: no live suite disables a named query, so the badge is never on screen; it needs a step that sets enabled to false and reads the row |
-| Disabled — this script will not run | uncovered: no live suite disables a script, so the badge is never on screen; it needs a step that sets enabled to false and reads the row |
+| Disabled — this query will not run | validate_flows.py |
+| Disabled — this script will not run | validate_flows.py |
 | Dismiss all suggestions | validate_editor_buffer.py |
 | Dismiss message | validate_shell.py |
 | Filter outline | validate_editor_buffer.py |

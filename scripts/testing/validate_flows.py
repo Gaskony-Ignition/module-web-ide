@@ -69,7 +69,7 @@ def main():
                          "@test\ndef test_bad():\n\tassertEquals(1, 2)\n")
             # The project index behind the call-site lookup is built asynchronously after the writes; the
             # impact bar below is only raised once it can see the caller, so give it time to.
-            page.wait_for_timeout(15000)
+            page.wait_for_timeout(3000)
             page.reload(wait_until="load")
             page.wait_for_selector(".activity-bar", timeout=20000)
             checks(context, page, frames, csrf, project)
@@ -103,6 +103,18 @@ def checks(context, page, frames, csrf, project):
 
     # ---- the signature-impact bar: Show the call sites, then Save anyway ------------------------------------------------
     open_library(page, "callee")
+    # Readiness, by the user's own route: Find References on `f` lists the caller once the project index
+    # has seen it (right after a gateway start it has not), and only then is the impact bar raised.
+    page.locator(".cm-content:visible").first.click()
+    page.keyboard.press("Control+Home")
+    for _ in range(4):
+        page.keyboard.press("ArrowRight")
+    page.keyboard.press("Shift+F12")
+    ready = until(page, lambda: page.locator(".search-panel-file", has_text="caller").count() >= 1, 120)
+    record("Find References on a library function lists its caller once the project index is ready", bool(ready),
+           page.locator(".search-panel-file").all_inner_texts())
+    page.get_by_role("button", name="Scripting", exact=True).click()
+    page.get_by_role("button", name="Scripting", exact=True).click() if page.locator(".workspace-rail").count() == 0 else None
     edit(page, "def f(a, b): return a")
     page.keyboard.press("Control+s")
     bar = page.locator(".workspace-savewarn", has_text="Other files call into")
@@ -280,7 +292,7 @@ def checks(context, page, frames, csrf, project):
         timers.click()
     tbadge = page.get_by_title("Disabled — this script will not run")
     record("a disabled event script is marked off in the tree",
-           until(page, lambda: tbadge.count() >= 1, 15) is not None and tbadge.count() >= 1,
+           until(page, lambda: tbadge.count() >= 1, 6) is not None and tbadge.count() >= 1,
            [disk(project, f"ignition/timer/{TIMER}/resource.json")[:300],
             page.locator(".workspace-notice").all_inner_texts(), en.is_checked()])
 
