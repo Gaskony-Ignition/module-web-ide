@@ -14,9 +14,15 @@ against the live gateway, and it writes into `docs/images/` in place.
 screenshot's correctness is a human judgement, and a suite that compared PNGs
 would fail on a font hint. Run it after a release deploy, then LOOK at the files.
 
-Run:
-    SI_GATEWAY_CONFIG=$PWD/config.local.json \\
-      .venv-test/bin/python scripts/testing/capture_readme_shots.py
+Run, from the repo root, on the Docker rig (`python scripts/testing/run_live.py --keep deploy_gate` brings one
+up with the module installed and writes config.local.json):
+
+    SI_GATEWAY_CONFIG=$PWD/scripts/testing/config.local.json \\
+      scripts/testing/.venv/bin/python scripts/testing/capture_readme_shots.py
+
+It works in project `Template` (SI_EDIT_PROJECT to change it) at a laptop-size 1366x640 window, writes only
+sample content (a `metallurgy` package, a `mill_shift_log` table in Postgres_Test, a few memory tags) and
+removes all of it afterwards.
 """
 import json
 import os
@@ -29,7 +35,7 @@ from playwright.sync_api import sync_playwright                 # noqa: E402
 from wb_common import open_panel_tab                           # noqa: E402
 
 SPA = CONFIG.get("spa_path", "/data/scriptide/")
-PROJECT = os.environ.get("SI_EDIT_PROJECT", "Mining_Demo_1")
+PROJECT = os.environ.get("SI_EDIT_PROJECT", "Template")
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 IMAGES = os.path.abspath(os.path.join(HERE, "..", "..", "docs", "images"))
@@ -45,13 +51,23 @@ FIXTURES = (SHOT_MODULE, TEST_MODULE, FIXTURE_FOLDER)
 # the script fixtures above — a table already on the gateway, not one this
 # script has to create and tear down.
 QUERY_DATASOURCE = "Postgres_Test"
-QUERY_TABLE = "alarm_events"
+QUERY_TABLE = "mill_shift_log"
 QUERY_SQL = "\n".join([
-    "SELECT id, eventtime, priority, displaypath, source",
-    "FROM alarm_events",
-    "ORDER BY eventtime DESC",
+    "SELECT shift_date, shift, throughput_t, recovery_pct, grind_um",
+    "FROM mill_shift_log",
+    "ORDER BY shift_date DESC, shift",
     "LIMIT 20",
 ])
+# Sample rows, made for the shot and dropped after it: the rig's database has no table worth showing.
+QUERY_SETUP = [
+    f"DROP TABLE IF EXISTS {QUERY_TABLE}",
+    f"CREATE TABLE {QUERY_TABLE} (shift_date date, shift text, throughput_t numeric(8,1), "
+    "recovery_pct numeric(5,2), grind_um integer)",
+    f"INSERT INTO {QUERY_TABLE} SELECT d::date, s, round((4200 + 300 * sin(n) - k * 140)::numeric, 1), "
+    "round((88 + 2 * cos(n) - k * 0.6)::numeric, 2), 150 + (n % 7) * 3 + k * 4 "
+    "FROM generate_series(1, 14) AS n, LATERAL (SELECT date '2026-12-01' + n AS d) AS dd, "
+    "unnest(ARRAY['Day', 'Night'], ARRAY[0, 1]) AS sk(s, k)",
+]
 
 # The fixture names are deliberately PLAUSIBLE rather than obviously ours. An
 # earlier pass used `_si_shots`, and the Tests panel puts the module name on
@@ -117,6 +133,11 @@ def api(page, method, url, csrf="", body=None):
              return {status: res.status, text: await res.text()};
            }""",
         [SPA, method, url, csrf, body])
+
+
+def run_sql(page, csrf, sql):
+    return api(page, "POST", "api/db-queries/run", csrf,
+               {"runId": f"shots-{abs(hash(sql))}", "datasource": QUERY_DATASOURCE, "sql": sql})
 
 
 def q(value):
@@ -269,10 +290,9 @@ def capture_tag_browser(page, csrf):
 
 with sync_playwright() as p:
     browser = p.chromium.launch()
-    # The width the README's images have always been taken at. Changing it makes
-    # the new shots a different size from any that are not re-taken, which reads
-    # on the page as one of them being wrong.
-    context = browser.new_context(viewport={"width": 1600, "height": 1000},
+    # A laptop-size window, the size every screen here is made to work at first. All eight are
+    # taken by this one script at this one size, so none reads as the odd one out.
+    context = browser.new_context(viewport={"width": 1366, "height": 640},
                                   device_scale_factor=2)
     page = context.new_page()
     login(page)
@@ -296,6 +316,15 @@ with sync_playwright() as p:
     # The trial strip is pinned to the bottom of the gateway's own page. Even
     # reset it says "Trial Mode", which is a fact about this lab rig and not
     # about the module, so the shot stops above it.
+    # At a laptop height the Web IDE entry is below the fold under the expanded Designer, Perspective and
+    # Vision groups: fold those so the entry this picture is about is on screen.
+    for group in ("Designer", "Perspective", "Vision"):
+        try:
+            page.locator("nav, aside, [class*=nav]").get_by_text(group, exact=True).first.click(timeout=3000)
+            page.wait_for_timeout(400)
+        except Exception as e:
+            print(f"  (could not fold {group}: {e})")
+    page.wait_for_timeout(1000)
     shot(page, "gateway-nav.png", cut_below=90)
 
     page.goto(GATEWAY_URL + SPA, wait_until="load", timeout=30000)
@@ -357,6 +386,8 @@ with sync_playwright() as p:
     # ---------- the Tests panel ----------
     open_panel_tab(page, "Tests")
     page.wait_for_selector(".tests-panel", timeout=20000)
+    # The panel at full height, so the failed test's message fits on a laptop screen.
+    page.get_by_role("button", name="Maximise panel").click()
     page.wait_for_timeout(3000)
     if page.locator(".tests-panel-run").count():
         page.locator(".tests-panel-run").click()
@@ -370,6 +401,7 @@ with sync_playwright() as p:
             toggle.click()
             page.wait_for_timeout(800)
     shot(page, "tests.png")
+    page.get_by_role("button", name="Restore panel size").click()
 
     # ---------- two scripts side by side ----------
     # The split is the answer to "I want to see two of these at once", and until
@@ -382,6 +414,9 @@ with sync_playwright() as p:
     page.wait_for_timeout(2000)
     open_row(page, "shift_totals")
     open_row(page, "test_totals")
+    # The outline closed, so both panes get the width a laptop has.
+    if page.locator(".outline-close").count():
+        page.locator(".outline-close").first.click()
     page.locator(".tab-strip-action").first.click()
     page.wait_for_timeout(2500)
     shot(page, "split.png")
@@ -393,6 +428,8 @@ with sync_playwright() as p:
     # It opens as an editor tab, so the schema tree, the SQL and the result grid
     # already have the full height.
     close_second_pane(page)
+    for sql in QUERY_SETUP:
+        run_sql(page, csrf, sql)
     page.locator('.activity-item[aria-label="Query"]').click()
     page.wait_for_selector(".qb-toolbar", timeout=20000)
     page.wait_for_timeout(500)
@@ -420,6 +457,7 @@ with sync_playwright() as p:
     page.select_option(".workspace-project select", PROJECT)
     page.wait_for_timeout(1500)
     remove_fixtures(page, csrf)
+    run_sql(page, csrf, f"DROP TABLE IF EXISTS {QUERY_TABLE}")
     left = [f for f in FIXTURES if entry_for(page, f)]
     print(f"  cleanup: {', '.join(left) if left else 'every fixture removed'}")
     browser.close()

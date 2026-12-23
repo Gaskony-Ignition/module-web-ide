@@ -36,7 +36,7 @@ in the jar and that both Jython test-harness resources are.
 
 ## Live suites
 
-Each script logs in to a real gateway with Playwright at a 1366x640 viewport and drives it (every suite at 1366x640; only `capture_readme_shots.py`, which takes the README screenshots, and the login helpers use a larger window). **One command**, with
+Each script logs in to a real gateway with Playwright at a 1366x640 viewport and drives it (every suite at 1366x640; only the login helpers use a larger window). **One command**, with
 only Docker and Python (the module must be built first: `./gradlew zipModule`, which needs a JDK and Node):
 
 ```bash
@@ -469,6 +469,21 @@ Every static `aria-label` and `title` in `web/src`, by the name a person or a te
 | Unsaved changes | validate_tag_editor.py |
 | Views | validate_editor_library.py |
 | unsaved changes | validate_shell.py |
+
+### README screenshots
+
+`scripts/testing/capture_readme_shots.py` retakes the eight pictures in `docs/images/` that the README shows,
+from the real pages of the module installed on a gateway, at a laptop-size 1366x640 window (device scale 2). It
+writes only sample content into project `Template` (a `metallurgy` package with two scripts, a `mill_shift_log`
+table in `Postgres_Test`, a few memory tags and a UDT) and removes it afterwards. It asserts nothing: look at
+every picture before committing it.
+
+```bash
+python scripts/testing/run_live.py --keep deploy_gate     # a Docker rig with this build, and config.local.json
+SI_GATEWAY_CONFIG=$PWD/scripts/testing/config.local.json \
+  scripts/testing/.venv/bin/python scripts/testing/capture_readme_shots.py
+python scripts/testing/docker_rig.py down
+```
 
 ### Docker rig
 

@@ -42,7 +42,7 @@ divider is draggable, and Ctrl+\\ splits and collapses it.*
 *Jython tests, discovered and run on the gateway. A failure and an error are kept
 apart: an error never got far enough to have an opinion.*
 
-![The Query tab against the Postgres_Test datasource: the schema tree expanded on the alarm_events table to show its columns, the SQL that was run, and a 20-row result grid with a Copy as TSV button](docs/images/query-browser.png)
+![The Query tab against the Postgres_Test datasource: the schema tree expanded on a sample mill_shift_log table to show its columns, the SQL that was run, and a 20-row result grid with a Copy as TSV button](docs/images/query-browser.png)
 *Ad hoc SQL against any configured datasource. The schema tree browses tables and
 columns without leaving the query, and Copy as TSV pastes a result grid straight
 into a spreadsheet.*
