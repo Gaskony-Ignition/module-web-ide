@@ -2179,6 +2179,12 @@ export default function Workspace({ session }: WorkspaceProps) {
               ...current,
               [uri]: { editable: read.editable, attributes: read.attributes, base: read.attributes },
             }));
+            // The re-read has just replaced what this tab had changed: say so, or the change is lost unseen.
+            setNotice({
+              kind: 'error',
+              text: `Could not save settings: ${describe(e)}. Your changes to these settings were not kept: `
+                + 'the form now shows the gateway\'s values.',
+            });
             const content = await readScriptContent(doc.project, doc.path, doc.scriptKey);
             setDocs((current) =>
               current.map((d) => (d.uri === uri ? { ...d, etag: content.etag } : d))

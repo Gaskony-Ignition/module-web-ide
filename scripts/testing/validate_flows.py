@@ -419,6 +419,35 @@ def checks(context, page, frames, csrf, project):
             page.unroute("**/api/scripts/attributes/**")
         record("a settings save started while another is on the wire waits for it, then writes the form as it is",
                bool(wrote) and not en.is_checked(), [disk(project, timer_res)[-80:], en.is_checked()])
+        # Two tabs on the same timer script. A saves first; B, still on the signature from before, changes Delay and
+        # saves: the gateway refuses it and B re-reads the gateway's values, which drops B's change. B must say so.
+        page_b = context.new_page()
+        try:
+            page_b.goto(GATEWAY_URL + SPA, wait_until="load")
+            page_b.wait_for_selector(".activity-bar", timeout=20000)
+            events_b = page_b.get_by_role("button", name="Gateway Events")
+            if events_b.get_attribute("aria-expanded") != "true":
+                events_b.click()
+            timers_b = page_b.locator('[data-tree-key="g:timer"]')
+            if timers_b.get_attribute("aria-expanded") != "true":
+                timers_b.click()
+            page_b.locator(f'[data-tree-key="s:ignition/timer/{TIMER}"]').click()
+            delay_b = page_b.locator(".config-strip").get_by_label("Delay (ms)")
+            until(page_b, lambda: delay_b.count() == 1 and delay_b.is_enabled(), 15)
+            en.check()
+            page.locator(".cm-content:visible").first.click()
+            page.keyboard.press("Control+s")
+            until(page, lambda: '"enabled": true' in disk(project, timer_res), 15)
+            delay_b.fill("4321")
+            page_b.locator(".cm-content:visible").first.click()
+            page_b.keyboard.press("Control+s")
+            notice_b = page_b.locator(".workspace-notice")
+            said = until(page_b, lambda: "were not kept" in " ".join(notice_b.all_inner_texts()), 20)
+            record("a settings save refused because another tab saved first says this tab's change was not kept",
+                   bool(said) and "4321" not in disk(project, timer_res) and delay_b.input_value() != "4321",
+                   [notice_b.all_inner_texts(), delay_b.input_value(), disk(project, timer_res)[-120:]])
+        finally:
+            page_b.close()
         # A new timer starts with no `enabled` written (shown unticked): tick and save so the attribute exists,
         # then untick and save, and the tree must mark it Disabled.
         en.check()
