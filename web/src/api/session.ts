@@ -14,6 +14,12 @@ export interface SessionInfo {
   /** Whether execution is switched on gateway-wide (ExecPolicy), independent of this user's role. */
   executionEnabled?: boolean;
   csrfToken?: string;
+  /** The gateway's own system name. */
+  gatewayName?: string;
+  /** A site-set label such as "Staging"; blank when none is set. */
+  environment?: string;
+  /** Marked production by policy: the first run, query or shell asks once. */
+  production?: boolean;
 }
 
 export const ANONYMOUS: SessionInfo = {

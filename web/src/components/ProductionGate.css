@@ -1,0 +1,39 @@
+.prodgate-backdrop {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-5);
+  background: color-mix(in srgb, var(--bg-primary) 82%, transparent);
+  z-index: 40;
+}
+
+.prodgate-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  width: min(460px, 100%);
+  padding: var(--space-5);
+  background: var(--glass-panel);
+  backdrop-filter: var(--blur-panel);
+  -webkit-backdrop-filter: var(--blur-panel);
+  border: 1px solid var(--error);
+  border-radius: var(--radius-panel);
+  box-shadow: var(--shadow-popup);
+}
+
+.prodgate-dialog h2,
+.prodgate-dialog p {
+  margin: 0;
+}
+
+.prodgate-dialog h2 {
+  font-size: 15px;
+}
+
+.prodgate-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}

@@ -69,8 +69,8 @@ describe('popped-out tab context', () => {
     window.history.replaceState(null, '', '/?view=query&project=Mining_Demo_1');
     render(<App />);
 
-    expect(screen.getByText('Database Query Browser')).toBeInTheDocument();
-    await waitFor(() => expect(document.title).toBe('Database Query Browser — Web IDE'));
+    expect(screen.getByText('Query Browser')).toBeInTheDocument();
+    await waitFor(() => expect(document.title).toBe('Query Browser — Web IDE'));
     await waitFor(() => expect(screen.getByText(/Cannot reach the Gateway API/)).toBeInTheDocument());
   });
 

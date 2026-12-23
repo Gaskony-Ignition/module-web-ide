@@ -82,6 +82,7 @@ import {
   type DbQueryRunResponse,
   type DbTableInfo,
 } from '../api/dbQueries';
+import { confirmProduction, productionUnconfirmed, runsOnText, useEnvironment } from '../lib/environment';
 import './QueryBrowser.css';
 
 export interface QueryBrowserProps {
@@ -267,6 +268,7 @@ export default function QueryBrowser({
   // Read via refs inside the keymap: the editor's extensions are built once,
   // so a closure over these there would freeze at its first identity.
   const doRunRef = useRef<(explicitSql?: string, recordHistory?: boolean, readOnly?: boolean) => void>(() => {});
+  const env = useEnvironment();
   // Bumped on every MANUAL run (never an auto-refresh tick, see `doRun`) and
   // folded into ResultsGrid's `key` below — a genuinely new query remounts
   // the grid (resetting sort/filter/column widths/cell viewer), an
@@ -588,6 +590,14 @@ export default function QueryBrowser({
   const doRun = useCallback((explicitSql?: string, recordHistory?: boolean, readOnly?: boolean) => {
     const view = viewRef.current;
     if (!view || runningRef.current || !canExecute || !datasource) {
+      return;
+    }
+    // An auto-refresh tick re-runs SQL the person already approved; only a
+    // manual run asks.
+    if (recordHistory !== false && productionUnconfirmed()) {
+      void confirmProduction().then((ok) => {
+        if (ok) doRunRef.current(explicitSql, recordHistory, readOnly);
+      });
       return;
     }
     let sqlText: string;
@@ -1019,7 +1029,7 @@ export default function QueryBrowser({
           className="primary"
           onClick={() => doRun()}
           disabled={busy || !canExecute || !datasource}
-          title="Ctrl+Enter"
+          title={`Runs on ${runsOnText(env)} · Ctrl+Enter`}
         >
           {busy ? 'Running…' : 'Run'}
         </button>

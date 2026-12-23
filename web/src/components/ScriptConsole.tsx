@@ -58,6 +58,7 @@ import {
 } from '../api/execClient';
 import { fetchProjects, type ProjectSummary } from '../api/scripts';
 import { hasAnsi, parseAnsi } from './ansi';
+import { confirmProduction, productionUnconfirmed, runsOnText, useEnvironment } from '../lib/environment';
 import './ScriptConsole.css';
 
 /** A script file the console can run instead of its own buffer. */
@@ -479,6 +480,8 @@ export default function ScriptConsole({
   // closure over `running` would freeze at its first value and the Ctrl+Enter
   // binding would keep firing while a script was already running.
   const runRef = useRef<(selectionOnly: boolean) => void>(() => {});
+  const runFileRef = useRef<() => void>(() => {});
+  const env = useEnvironment();
 
   /**
    * Start a run: the divider, the clock, and the send.
@@ -523,6 +526,10 @@ export default function ScriptConsole({
       if (!view || running || !canExecute) {
         return;
       }
+      if (productionUnconfirmed()) {
+        void confirmProduction().then((ok) => { if (ok) runRef.current(selectionOnly); });
+        return;
+      }
       const doc = view.state.doc;
       let source: string;
       let lineOffset = 0;
@@ -561,6 +568,10 @@ export default function ScriptConsole({
     if (!activeSource || running || !canExecute) {
       return;
     }
+    if (productionUnconfirmed()) {
+      void confirmProduction().then((ok) => { if (ok) runFileRef.current(); });
+      return;
+    }
     const source = activeSource.getSource();
     if (!source.trim()) {
       append({ kind: 'note', text: `${activeSource.label} is empty.` });
@@ -574,6 +585,7 @@ export default function ScriptConsole({
       activeSource.path
     );
   }, [activeSource, append, beginRun, canExecute, csrfToken, exec, selectedProject, running]);
+  runFileRef.current = doRunFile;
 
   const doStop = useCallback(() => {
     if (!running || running === 'pending') {
@@ -848,7 +860,7 @@ export default function ScriptConsole({
           className="primary"
           onClick={() => doRun(false)}
           disabled={busy || !canExecute}
-          title="Ctrl+Enter"
+          title={`Runs on ${runsOnText(env)} · Ctrl+Enter`}
         >
           {busy ? 'Running…' : 'Run'}
         </button>
@@ -856,7 +868,7 @@ export default function ScriptConsole({
           type="button"
           onClick={() => doRun(true)}
           disabled={busy || !canExecute}
-          title="Ctrl+Shift+Enter"
+          title={`Runs the selection on ${runsOnText(env)} · Ctrl+Shift+Enter`}
         >
           Run selection
         </button>
@@ -865,7 +877,7 @@ export default function ScriptConsole({
           onClick={doRunFile}
           disabled={busy || !canExecute || !activeSource}
           title={activeSource
-            ? `Run ${activeSource.label} on the Gateway, with fresh locals`
+            ? `Run ${activeSource.label} on ${runsOnText(env)}, with fresh locals`
             : 'Open a script to run it'}
         >
           Run file

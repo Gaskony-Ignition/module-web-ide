@@ -48,3 +48,18 @@
 .terminal-notice.is-error {
   color: var(--error);
 }
+
+/* Who the shell is and how it got there, above the prompt. Elevated shells are
+   called out in the warning colour because what is typed next is typed as root. */
+.terminal-identity {
+  margin: 0 0 var(--space-2) calc(-1 * var(--space-3));
+  padding: var(--space-1) var(--space-3);
+  font-size: var(--font-size-sm);
+  color: var(--text-secondary);
+  background: var(--bg-secondary);
+  border-bottom: var(--rule-width) solid var(--border-light);
+}
+
+.terminal-identity.is-elevated {
+  color: var(--warning);
+}

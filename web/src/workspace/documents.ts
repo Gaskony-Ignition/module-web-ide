@@ -540,7 +540,7 @@ export type ToolId = 'console' | 'query';
 
 const TOOLS: Record<ToolId, { kind: DocKind; label: string; typeLabel: string }> = {
   console: { kind: 'console', label: 'Script Console', typeLabel: 'Script Console' },
-  query: { kind: 'query-browser', label: 'Query', typeLabel: 'Database Query Browser' },
+  query: { kind: 'query-browser', label: 'Query', typeLabel: 'Query Browser' },
 };
 
 /**

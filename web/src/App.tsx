@@ -4,6 +4,8 @@ import { gatewayLoginUrl } from './api/urls';
 import Workspace from './workspace/Workspace';
 import ScriptConsole from './components/ScriptConsole';
 import QueryBrowser from './components/QueryBrowser';
+import ProductionGate from './components/ProductionGate';
+import { environmentText, setEnvironmentFromSession, useEnvironment } from './lib/environment';
 import ThemePicker, { applyTheme, readStoredTheme } from './components/ThemePicker';
 // The module version, from the ONE file the build maintains: Gradle's
 // `syncVersion` rewrites web/package.json before `assembleModlStructure`, so the
@@ -44,6 +46,7 @@ export default function App() {
     fetchSession()
       .then((info) => {
         if (cancelled) return;
+        setEnvironmentFromSession(info);
         setSession(info);
         setStatus('ready');
       })
@@ -58,6 +61,7 @@ export default function App() {
   }, []);
 
   const signedIn = status === 'ready' && session.authenticated;
+  const env = useEnvironment();
 
   // The popped-out console and Query Browser: same origin, same session, same
   // socket, but no tree and no editor. Read from the query string rather than
@@ -79,7 +83,7 @@ export default function App() {
   const context = consoleOnly
     ? `Script Console${consoleProject ? ` · ${consoleProject}` : ''}`
     : queryOnly
-      ? `Database Query Browser${poppedOutDatasource ? ` · ${poppedOutDatasource}` : ''}`
+      ? `Query Browser${poppedOutDatasource ? ` · ${poppedOutDatasource}` : ''}`
       : '';
   useEffect(() => {
     if (context) {
@@ -89,10 +93,21 @@ export default function App() {
 
   return (
     <div className="app">
+      <ProductionGate />
       <header className="app-header">
         <h1>Web IDE</h1>
         <span className="app-version">v{version}</span>
         {context && <span className="app-context">{context}</span>}
+        {signedIn && environmentText(env) && (
+          <span
+            className={`app-gateway${env.production ? ' is-production' : ''}`}
+            title={env.production
+              ? 'Marked production by this gateway’s policy: the first run, query or shell asks once'
+              : 'The gateway this tab is talking to'}
+          >
+            {environmentText(env)}
+          </span>
+        )}
         <span className="app-header-gap" />
         <ThemePicker />
         {signedIn && (

@@ -26,6 +26,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Terminal as XTerm } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import { sharedTermClient } from '../api/termClient';
+import { confirmProduction, environmentText, useEnvironment } from '../lib/environment';
 import '@xterm/xterm/css/xterm.css';
 import './Terminal.css';
 
@@ -87,6 +88,8 @@ export default function TerminalView({ csrfToken, canOpen, onExit }: TerminalVie
   const idRef = useRef<string | null>(null);
   const [error, setError] = useState<string>('');
   const [status, setStatus] = useState<'idle' | 'opening' | 'ready' | 'ended'>('idle');
+  const [identity, setIdentity] = useState<{ user: string; elevation: string } | null>(null);
+  const env = useEnvironment();
   const [noPty, setNoPty] = useState(false);
   const client = sharedTermClient();
 
@@ -164,6 +167,7 @@ export default function TerminalView({ csrfToken, canOpen, onExit }: TerminalVie
           idRef.current = event.id;
           setStatus('ready');
           setNoPty(!event.pty);
+          setIdentity({ user: event.shellUser ?? '', elevation: event.elevation ?? 'none' });
           syncSize();
           break;
         case 'data':
@@ -200,9 +204,21 @@ export default function TerminalView({ csrfToken, canOpen, onExit }: TerminalVie
     } catch {
       /* hidden host; the resize after mount corrects it */
     }
-    const cancelOpen = client.open(term.cols || 80, term.rows || 24, csrfToken);
+    // On a gateway marked production the first shell of the session asks first.
+    let cancelOpen: () => void = () => undefined;
+    let gone = false;
+    void confirmProduction().then((ok) => {
+      if (gone) return;
+      if (!ok) {
+        setError('Not opened: production gateway not confirmed. Use the panel\u2019s \u271A button to try again.');
+        setStatus('ended');
+        return;
+      }
+      cancelOpen = client.open(term.cols || 80, term.rows || 24, csrfToken);
+    });
 
     return () => {
+      gone = true;
       cancelOpen();
       typing.dispose();
       unsubscribe();
@@ -225,6 +241,15 @@ export default function TerminalView({ csrfToken, canOpen, onExit }: TerminalVie
 
   return (
     <div className="terminal-view">
+      {identity && status !== 'ended' && (
+        <p className={`terminal-identity${identity.user === 'root' ? ' is-elevated' : ''}`}>
+          Shell as <strong>{identity.user || 'the gateway account'}</strong>
+          {identity.elevation === 'docker-exec' && ' · elevated through the Docker socket'}
+          {identity.elevation === 'sudo' && ' · elevated with sudo'}
+          {identity.elevation === 'none' && ' · not elevated'}
+          {environmentText(env) && ` · on ${environmentText(env)}`}
+        </p>
+      )}
       {!canOpen && (
         <p className="terminal-notice">
           Opening a Gateway terminal requires the Administrator role.

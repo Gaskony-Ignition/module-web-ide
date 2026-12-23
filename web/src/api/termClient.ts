@@ -17,7 +17,7 @@ import type { LspTransport } from './lspTransport';
 
 export type TermEvent =
   /** A shell started. `pty` false means no real terminal was obtainable. */
-  | { kind: 'opened'; id: string; pty: boolean }
+  | { kind: 'opened'; id: string; pty: boolean; elevation?: string; shellUser?: string }
   | { kind: 'data'; id: string; bytes: Uint8Array }
   | { kind: 'exit'; id: string; code: number }
   | { kind: 'error'; message: string };
@@ -28,6 +28,8 @@ interface RawTermMessage {
   data?: string;
   code?: number;
   pty?: boolean;
+  elevation?: string;
+  shellUser?: string;
   error?: string;
 }
 
@@ -60,7 +62,10 @@ export function toTermEvent(raw: unknown): TermEvent | null {
     return { kind: 'error', message: msg.error };
   }
   if (msg.event === 'opened' && msg.id) {
-    return { kind: 'opened', id: msg.id, pty: msg.pty !== false };
+    return {
+      kind: 'opened', id: msg.id, pty: msg.pty !== false,
+      elevation: msg.elevation, shellUser: msg.shellUser,
+    };
   }
   if (msg.event === 'data' && msg.id && typeof msg.data === 'string') {
     return { kind: 'data', id: msg.id, bytes: decodeBase64(msg.data) };
