@@ -226,6 +226,17 @@ validate_editor_library.py	tree: the opened script is the selected row
 validate_editor_library.py	tree: the package menu is New, Rename (greyed: a package moves a script at a time), Delete (greyed), Export, Import
 validate_editor_library.py	tree: the package row is listed once the library is open
 validate_editor_library.py	{fn.__name__} ran to the end
+validate_flows.py	Save anyway on the call-sites bar writes the script
+validate_flows.py	Save anyway on the does-not-parse bar writes the broken script as it is
+validate_flows.py	Save as Named Query writes query.sql, and Open in editor opens that query
+validate_flows.py	Show the call sites opens the search view listing the caller
+validate_flows.py	Tests: Re-run 1 failed runs only the failing test, and it still fails
+validate_flows.py	a disabled event script is marked off in the tree
+validate_flows.py	a disabled named query is marked off in the tree, and the resource says enabled false
+validate_flows.py	a traceback frame in the console opens that script with the caret on the frame's line
+validate_flows.py	results: dragging a column's resize handle widens that column by about the drag distance
+validate_flows.py	save: a script that does not parse raises its own bar, and writes nothing yet
+validate_flows.py	save: changing a function other files call raises the bar naming the call sites, and writes nothing
 validate_lsp.py	P3 completion carries a real signature
 validate_lsp.py	P3 completion from the running gateway
 validate_lsp.py	P3 initialize
@@ -380,7 +391,6 @@ validate_query_browser.py	a table name containing '_' does not pull in a look-al
 validate_query_browser.py	a timestamp without a zone renders as wall-clock ISO, no 'Z'
 validate_query_browser.py	a write with no CSRF token is refused (403)
 validate_query_browser.py	a write with the WRONG CSRF token is refused (403)
-validate_query_browser.py	an uncommitted 'START TRANSACTION; UPDATE ...' is really rolled back
 validate_query_browser.py	an unknown datasource is a 200 {ok:false}, not a 500
 validate_query_browser.py	bigint beyond 2^53 keeps its exact digits in the wire JSON
 validate_query_browser.py	bytea/binary becomes \
@@ -399,7 +409,6 @@ validate_query_browser.py	history is capped at maxRuns ({maxRuns})
 validate_query_browser.py	history survives a gateway restart
 validate_query_browser.py	keyboard-only (Tab focus order + Enter activation) expands the tree and inserts a name
 validate_query_browser.py	maxRows above the 10000 hard ceiling is clamped, not honoured
-validate_query_browser.py	multi-statement WITH allowMultiQueries=true (two results, SELECT then UPDATE)
 validate_query_browser.py	no session at all -> 401 on a read route
 validate_query_browser.py	no session at all -> 401 on the run route
 validate_query_browser.py	no session is left with an open transaction after the run
@@ -486,6 +495,7 @@ validate_shell.py	shortcut: Ctrl+J toggles the panel and Ctrl+` opens the termin
 validate_shell.py	start page: an empty editor explains Run, the shortcuts and the activity icons
 validate_shell.py	start page: gone once a script is open
 validate_shell.py	status bar: gateway, project, user and the language-server state in one full-width bar
+validate_shell.py	status bar: one row of at most 28 px, its items on one line
 validate_shell.py	status bar: the caret shows the editor's line and column
 validate_shell.py	status bar: the problem count opens Problems
 validate_shell.py	status bar: the problem count reflects the language server's answer

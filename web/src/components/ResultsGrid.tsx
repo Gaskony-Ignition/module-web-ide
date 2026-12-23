@@ -101,6 +101,9 @@ export default function ResultsGrid({
   const [sortColumn, setSortColumn] = useState<number | null>(null);
   const [sortDirection, setSortDirection] = useState<SortDirection>('ascending');
   const [colWidths, setColWidths] = useState<Record<number, number>>({});
+  // Bumped when a header cell is found at a different width than the one last measured, so the resize
+  // handle's starting value is where the column really is when the pointer arrives.
+  const [measureNonce, setMeasureNonce] = useState(0);
   const [cellViewer, setCellViewer] = useState<{ row: number; col: number } | null>(null);
   const thRefs = useRef<(HTMLTableCellElement | null)[]>([]);
   // The one currently-focused body cell, for the roving tabindex — mutated
@@ -186,6 +189,15 @@ export default function ResultsGrid({
             className={isNumericType(column.type) ? 'qb-col-numeric' : undefined}
             style={colWidths[columnIndex] ? { width: `${colWidths[columnIndex]}px` } : undefined}
             aria-sort={sorted ? sortDirection : undefined}
+            onPointerEnter={(event) => {
+              // The layout effect above records where the column really is, but nothing re-renders
+              // after it, so the handle still holds the value it was drawn with (the default width).
+              // Re-draw once as the pointer arrives, after re-measuring, so a drag starts from here.
+              if (colWidths[columnIndex] !== undefined) return;
+              const width = event.currentTarget.getBoundingClientRect().width;
+              if (width) measuredWidthsRef.current[columnIndex] = width;
+              setMeasureNonce((n) => n + 1);
+            }}
           >
             <span className="qb-th-inner">
               <button
@@ -213,7 +225,7 @@ export default function ResultsGrid({
     // cells, cheap to rebuild on every resize step, and it is the only place
     // a column's width is actually set (table-layout: fixed carries it to
     // every <td> below without them needing their own width style at all).
-  ), [result.columns, sortColumn, sortDirection, colWidths]);
+  ), [result.columns, sortColumn, sortDirection, colWidths, measureNonce]);
 
   function openCellViewer(row: number, col: number) {
     setCellViewer({ row, col });

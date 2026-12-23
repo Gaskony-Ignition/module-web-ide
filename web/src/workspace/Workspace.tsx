@@ -2119,6 +2119,13 @@ export default function Workspace({ session }: WorkspaceProps) {
         );
         setAttrs((current) => ({ ...current, [uri]: { ...state, base: state.attributes } }));
         setNotice({ kind: 'info', text: 'Saved settings.' });
+        // The tree shows some of these (the Disabled badge) and the listing's signature has moved:
+        // re-read it now rather than waiting for the background poll to notice our own write.
+        try {
+          setTree(await fetchScriptTree(project));
+        } catch {
+          /* cosmetic: the settings were written */
+        }
       } catch (e: unknown) {
         // A conflict on the settings is not shown in the diff dialog — there is
         // no text to diff. Say what happened and re-read, so the next attempt
@@ -2143,7 +2150,7 @@ export default function Workspace({ session }: WorkspaceProps) {
         setSavingAttrs(false);
       }
     },
-    [attrs, readOnly, session.csrfToken]
+    [attrs, project, readOnly, session.csrfToken]
   );
 
   const activeAttrs = activeUri ? attrs[activeUri] : undefined;
@@ -4019,6 +4026,19 @@ export default function Workspace({ session }: WorkspaceProps) {
           // wrong reason.
           isAdmin={session.writable}
           executionEnabled={session.executionEnabled !== false}
+          // Without these the "Open in editor" offer after Save as Named Query never appeared in the
+          // workspace's own Query tab (only a pop-out is meant to lack it).
+          onNamedQuerySaved={() => void refreshQueries()}
+          onOpenNamedQuery={async (path) => {
+            try {
+              const fresh = await fetchNamedQueries(project);
+              setQueries(fresh);
+              const entry = fresh.queries.find((candidate) => candidate.path === path);
+              if (entry) await openQuery(entry);
+            } catch (e: unknown) {
+              setNotice({ kind: 'error', text: `Could not open ${path}: ${describe(e)}` });
+            }
+          }}
         />,
         queryElement
       )}

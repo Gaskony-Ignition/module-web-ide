@@ -102,6 +102,11 @@ def checks(browser, context, page, session, frames, csrf, project):
            gw in status.inner_text() and project in status.inner_text()
            and session["username"] in status.inner_text()
            and status.bounding_box()["width"] >= 1300, status.inner_text())
+    bar_shape = page.evaluate("""() => { const bar = document.querySelector('.status-bar'); const kids = [...bar.children];
+        const mid = kids.map(e => { const b = e.getBoundingClientRect(); return b.top + b.height / 2; });
+        return {height: bar.getBoundingClientRect().height, spread: Math.max(...mid) - Math.min(...mid), items: kids.length}; }""")
+    record("status bar: one row of at most 28 px, its items on one line",
+           bar_shape["height"] <= 28 and bar_shape["spread"] < 6 and bar_shape["items"] >= 5, bar_shape)
 
     # ---- shortcuts ---------------------------------------------------------------------------------
     rail = page.locator(".workspace-rail")
@@ -144,18 +149,18 @@ def checks(browser, context, page, session, frames, csrf, project):
     normal_h = page.locator("section.panel").bounding_box()["height"]
     if act("maximise"):
         page.get_by_role("button", name="Maximise panel").click()
-    page.wait_for_timeout(300)
+    until(page, lambda: editor_area.is_hidden(), 5)
     maxed_h = page.locator("section.panel").bounding_box()["height"]
     record("panel: Maximise hides the editor and the panel takes its height",
            editor_area.is_hidden() and maxed_h > normal_h + 100
            and page.get_by_role("button", name="Restore panel size").count() == 1, f"{normal_h} -> {maxed_h}")
     page.get_by_role("button", name="Restore panel size").click() if page.get_by_role("button", name="Restore panel size").count() else None
-    page.wait_for_timeout(300)
+    until(page, lambda: editor_area.is_visible(), 5)
     record("panel: Restore brings the editor back at the old panel height",
            editor_area.is_visible() and abs(page.locator("section.panel").bounding_box()["height"] - normal_h) < 4)
     if act("close-panel"):
         page.get_by_role("button", name="Close panel").click()
-    page.wait_for_timeout(300)
+    until(page, lambda: page.locator("section.panel").count() == 0, 5)
     record("panel: Close removes the panel and un-presses the layout toggle",
            page.locator("section.panel").count() == 0
            and page.get_by_role("button", name="Toggle panel").get_attribute("aria-pressed") == "false")
@@ -212,7 +217,7 @@ def checks(browser, context, page, session, frames, csrf, project):
     shell_opens_before = len(frames3.sent_on("term", action="open"))
     if asked_shell:
         page3.get_by_role("button", name="Cancel").click()
-    page3.wait_for_timeout(800)
+    until(page3, lambda: page3.locator(".terminal-notice.is-error").count() == 1, 5)
     record("production: a shell asks before opening, and Cancel opens none",
            bool(asked_shell) and shell_opens_before == 0 and not frames3.sent_on("term", action="open")
            and not frames3.received_on("term", event="opened")
@@ -234,7 +239,7 @@ def checks(browser, context, page, session, frames, csrf, project):
     sent_while_open = len(runs)
     if q_asked:
         page3.keyboard.press("Escape")
-    page3.wait_for_timeout(500)
+    until(page3, lambda: q_dialog.count() == 0, 5)
     record("production: a Query Browser run asks first, and Escape sends no query",
            bool(q_asked) and sent_while_open == 0 and len(runs) == 0, [q_asked, sent_while_open, runs])
     if act("prod-query-continue"):
@@ -272,7 +277,7 @@ def checks(browser, context, page, session, frames, csrf, project):
     focus_in = page.evaluate("document.activeElement && document.activeElement.id") == "newscript-name"
     if act("escape-dialog"):
         page.keyboard.press("Escape")
-    page.wait_for_timeout(300)
+    until(page, lambda: dlg.count() == 0, 5)
     record("dialog: Escape closes it and focus returns to the button that opened it",
            bool(opened_ok) and focus_in and dlg.count() == 0
            and page.evaluate("document.activeElement && document.activeElement.getAttribute('aria-label')") == "New library script")
@@ -426,7 +431,7 @@ def checks(browser, context, page, session, frames, csrf, project):
     pageb.goto(GATEWAY_URL + SPA, wait_until="load")
     pageb.wait_for_selector(".activity-bar", timeout=20000)
     pageb.close(run_before_unload=True)
-    anchor.wait_for_timeout(1500)
+    until(anchor, lambda: pageb.is_closed(), 10)  # it closed by itself: nothing held it up with a prompt
     record("beforeunload: a page with nothing unsaved closes without asking",
            typesb == [] and pageb.is_closed(), typesb)
 
@@ -656,7 +661,7 @@ def checks(browser, context, page, session, frames, csrf, project):
     focus_on = pageq.evaluate("document.activeElement && document.activeElement.textContent")
     if t_asked:
         pageq.keyboard.press("Escape")
-    pageq.wait_for_timeout(500)
+    until(pageq, lambda: t_dialog.count() == 0, 5)
     record("production: Run all in the Tests panel asks first, Cancel has the focus, and Escape sends no run",
            bool(t_asked) and focus_on == "Cancel" and not test_posts, [t_asked, focus_on, test_posts])
     if act("prod-tests-continue"):
@@ -688,7 +693,7 @@ def checks(browser, context, page, session, frames, csrf, project):
     n_asked = until(pageq2, lambda: n_dialog.count() == 1, 5)
     if n_asked:
         pageq2.keyboard.press("Escape")
-    pageq2.wait_for_timeout(500)
+    until(pageq2, lambda: n_dialog.count() == 0, 5)
     record("production: a named query's test Run asks first, and Escape sends no query",
            bool(n_asked) and not nq_posts, [n_asked, nq_posts])
     if act("prod-nq-continue"):

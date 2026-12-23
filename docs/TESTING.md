@@ -352,7 +352,8 @@ the result.
 | Production gateway: first run asks, Escape refuses and sends nothing | Web page | `scripts/testing/validate_shell.py`, production: the first run asks which gateway, and nothing is sent while it is open | live-shell |
 | Production gateway: Continue runs on the gateway, the second run is not asked | Web page | `scripts/testing/validate_shell.py`, production: Continue runs it on the gateway (output 42), and the second run is not asked again | live-shell |
 | Production gateway: a shell asks before opening, Cancel opens none | Web page | `scripts/testing/validate_shell.py`, production: a shell asks before opening, and Cancel opens none | live-shell |
-| Production gateway: Query Browser run asks | Web page | uncovered | |
+| Production gateway: Query Browser run asks | Web page | `scripts/testing/validate_shell.py`, production: a Query Browser run asks first, and Escape sends no query | live-shell |
+| Production gateway: Tests panel Run all and a named query's test Run ask | Web page | `scripts/testing/validate_shell.py`, production: Run all in the Tests panel asks first, Cancel has the focus, and Escape sends no run | live-shell |
 | Terminal tab: shows the shell's user and elevation | Web page | `scripts/testing/validate_shell.py`, terminal tab: shows the shell's user and elevation, and the shell really runs as that user | live-shell |
 | Message strip: an error stays and wraps; Dismiss clears it | Web page | `scripts/testing/validate_shell.py`, messages: an import error is shown in full, wraps, and is still there after the success timeout | live-shell |
 | Message strip: a success times out by itself | Web page | `scripts/testing/validate_shell.py`, messages: a success message times out by itself | live-shell |
@@ -377,6 +378,8 @@ the result.
 | Scripts tree: right-click menu, F2, Delete, arrow keys | Web page | `scripts/testing/validate_shell.py`, scripts tree: right-click lists New, Rename, Delete, then Export and Import | live-shell |
 | Named Queries tree: right-click menu, F2 on a folder renames it | Web page | `scripts/testing/validate_shell.py`, named queries tree: F2 on a folder renames it, and the query's files move on the gateway | live-shell |
 | Web Dev tree: right-click menu, Delete asks then removes the endpoint | Web page | `scripts/testing/validate_shell.py`, Web Dev tree: Delete on an endpoint asks, and confirming removes it from the gateway | live-shell |
+| Query Browser (MySQL): a multi-statement batch with allowMultiQueries=true | Web page | uncovered: needs a second connect URL on the same named datasource | |
+| Query Browser (MySQL): an uncommitted START TRANSACTION; UPDATE is rolled back | Web page | uncovered: needs allowMultiQueries=true on the connect URL to send as one batch | |
 | Audit of a save, delete, rename, Web Dev settings write or import (`script-ide-write`) | Gateway audit log | uncovered | |
 
 ## Suites

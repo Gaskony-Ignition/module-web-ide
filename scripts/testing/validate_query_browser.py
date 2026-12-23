@@ -750,11 +750,8 @@ def main():
             record("a ';'-separated batch without allowMultiQueries fails as one clear SQL error",
                    (r["json"] or {}).get("ok") is False and "SQLState" in err.get("message", ""),
                    json.dumps(r["json"]))
-            record("multi-statement WITH allowMultiQueries=true (two results, SELECT then UPDATE)",
-                   None, "N/A: not automated — proving it needs a second connect URL on "
-                         "the SAME named datasource; verified separately by toggling "
-                         "allowMultiQueries=true on MySQL_QB_Test, running the identical batch, and "
-                         "reverting — see the report for that evidence")
+            # multi-statement WITH allowMultiQueries=true is not automated: it needs a second connect URL on
+            # the SAME named datasource. Listed as uncovered in docs/TESTING.md.
 
         r = run_sql(page, csrf, big_series_sql(20000), max_rows=999999)
         res = ((r["json"] or {}).get("results") or [{}])[0]
@@ -795,11 +792,9 @@ def main():
             record("the row genuinely was not changed — this is a REAL rollback, not just a reported one",
                    note != "should-be-rolled-back", note)
         elif DIALECT == "mysql":
-            record("an uncommitted 'START TRANSACTION; UPDATE ...' is really rolled back",
-                   None, "N/A: not automated — needs allowMultiQueries=true on the "
-                         "connect URL to send as one batch; verified separately (row unchanged, "
-                         "0 open InnoDB transactions afterwards, no rolledBackTransaction flag — "
-                         "silent on non-Postgres per rollBackIfOpen's documented limit) — see the report")
+            # An uncommitted START TRANSACTION; UPDATE on MySQL needs allowMultiQueries=true on the connect URL
+            # to send as one batch: not automated, listed as uncovered in docs/TESTING.md.
+            pass
         # mssql: see "BEGIN TRAN; UPDATE ..." in the MSSQL-specific section.
 
         plain = run_sql(page, csrf, "SELECT 1")

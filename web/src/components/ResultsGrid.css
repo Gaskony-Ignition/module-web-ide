@@ -31,8 +31,11 @@
 .qb-sort-button {
   flex: 1 1 auto;
   min-width: 0;
-  padding: var(--space-1) var(--space-2);
-  margin: calc(-1 * var(--space-1)) calc(-1 * var(--space-2));
+  /* No negative margin on the LEFT: it used to reach left over the previous column's resize
+     handle, which sits on this cell's left edge, so the handle could only be grabbed on its outer
+     3 px (measured: elementFromPoint on the handle's own centre returned this button). */
+  padding: var(--space-1) var(--space-2) var(--space-1) 0;
+  margin: calc(-1 * var(--space-1)) calc(-1 * var(--space-2)) calc(-1 * var(--space-1)) 0;
   border: none;
   background: none;
   color: inherit;
@@ -62,7 +65,10 @@
   position: absolute;
   top: 0;
   bottom: 0;
-  right: calc(-1 * var(--space-2));
+  /* Wholly INSIDE this cell: each header is a sticky stacking context and the next one paints over
+     anything that spills into it, so a handle straddling the border could only be grabbed on its
+     left half. */
+  right: calc(-1 * var(--space-2) + 1px);
   height: auto;
 }
 

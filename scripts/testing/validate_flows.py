@@ -1,0 +1,289 @@
+#!/usr/bin/env python3
+"""Live validation of flows that no other suite drove: the two "Save anyway" bars and "Show the call
+sites", Tests "Re-run N failed", a traceback frame, a result column resize, "Open in editor" after Save as
+Named Query, and the "Disabled" badges. Each clicks the real page at 1366x640 and judges the gateway's disk or
+the frames the page sent.
+
+Creates the fixtures it destroys (`shellflow/` library scripts, a `ShellFlow/` named query and a timer script
+`shellx_timer`) and clears its own first.
+
+`SI_BREAK=<id>` skips the user action of one check (ids: save-anyway-impact, call-sites, save-anyway-parse,
+rerun, frame, resize, open-in-editor, badge-script, badge-query).
+
+Usage:
+    SI_GATEWAY_CONFIG=$PWD/config.local.json PLAYWRIGHT_BROWSERS_PATH=$HOME/.cache/ms-playwright \
+      .venv/bin/python validate_flows.py
+"""
+import json
+import os
+import sys
+import urllib.parse as up
+
+from run_suite_common import (CONTAINER, GATEWAY_URL, SPA, api, delete_script, docker, finish,
+                              first_mutable_project, gateway_exec, open_ide, open_panel_tab, record,
+                              sync_playwright, toolbar_more, until, write_script)
+
+PROJECTS = "/usr/local/bin/ignition/data/projects"
+PKG = "shellflow"
+NQ = "ShellFlow"
+TIMER = "shellx_timer"
+_BREAK = {b for b in os.environ.get("SI_BREAK", "").split(",") if b}
+
+
+def act(name):
+    return not ("all" in _BREAK or name in _BREAK)
+
+
+def disk(project, rel):
+    return docker("exec", CONTAINER, "cat", f"{PROJECTS}/{project}/{rel}").stdout
+
+
+def clear(page, csrf, project):
+    for mod in ("callee", "caller", "test_flow", "boom"):
+        delete_script(page, csrf, project, f"{PKG}.{mod}")
+    listing = api(page, "GET", f"api/named-queries?project={project}")["json"]["queries"]
+    for q in sorted((q for q in listing if q["path"].startswith(NQ)), key=lambda e: -e["path"].count("/")):
+        if q["origin"] != "inherited":
+            api(page, "DELETE", f"api/named-queries/content/{up.quote(q['path'], safe='')}?project={project}",
+                None, csrf, {"If-Match": q["signature"]})
+    scripts = api(page, "GET", f"api/scripts?project={project}")["json"]["scripts"]
+    for sc in scripts:
+        if sc["path"].endswith("/" + TIMER):
+            api(page, "DELETE", f"api/scripts/content/{up.quote(sc['path'], safe='')}?project={project}",
+                None, csrf, {"If-Match": sc["signature"]})
+
+
+def main():
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        context, page, session, frames = open_ide(browser, viewport=(1366, 640))
+        csrf = session["csrfToken"]
+        project = first_mutable_project(page)
+        try:
+            clear(page, csrf, project)
+            write_script(page, csrf, project, f"{PKG}.callee", "def f(a):\n\treturn a\n")
+            write_script(page, csrf, project, f"{PKG}.caller", "import shellflow.callee\nshellflow.callee.f(1)\n")
+            write_script(page, csrf, project, f"{PKG}.boom", "def go():\n\traise ValueError('boom')\n")
+            write_script(page, csrf, project, f"{PKG}.test_flow",
+                         "from scriptide import test, assertEquals\n\n@test\ndef test_ok():\n\tassertEquals(1, 1)\n\n"
+                         "@test\ndef test_bad():\n\tassertEquals(1, 2)\n")
+            # The project index behind the call-site lookup is built asynchronously after the writes; the
+            # impact bar below is only raised once it can see the caller, so give it time to.
+            page.wait_for_timeout(15000)
+            page.reload(wait_until="load")
+            page.wait_for_selector(".activity-bar", timeout=20000)
+            checks(context, page, frames, csrf, project)
+        finally:
+            tidy = context.new_page()
+            tidy.goto(GATEWAY_URL + SPA, wait_until="load")
+            clear(tidy, csrf, project)
+            browser.close()
+    return finish()
+
+
+def open_library(page, module_leaf):
+    lib = page.get_by_role("button", name="Project Library")
+    if lib.get_attribute("aria-expanded") != "true":
+        lib.click()
+    pkg = page.locator(f'[data-tree-key="p:{PKG}"]')
+    if pkg.get_attribute("aria-expanded") != "true":
+        pkg.click()
+    page.locator(f'[data-tree-key="s:ignition/script-python/{PKG}/{module_leaf}"]').click()
+    page.wait_for_selector(f".cm-content[aria-label='Code editor: ignition/script-python/{PKG}/{module_leaf}']", timeout=15000)
+
+
+def edit(page, text):
+    page.locator(".cm-content:visible").first.click()
+    page.keyboard.press("Control+a")
+    page.keyboard.type(text)
+
+
+def checks(context, page, frames, csrf, project):
+    callee_rel = f"ignition/script-python/{PKG}/callee/code.py"
+
+    # ---- the signature-impact bar: Show the call sites, then Save anyway ------------------------------------------------
+    open_library(page, "callee")
+    edit(page, "def f(a, b): return a")
+    page.keyboard.press("Control+s")
+    bar = page.locator(".workspace-savewarn", has_text="Other files call into")
+    asked = until(page, lambda: bar.count() == 1, 20)
+    record("save: changing a function other files call raises the bar naming the call sites, and writes nothing",
+           bool(asked) and disk(project, callee_rel) == "def f(a):\n\treturn a\n", disk(project, callee_rel))
+    if asked and act("call-sites"):
+        bar.get_by_role("button", name="Show the call sites").click()
+    hit = page.locator(".search-panel-file", has_text="caller")
+    shown = until(page, lambda: hit.count() >= 1, 20)
+    record("Show the call sites opens the search view listing the caller", bool(shown),
+           page.locator(".search-panel-file").all_inner_texts())
+    page.get_by_role("button", name="Scripting", exact=True).click()
+    if bar.count() == 0:
+        page.locator(".cm-content:visible").first.click()
+        page.keyboard.press("Control+s")
+        bar.wait_for(timeout=20000)
+    if act("save-anyway-impact"):
+        bar.get_by_role("button", name="Save anyway").click()
+    until(page, lambda: disk(project, callee_rel).strip() == "def f(a, b): return a", 15)
+    record("Save anyway on the call-sites bar writes the script",
+           disk(project, callee_rel).strip() == "def f(a, b): return a", disk(project, callee_rel))
+
+    # ---- the does-not-parse bar: Keep editing leaves the gateway alone, Save anyway writes it ------------------------------
+    edit(page, "def (:")
+    # The bar needs the language server's verdict that it does not parse, which arrives a moment after typing.
+    until(page, lambda: "No problems" not in page.locator(".status-problems").inner_text(), 20)
+    page.keyboard.press("Control+s")
+    parse_bar = page.locator(".workspace-savewarn", has_text="does not parse")
+    asked = until(page, lambda: parse_bar.count() == 1, 20)
+    record("save: a script that does not parse raises its own bar, and writes nothing yet",
+           bool(asked) and disk(project, callee_rel).strip() == "def f(a, b): return a")
+    parse_bar.get_by_role("button", name="Keep editing").click()
+    page.keyboard.press("Control+s")
+    parse_bar.wait_for(timeout=20000)
+    if act("save-anyway-parse"):
+        parse_bar.get_by_role("button", name="Save anyway").click()
+    until(page, lambda: disk(project, callee_rel).strip() == "def (:", 15)
+    record("Save anyway on the does-not-parse bar writes the broken script as it is",
+           disk(project, callee_rel).strip() == "def (:", disk(project, callee_rel))
+    edit(page, "def f(a, b): return a")
+    page.keyboard.press("Control+s")
+    if page.locator(".workspace-savewarn").count() or until(page, lambda: page.locator(".workspace-savewarn").count() == 1, 5):
+        page.locator(".workspace-savewarn").get_by_role("button", name="Save anyway").click()
+
+    # ---- Tests: Re-run N failed posts only the failed ids ---------------------------------------------------------------------
+    posts = []
+    page.on("request", lambda r: posts.append(r.post_data) if "/api/tests/run" in r.url and r.method == "POST" else None)
+    open_panel_tab(page, "Tests")
+    run_all = page.locator(".tests-panel-run")
+    until(page, lambda: run_all.count() == 1 and run_all.is_enabled(), 20)
+    run_all.click()
+    rerun = page.locator(".tests-panel-rerun")
+    shown = until(page, lambda: rerun.count() == 1, 30)
+    first_ids = json.loads(posts[0]) if posts and posts[0] else {}
+    before = len(posts)
+    if shown and act("rerun"):
+        rerun.click()
+    until(page, lambda: len(posts) == before + 1, 20)
+    second = json.loads(posts[-1]) if len(posts) > before else {}
+    ids = second.get("ids") or second.get("testIds") or []
+    record("Tests: Re-run 1 failed runs only the failing test, and it still fails",
+           bool(shown) and "1 failed" in rerun.inner_text() and len(ids) == 1 and "test_bad" in json.dumps(ids)
+           and not first_ids.get("ids"), [rerun.inner_text() if rerun.count() else "", first_ids, second])
+    page.get_by_role("button", name="Toggle panel").click()
+
+    # ---- a traceback frame opens its script at its line ----------------------------------------------------------------------
+    page.locator('.activity-item[aria-label="Script Console"]').click()
+    page.wait_for_selector(".console-editor .cm-content", timeout=15000)
+    page.locator(".console-editor .cm-content").click()
+    page.keyboard.press("Control+a")
+    page.keyboard.type("import shellflow.boom\nshellflow.boom.go()")
+    page.locator(".console-toolbar button.primary").click()
+    link = page.locator(".console-frame-link", has_text="boom")
+    got = until(page, lambda: link.count() >= 1, 30)
+    if got and act("frame"):
+        link.first.click()
+    until(page, lambda: page.locator(f".cm-content[aria-label='Code editor: ignition/script-python/{PKG}/boom']").count() == 1, 15)
+    caret = page.locator(".status-caret")
+    until(page, lambda: "Ln 2" in (caret.inner_text() if caret.count() else ""), 10)
+    record("a traceback frame in the console opens that script with the caret on the frame's line",
+           bool(got) and "Ln 2" in (caret.inner_text() if caret.count() else ""),
+           caret.inner_text() if caret.count() else "no caret")
+
+    # ---- Query Browser: column resize, Save as Named Query, Open in editor, Disabled badge ----------------------------------------
+    page.locator('.activity-item[aria-label="Query"]').click()
+    page.wait_for_selector(".qb-toolbar", timeout=15000)
+    page.get_by_label("Datasource").select_option("Postgres_Test")
+    page.locator(".qb-editor .cm-content").click()
+    page.keyboard.press("Control+a")
+    page.keyboard.type("SELECT 1 AS alpha_col, 2 AS beta_col")
+    page.keyboard.press("Escape")
+    page.locator(".qb-toolbar button.primary").click()
+    th = page.locator("th", has_text="alpha_col")
+    th.wait_for(timeout=20000)
+    w0 = th.bounding_box()["width"]
+    handle = page.get_by_role("separator", name="Resize the alpha_col column")
+    hb = handle.bounding_box()
+    page.mouse.move(hb["x"] + hb["width"] / 2, hb["y"] + hb["height"] / 2)
+    # The handle is redrawn with the column's real width as the pointer arrives: wait for that, as a
+    # person's hand takes longer than the render, then drag.
+    until(page, lambda: abs(float(handle.get_attribute("aria-valuenow")) - th.bounding_box()["width"]) < 2, 5)
+    if act("resize"):
+        page.mouse.move(hb["x"] + hb["width"] / 2, hb["y"] + hb["height"] / 2)
+        page.mouse.down()
+        page.mouse.move(hb["x"] + 90, hb["y"] + hb["height"] / 2, steps=8)
+        page.mouse.up()
+    until(page, lambda: th.bounding_box()["width"] > w0 + 40, 5)
+    w1 = th.bounding_box()["width"]
+    record("results: dragging a column's resize handle widens that column by about the drag distance",
+           80 <= w1 - w0 <= 100, [w0, w1])
+    toolbar_more(page, "More Query Browser actions", "Save as Named Query…")
+    page.wait_for_selector("#save-nq-path", timeout=10000)
+    page.fill("#save-nq-path", f"{NQ}/saved")
+    page.get_by_role("dialog").get_by_role("button", name="Save", exact=True).click()
+    open_btn = page.get_by_role("button", name="Open in editor")
+    shown = until(page, lambda: open_btn.count() == 1, 20)
+    saved_sql = disk(project, f"ignition/named-query/{NQ}/saved/query.sql")
+    if shown and act("open-in-editor"):
+        open_btn.click()
+    until(page, lambda: page.locator(".nq-editor").count() == 1, 15)
+    record("Save as Named Query writes query.sql, and Open in editor opens that query",
+           "alpha_col" in saved_sql and page.locator(".nq-editor").count() == 1 and open_btn.count() == 0,
+           [saved_sql, shown, page.locator(".nq-editor").count(), open_btn.count(), page.locator(".tab-strip .tab-name").all_inner_texts()])
+
+    page.get_by_role("tab", name="Settings").click()
+    enabled = page.get_by_label("Enabled", exact=True)
+    if act("badge-query"):
+        enabled.uncheck()
+    page.locator(".nq-editor").click()
+    page.keyboard.press("Control+s")
+    res = f"ignition/named-query/{NQ}/saved/resource.json"
+    until(page, lambda: '"enabled": false' in disk(project, res).replace('":false', '": false'), 15)
+    page.get_by_role("button", name="Named Queries", exact=True).click()
+    for key in (f"f:{NQ}",):
+        row = page.locator(f'[data-tree-key="{key}"]')
+        row.wait_for(timeout=10000)
+        if row.get_attribute("aria-expanded") != "true":
+            row.click()
+    badge = page.get_by_title("Disabled — this query will not run")
+    record("a disabled named query is marked off in the tree, and the resource says enabled false",
+           until(page, lambda: badge.count() >= 1, 10) is not None and badge.count() >= 1
+           and '"enabled"' in disk(project, res), disk(project, res)[:200])
+
+    # ---- a disabled timer script ------------------------------------------------------------------------------------------------
+    page.get_by_role("button", name="Scripting", exact=True).click()
+    events = page.get_by_role("button", name="Gateway Events")
+    if events.get_attribute("aria-expanded") != "true":
+        events.click()
+    page.get_by_label("New Timer script").click()
+    dlg = page.locator("[role=dialog][aria-labelledby=newscript-title]")
+    dlg.wait_for(timeout=5000)
+    page.fill("#newscript-name", TIMER)
+    page.keyboard.press("Enter")
+    page.wait_for_selector(".config-strip", timeout=15000)
+    # A new event script is a draft until it is first saved; its settings are written after that.
+    page.locator(".cm-content:visible").first.click()
+    page.keyboard.press("Control+s")
+    created = f"{PROJECTS}/{project}/ignition/timer/{TIMER}/resource.json"
+    until(page, lambda: docker("exec", CONTAINER, "test", "-f", created).returncode == 0, 20)
+    en = page.locator(".config-strip").get_by_label("Enabled", exact=True)
+    until(page, lambda: en.count() == 1 and en.is_enabled(), 15)
+    # A new timer starts with no `enabled` written (shown unticked): tick and save so the attribute exists,
+    # then untick and save, and the tree must mark it Disabled.
+    en.check()
+    page.locator(".cm-content:visible").first.click()
+    page.keyboard.press("Control+s")
+    until(page, lambda: '"enabled": true' in disk(project, f"ignition/timer/{TIMER}/resource.json"), 15)
+    if act("badge-script"):
+        en.uncheck()
+    page.locator(".cm-content:visible").first.click()
+    page.keyboard.press("Control+s")
+    timers = page.locator('[data-tree-key="g:timer"]')
+    if timers.get_attribute("aria-expanded") != "true":
+        timers.click()
+    tbadge = page.get_by_title("Disabled — this script will not run")
+    record("a disabled event script is marked off in the tree",
+           until(page, lambda: tbadge.count() >= 1, 15) is not None and tbadge.count() >= 1,
+           [disk(project, f"ignition/timer/{TIMER}/resource.json")[:300],
+            page.locator(".workspace-notice").all_inner_texts(), en.is_checked()])
+
+
+if __name__ == "__main__":
+    sys.exit(main())

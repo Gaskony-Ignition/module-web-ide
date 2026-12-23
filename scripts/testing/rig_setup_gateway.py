@@ -65,7 +65,7 @@ def add_datasources(page):
     for _ in range(12):
         status = run_script(page, "print(sorted((r['Name'], r['Status']) for r in system.db.getConnections()))\n"
                                   "try:\n    print(system.db.runScalarQuery('SELECT count(*) FROM oi_customer', 'Postgres_Test'))\n"
-                                  "except Exception as e:\n    print('not yet: ' + str(e)[:80])\n")
+                                  "except:\n    print('not yet')\n")
         if "Postgres_Test', u'Valid'" in status and "Postgres_Faulted', u'Faulted'" in status:
             return
         page.wait_for_timeout(5000)
