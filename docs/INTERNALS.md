@@ -183,3 +183,10 @@ calls it where no editor took the key.
 `ExecutionService.requestStop` sends the Jython interrupt, then repeats it every 250 ms while the run is listed. The
 interrupt is consumed by the first frame it meets, so one sent while the run is still setting up is lost and the script
 then spins; the repeat is what makes a Stop reliable. It stops being sent when the entry goes or the run is abandoned.
+
+## Accessibility
+
+The IDE's own chrome meets WCAG 2.1 AA — keyboard reach, focus rings, labels, contrast and text size — except
+for reflow below laptop width, which this full-screen IDE layout does not target. The code editor (CodeMirror)
+keeps its own keyboard model rather than fighting it: press **Escape then Tab** to leave it (Escape first closes
+an open Find/Replace panel, if one is open).

@@ -82,11 +82,9 @@ export.*
 Breakpoint debugging is deliberately **not** included: the only serious Ignition
 debugger requires a running Designer, which defeats the point of a browser IDE.
 
-The IDE's own chrome meets WCAG 2.1 AA — keyboard reach, focus rings, labels,
-contrast and text size — except for reflow below laptop width, which this
-full-screen IDE layout does not target. The code editor (CodeMirror) keeps its
-own keyboard model rather than fighting it: press **Escape then Tab** to leave
-it (Escape first closes an open Find/Replace panel, if one is open).
+The IDE's own chrome meets WCAG 2.1 AA except reflow below laptop width; press
+**Escape then Tab** to leave the code editor. Details are in
+[docs/INTERNALS.md](docs/INTERNALS.md#accessibility).
 
 ## How to use it
 
@@ -110,8 +108,6 @@ either one making noise in the other's diffs.
 
 - Ignition **8.3.0+**
 - A Gateway account with the **Administrator** role to edit or run scripts.
-  Any authenticated user gets the full language intelligence without the Run
-  button.
 
 ## Security
 
