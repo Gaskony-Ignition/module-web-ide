@@ -1,0 +1,841 @@
+validate_console.py	...and the console still runs afterwards
+validate_console.py	Clear output empties the output and disables Export
+validate_console.py	Ctrl+Shift+Enter sends one run whose source is the selected line, one blank line first
+validate_console.py	Export saves script-console-<project>-<date>-<time>.txt
+validate_console.py	GET /api/runs lists this user's finished runs newest first with source, output and outcome
+validate_console.py	Load into console puts the old source in the buffer without running it
+validate_console.py	Output below puts the output panel under the editor
+validate_console.py	Output beside puts the output panel to the right of the editor
+validate_console.py	Reset sends a reset for the picked project and the gateway answers reset
+validate_console.py	Run file prints what the FILE printed on the gateway, not the console buffer
+validate_console.py	Run file sends the open script's source with its path as the target
+validate_console.py	Run selection prints only the selected line's output on the gateway
+validate_console.py	Run selection with nothing selected says so and sends nothing
+validate_console.py	Stop sends a stop for the running execution and the gateway answers stopping
+validate_console.py	Times shows a clock time on every block and hides them again
+validate_console.py	a Stop sent as a run ends does not leave a pool thread cancelling every later run (30 rounds, 4 plain runs after each)
+validate_console.py	a console run sees a local bound by the previous run (42)
+validate_console.py	after Reset the dropped local is gone on the gateway: NameError
+validate_console.py	selecting a failed run shows its source and the error from the gateway
+validate_console.py	selecting a run shows its source and output
+validate_console.py	the Run selection button runs the new selection (line three)
+validate_console.py	the busy loop really ended: the console shows '— stopped —' and the Run button is free again
+validate_console.py	the dialog lists the runs, newest first, with a tick or cross
+validate_console.py	the exported file holds the project header and the run's real output, no escape codes
+validate_console.py	the gateway runs the next script at once after a Stop (pool slot freed)
+validate_editor_buffer.py	banner: losing the session raises the banner with the sign-in and retry actions
+validate_editor_buffer.py	banner: no banner while signed in
+validate_editor_buffer.py	banner: the dismiss button removes it
+validate_editor_buffer.py	completion: Enter accepts the highlighted item into the buffer
+validate_editor_buffer.py	completion: the popup offers readBlocking from the running gateway
+validate_editor_buffer.py	conflict: Cancel closes it, keeps my buffer and leaves the gateway copy alone
+validate_editor_buffer.py	conflict: Keep mine overwrites the gateway copy with my text
+validate_editor_buffer.py	conflict: Reload theirs puts the gateway's text in the buffer, clean, and writes nothing
+validate_editor_buffer.py	conflict: saving over a changed gateway copy raises the dialog and writes nothing
+validate_editor_buffer.py	conflict: the diff shows both sides
+validate_editor_buffer.py	definition: Ctrl+click goes there too
+validate_editor_buffer.py	definition: F12 asks the gateway where the name is defined
+validate_editor_buffer.py	definition: F12 opens the defining script
+validate_editor_buffer.py	definition: and puts the caret on the definition
+validate_editor_buffer.py	diagnostics: the gateway publishes one error on line 3 for the typo
+validate_editor_buffer.py	drafts: Discard removes the bar and forgets the draft
+validate_editor_buffer.py	drafts: Restore reopens it with the unsaved text, still unsaved
+validate_editor_buffer.py	drafts: after a reload the bar names the script with unsaved work
+validate_editor_buffer.py	drafts: and the gateway copy was never touched
+validate_editor_buffer.py	editor: Ctrl+S saves the outdented text
+validate_editor_buffer.py	editor: Ctrl+S saves: the tab character is in the file on the gateway
+validate_editor_buffer.py	editor: Shift+Tab outdents
+validate_editor_buffer.py	editor: Tab inserts a literal tab character
+validate_editor_buffer.py	git: GET /api/git/status reports the same repository and marks
+validate_editor_buffer.py	git: the channel sends a status frame for the open project
+validate_editor_buffer.py	git: the frame marks the edited script modified and the new one added
+validate_editor_buffer.py	git: the rail summarises the changes
+validate_editor_buffer.py	git: the tree badges the rows M and A
+validate_editor_buffer.py	hover: documentation appears for the word under the pointer and matches the gateway's reply
+validate_editor_buffer.py	lsp wire: after didClose the server has forgotten the document and offers nothing
+validate_editor_buffer.py	lsp wire: after exit the channel still answers requests
+validate_editor_buffer.py	lsp wire: an open document gets completions
+validate_editor_buffer.py	lsp wire: shutdown is answered with a null result and no error
+validate_editor_buffer.py	lsp: closing a tab sends didClose for its document
+validate_editor_buffer.py	lsp: completion request names the document and the reply lists readBlocking
+validate_editor_buffer.py	lsp: saving sends didSave for that document
+validate_editor_buffer.py	lsp: showing the highlighted item sends completionItem/resolve and gets documentation back
+validate_editor_buffer.py	lsp: the client sends initialized after initialize
+validate_editor_buffer.py	lsp: the server answers initialize with its capabilities
+validate_editor_buffer.py	organise: POST /api/scripts/organise-imports drops the unused and duplicate imports
+validate_editor_buffer.py	organise: the buffer now holds the tidied source
+validate_editor_buffer.py	organise: the reply suggests imports for the two unknown names
+validate_editor_buffer.py	outline: Hide the outline removes the panel
+validate_editor_buffer.py	outline: a filter with no match says so
+validate_editor_buffer.py	outline: clicking a symbol puts the caret on its line
+validate_editor_buffer.py	outline: lists the functions and the class of the open script
+validate_editor_buffer.py	outline: the filter narrows the list
+validate_editor_buffer.py	outline: the layout toggle brings it back
+validate_editor_buffer.py	presence: GET /api/presence lists only my own session while I am alone
+validate_editor_buffer.py	presence: GET /api/presence reports both sessions, each with the script open
+validate_editor_buffer.py	presence: and the route is back to my own session only
+validate_editor_buffer.py	presence: another session opening the script shows the bar naming them
+validate_editor_buffer.py	presence: no presence bar when nobody else has the script
+validate_editor_buffer.py	presence: the bar goes when the other session closes
+validate_editor_buffer.py	presence: the presence channel pushed the peer to my socket
+validate_editor_buffer.py	presence: the tab carries the badge
+validate_editor_buffer.py	pull: Pull all brought the remaining document up to date
+validate_editor_buffer.py	pull: and the other tab is still marked
+validate_editor_buffer.py	pull: both tabs show the changed-on-the-gateway arrow
+validate_editor_buffer.py	pull: nothing is pulled until asked
+validate_editor_buffer.py	pull: the tab arrow pulls that document's current text
+validate_editor_buffer.py	pull: the toolbar offers Pull 2 changes
+validate_editor_buffer.py	quick open: Ctrl+P opens the script palette
+validate_editor_buffer.py	quick open: Ctrl+T opens the symbol palette directly
+validate_editor_buffer.py	quick open: Enter opens the chosen script
+validate_editor_buffer.py	quick open: Escape closes it
+validate_editor_buffer.py	quick open: a # prefix switches to symbols and finds the function
+validate_editor_buffer.py	quick open: choosing a symbol opens its script at the definition
+validate_editor_buffer.py	quick open: typing narrows to the matching script
+validate_editor_buffer.py	references: Shift+F12 asks the gateway for the name's references
+validate_editor_buffer.py	references: the search rail lists the places in references mode
+validate_editor_buffer.py	replace: Replace all rewrote every occurrence on the gateway
+validate_editor_buffer.py	replace: the first press only asks to confirm and writes nothing
+validate_editor_buffer.py	replace: the report says one file changed
+validate_editor_buffer.py	ruler: the problem ruler marks line 3 as an error
+validate_editor_buffer.py	ruler: valid Python 2 clears the marks
+validate_editor_buffer.py	search: Ctrl+Shift+F opens the search rail
+validate_editor_buffer.py	search: both scripts holding the name are listed
+validate_editor_buffer.py	search: clicking a hit opens the file on that line
+validate_editor_buffer.py	signature help: typing ( shows the call's signature, from the gateway
+validate_editor_buffer.py	split: Ctrl+\\ moves the document to a second pane
+validate_editor_buffer.py	split: each pane has its own editor and the moved one holds main
+validate_editor_buffer.py	split: one editor pane before splitting
+validate_editor_buffer.py	split: pressing it again brings the document back
+validate_editor_buffer.py	suggestions: Dismiss all closes the bar
+validate_editor_buffer.py	suggestions: Insert adds the import to the buffer
+validate_editor_buffer.py	suggestions: and removes that offer from the bar
+validate_editor_buffer.py	suggestions: dismissing the last offer closes the bar, with no Widget import added
+validate_editor_buffer.py	suggestions: nothing was written to the gateway
+validate_editor_buffer.py	suggestions: the bar lists both
+validate_editor_buffer.py	tabs: the close x removes the tab
+validate_editor_buffer.py	tabs: the x closes the tab and its editor
+validate_editor_buffer.py	unused: the gateway reports library functions nothing calls
+validate_editor_buffer.py	unused: the rail lists never_called
+validate_editor_buffer.py	{fn.__name__} ran to the end
+validate_editor_library.py	activity bar: Scripting shows the script tree again
+validate_editor_library.py	activity bar: Search is pressed and Scripting is not
+validate_editor_library.py	activity bar: Search shows the search rail
+validate_editor_library.py	activity bar: and clicking it again brings the rail back
+validate_editor_library.py	activity bar: clicking the active view hides the rail
+validate_editor_library.py	compare: Close dismisses it
+validate_editor_library.py	compare: GET /api/scripts/inherited returns the parent's source and names the parent
+validate_editor_library.py	compare: exactly one line removed and one added
+validate_editor_library.py	compare: the dialog opens
+validate_editor_library.py	compare: the removed line is the parent's and the added line is the override's
+validate_editor_library.py	compare: the status counts the differing lines
+validate_editor_library.py	events: a Startup script the project lacks is shown as not defined
+validate_editor_library.py	events: clicking a defined Startup row opens its script
+validate_editor_library.py	events: clicking an undefined Startup row and saving writes onStartup.py on the gateway
+validate_editor_library.py	events: clicking the header again collapses the group
+validate_editor_library.py	events: clicking the header expands it
+validate_editor_library.py	events: creating a timer writes its files on the gateway
+validate_editor_library.py	events: deleting Startup removes its files from the gateway
+validate_editor_library.py	events: deleting a timer removes it from the gateway
+validate_editor_library.py	events: the + button on Timer opens the New timer script dialog
+validate_editor_library.py	events: the Startup row goes back to not defined
+validate_editor_library.py	events: the Startup row is now defined
+validate_editor_library.py	events: the group starts collapsed
+validate_editor_library.py	events: the new timer is listed under its type
+validate_editor_library.py	events: the timer opens in the editor, tab titled by its name
+validate_editor_library.py	footer: an empty project reads No scripts
+validate_editor_library.py	footer: the count follows the project
+validate_editor_library.py	footer: the language server shows connected
+validate_editor_library.py	history: GET /api/history lists the versions this IDE saved, newest first
+validate_editor_library.py	history: GET /api/history/content returns the version's exact source
+validate_editor_library.py	history: Load into editor puts the old text in the buffer, unsaved
+validate_editor_library.py	history: loading writes nothing to the gateway until saved
+validate_editor_library.py	history: saving the restored text puts the old version on the gateway
+validate_editor_library.py	history: the dialog opens
+validate_editor_library.py	history: the preview shows the selected version
+validate_editor_library.py	inherit: Compare with parent is not offered before overriding
+validate_editor_library.py	inherit: Override alone writes nothing to the child project
+validate_editor_library.py	inherit: Override in <project> unlocks the buffer and says the copy is created on save
+validate_editor_library.py	inherit: an inherited script has no delete button
+validate_editor_library.py	inherit: discarding the override removes only the child's copy
+validate_editor_library.py	inherit: opening an inherited script reads the parent's source through the child's content route
+validate_editor_library.py	inherit: saving creates the child's own copy on the gateway
+validate_editor_library.py	inherit: the child lists the parent's script with an inherited badge
+validate_editor_library.py	inherit: the discard dialog says the script returns to the parent's version
+validate_editor_library.py	inherit: the listing names the parent an override returns to (owner is the open project)
+validate_editor_library.py	inherit: the parent's copy is untouched
+validate_editor_library.py	inherit: the tab says it is read-only and inherited from the parent
+validate_editor_library.py	inherit: the tree now marks it override
+validate_editor_library.py	inherit: the tree shows it inherited again
+validate_editor_library.py	inherit: the tree's tooltip for an override names the parent
+validate_editor_library.py	inherit: typing into an inherited script changes nothing
+validate_editor_library.py	picker: switching back drops the other project's script from the tree
+validate_editor_library.py	picker: switching project loads that project's listing
+validate_editor_library.py	picker: the opened script belongs to the picked project
+validate_editor_library.py	picker: the tree shows the other project's script
+validate_editor_library.py	rename: POST /api/scripts/rename moves the script
+validate_editor_library.py	rename: nothing is left at the old path
+validate_editor_library.py	rename: the dialog opens named for the script
+validate_editor_library.py	rename: the file is at the new path on the gateway, with the same source
+validate_editor_library.py	rename: the offered call-site search runs for the old module name
+validate_editor_library.py	rename: the open tab closes, since its path is gone
+validate_editor_library.py	rename: the renamed script opens with its source
+validate_editor_library.py	rename: the toolbar says Renamed
+validate_editor_library.py	rename: the tree lists the new name and not the old
+validate_editor_library.py	save: Save script POSTs the buffer and the gateway accepts it
+validate_editor_library.py	save: the button enables once the buffer is edited
+validate_editor_library.py	save: the button is disabled again once saved
+validate_editor_library.py	save: the button is disabled while the script is clean
+validate_editor_library.py	save: the bytes on the gateway are exactly the typed text, tab kept, no trailing newline
+validate_editor_library.py	save: the second save reached the gateway
+validate_editor_library.py	save: the tab shows no unsaved dot
+validate_editor_library.py	save: the toolbar says Saved
+validate_editor_library.py	settings: GET /api/scripts/attributes reports the editable hintScope
+validate_editor_library.py	settings: POST /api/scripts/attributes accepts the change
+validate_editor_library.py	settings: Save settings disables again once saved
+validate_editor_library.py	settings: resource.json on disk carries the new hint scope
+validate_editor_library.py	settings: the Save settings button enables on an edit
+validate_editor_library.py	settings: the gateway now holds the new hint scope
+validate_editor_library.py	tree: DELETE /api/scripts/content/:path answers ok and names the path
+validate_editor_library.py	tree: Export from the menu downloads a zip holding the package's scripts
+validate_editor_library.py	tree: GET /api/scripts lists the new script as a local library script
+validate_editor_library.py	tree: GET /api/scripts/content/:path returns the script's exact source
+validate_editor_library.py	tree: New library script opens it in the editor
+validate_editor_library.py	tree: New library script opens the dialog
+validate_editor_library.py	tree: New library script writes code.py on the gateway
+validate_editor_library.py	tree: a package starts collapsed
+validate_editor_library.py	tree: cancelling the delete leaves the file
+validate_editor_library.py	tree: clicking a package expands it
+validate_editor_library.py	tree: clicking a script opens its source in the editor
+validate_editor_library.py	tree: clicking an expanded package collapses it again
+validate_editor_library.py	tree: clicking an open Project Library header collapses it
+validate_editor_library.py	tree: clicking the Project Library header expands it
+validate_editor_library.py	tree: collapsed package hides its script
+validate_editor_library.py	tree: confirming the delete removes the file from the gateway
+validate_editor_library.py	tree: library group starts collapsed
+validate_editor_library.py	tree: right-clicking a package opens a menu
+validate_editor_library.py	tree: the delete button asks first
+validate_editor_library.py	tree: the deleted script leaves the tree
+validate_editor_library.py	tree: the deleted script's tab closes
+validate_editor_library.py	tree: the expanded package shows its script
+validate_editor_library.py	tree: the opened script gets a tab
+validate_editor_library.py	tree: the opened script is the selected row
+validate_editor_library.py	tree: the package menu offers Export and Import
+validate_editor_library.py	tree: the package row is listed once the library is open
+validate_editor_library.py	{fn.__name__} ran to the end
+validate_lsp.py	P3 completion carries a real signature
+validate_lsp.py	P3 completion from the running gateway
+validate_lsp.py	P3 initialize
+validate_lsp.py	P3 signature help
+validate_lsp.py	P4 outline survives a half-typed line
+validate_lsp.py	P4 workspace symbol search
+validate_lsp.py	P5 a real syntax error IS flagged
+validate_lsp.py	P5 valid Python 2 is NOT flagged
+validate_lsp.py	P6 cross-file text search
+validate_lsp.py	probe module written
+validate_named_queries.py	DELETE /api/named-queries/content/:path: answered 200 and the listing no longer has it
+validate_named_queries.py	Discard override: Template's copy is gone from disk, the parent's stays, and the query is inherited again
+validate_named_queries.py	Discard override: the dialog says it returns to the inherited copy
+validate_named_queries.py	GET /api/named-queries/content/:path: opening a query returns the SQL that is on disk
+validate_named_queries.py	GET /api/named-queries/settings/:path: opening returns the parameters and description on disk
+validate_named_queries.py	GET /api/named-queries: the listing carries the new query and its folders,
+validate_named_queries.py	Inheritance fixture: Template lists the parent's query as inherited
+validate_named_queries.py	Named query editor: Run with parameter values returns the rows the database computes
+validate_named_queries.py	New named query: Create writes an empty query.sql and a resource.json of type Query
+validate_named_queries.py	New named query: a name with a space is refused, Create stays disabled
+validate_named_queries.py	New named query: the new query opens in the editor (Authoring tab selected)
+validate_named_queries.py	Override: saving writes Template's own copy and leaves the parent's alone
+validate_named_queries.py	POST /api/named-queries/rename: answered 200 with the moved resource's new signature (it names the destination path)
+validate_named_queries.py	POST /api/named-queries/settings/:path: the save answered 200 with a new signature
+validate_named_queries.py	POST /api/named-queries/test: the response carries columns n, label and the row [42, 'hello']
+validate_named_queries.py	Parameters: Add parameter appends three rows
+validate_named_queries.py	Parameters: Move up swaps rows 1 and 2 in the table
+validate_named_queries.py	Parameters: Remove drops the third row
+validate_named_queries.py	Rename dialog: Rename moves the files on the gateway (old path gone, SQL and parameters carried)
+validate_named_queries.py	Rename dialog: an illegal name is refused
+validate_named_queries.py	Rename dialog: opens on the current path and Rename is disabled until it changes
+validate_named_queries.py	Rename dialog: the listing has the new path and not the old one
+validate_named_queries.py	Save query: database, documentation and the one remaining security row are on disk
+validate_named_queries.py	Save query: parameters on disk are in the table's order, with the integer sqlType codes
+validate_named_queries.py	Save query: query.sql holds exactly the typed SQL
+validate_named_queries.py	Security rows: Add security row adds a second row
+validate_named_queries.py	Security rows: Remove drops the first row, the second moves up
+validate_named_queries.py	Security rows: a fresh query starts with one blank row
+validate_named_queries.py	Tree delete: Cancel leaves the query on the gateway
+validate_named_queries.py	Tree delete: confirming removes the resource from the gateway and its tab closes
+validate_p1_p2.py	P1 byte-identical
+validate_p1_p2.py	P1 no trailing newline
+validate_p1_p2.py	P1 saved script is live
+validate_p1_p2.py	P1 tabs preserved
+validate_p1_p2.py	P1 write
+validate_p1_p2.py	P2 isolation {tag}
+validate_p1_p2.py	P2 traceback frames
+validate_query_browser.py	A's query completes normally despite B's failed cancel attempt
+validate_query_browser.py	A: MSSQL does not quote a mixed-case dbo table (case-insensitive collation)
+validate_query_browser.py	A: MSSQL double-quotes a reserved-word table name on insert
+validate_query_browser.py	A: MySQL backtick-quotes a reserved-word table name on insert
+validate_query_browser.py	A: MySQL does not quote an ordinary mixed-case table name (no schema to qualify either)
+validate_query_browser.py	A: Refresh tables shows tables created since the tree loaded
+validate_query_browser.py	A: a mixed-case name is quoted only where it needs to be
+validate_query_browser.py	A: a table outside dbo (qb.qb_tab) is inserted schema-qualified
+validate_query_browser.py	A: a table outside the default schema is shown and inserted schema-qualified
+validate_query_browser.py	A: connection facts (defaultSchema/identifierQuote/case-folding) are reported
+validate_query_browser.py	A: schema-qualified tree / qualified insert (Postgres-specific CREATE SCHEMA probe)
+validate_query_browser.py	A: tables route reports the scratch schema's tables with schema+type
+validate_query_browser.py	A: the backtick-quoted reserved-word insert actually RUNS
+validate_query_browser.py	A: the qualified insert actually RUNS (a result table, not an error)
+validate_query_browser.py	A: the quoted mixed-case insert actually RUNS (a result table, not an error)
+validate_query_browser.py	A: the quoted reserved-word insert actually RUNS
+validate_query_browser.py	A: the schema-qualified insert actually RUNS
+validate_query_browser.py	A: the tree groups tables under a schema heading once several schemas exist
+validate_query_browser.py	A: the unquoted mixed-case insert actually RUNS
+validate_query_browser.py	B: accepting a completion for a mixed-case table inserts it QUOTED
+validate_query_browser.py	B: typing a table prefix offers the table in the completion popup
+validate_query_browser.py	BEGIN TRAN; UPDATE ... still completes (ok:true) despite no COMMIT
+validate_query_browser.py	C: the CHOSEN query type (not just the sql) reached disk in one write
+validate_query_browser.py	C: the dialog confirms the save
+validate_query_browser.py	C: the named query's SQL on disk matches exactly what was typed
+validate_query_browser.py	C: the saved query is deleted afterward
+validate_query_browser.py	C: the saved query's datasource is recorded on disk
+validate_query_browser.py	Clear SQL: empties the editor and forgets the saved buffer across a reload
+validate_query_browser.py	Clear SQL: the buffer survives a reload right after typing (no debounce loses it)
+validate_query_browser.py	Console: Clear script resets to the starter text and forgets the saved buffer across a reload
+validate_query_browser.py	Console: a reload keeps the buffer typed against that project
+validate_query_browser.py	Console: a reload keeps the picker's project selection
+validate_query_browser.py	Console: the picker's SELECTED project (not the IDE's) is what a run actually uses
+validate_query_browser.py	Console: the project picker actually switches which project a run uses
+validate_query_browser.py	Console: the script survives a reload (shared buffer autosave)
+validate_query_browser.py	Copy as TSV puts the exact digits into the legacy copy call's selected text
+validate_query_browser.py	Ctrl+Enter with a selection runs only the selected line, recorded verbatim in history
+validate_query_browser.py	D: a third click turns sorting off (aria-sort cleared)
+validate_query_browser.py	D: clicking a column header sorts ascending
+validate_query_browser.py	D: clicking it again sorts descending
+validate_query_browser.py	D: the cell viewer shows the full value
+validate_query_browser.py	D: the filter box narrows rows and reports 'n of m rows'
+validate_query_browser.py	DATE renders as a plain ISO date
+validate_query_browser.py	DATETIME(3) renders as a local ISO datetime with fractional seconds kept
+validate_query_browser.py	DATETIME2(3) renders as wall-clock ISO, no 'Z' (it carries no zone)
+validate_query_browser.py	DATETIMEOFFSET(3) with a non-zero (+10:00) offset renders as ISO-8601 with that offset kept
+validate_query_browser.py	DATETIMEOFFSET(3) with a zero offset renders as a clean ISO-8601 instant
+validate_query_browser.py	DDL: CREATE TABLE
+validate_query_browser.py	DDL: DROP TABLE
+validate_query_browser.py	DECIMAL(38,9) keeps its exact digits in the TSV copy
+validate_query_browser.py	DECIMAL(38,9) renders its exact digits in the grid
+validate_query_browser.py	DELETE affected count
+validate_query_browser.py	E: SET NOCOUNT ON; DELETE with readOnly:true is still rolled back
+validate_query_browser.py	E: an auto-refresh run does not add a history entry (recordHistory:false)
+validate_query_browser.py	E: auto-refresh refuses to enable after a run that included an update
+validate_query_browser.py	E: auto-refresh reruns the last executed SQL at the chosen interval
+validate_query_browser.py	E: readOnly hint blocks a write (Postgres-specific probe)
+validate_query_browser.py	E: readOnly:true refuses a CTE-wrapped DELETE...RETURNING too
+validate_query_browser.py	E: readOnly:true refuses a plain DELETE rather than run it
+validate_query_browser.py	E: readOnly:true reports the DELETE as ok (setReadOnly is a no-op on {DIALECT}),
+validate_query_browser.py	E: the SAME delete succeeds without the readOnly hint — it is a hint, not a lockout
+validate_query_browser.py	ExecPolicy's query timeout aborts a long query with no Stop click, in roughly its configured window
+validate_query_browser.py	F: CRLF line endings
+validate_query_browser.py	F: a field containing a comma is quoted
+validate_query_browser.py	F: a null becomes an empty field
+validate_query_browser.py	F: an embedded quote is doubled
+validate_query_browser.py	F: the CSV filename follows <datasource>-<yyyyMMdd-HHmm>.csv
+validate_query_browser.py	F: the CSV starts with a UTF-8 BOM
+validate_query_browser.py	G: Run statement runs only the statement containing the cursor
+validate_query_browser.py	G: an unterminated string refuses with a message rather than guessing a statement
+validate_query_browser.py	G: the cursor on a blank line between statements runs nothing and says so
+validate_query_browser.py	G: the cursor right after the ; it just typed runs the statement just finished,
+validate_query_browser.py	INSERT affected count
+validate_query_browser.py	NULL round-trips as JSON null, not the string \
+validate_query_browser.py	SELECT with 0 rows still returns columns
+validate_query_browser.py	SQL text is restored after a reload
+validate_query_browser.py	Splitter: GO ends a batch — 'Run statement' runs only the statement before it
+validate_query_browser.py	Splitter: a '#' comment on the statement's own line does not break it
+validate_query_browser.py	Splitter: a backslash-escaped quote (\\') doesn't end the string/statement early
+validate_query_browser.py	TIME(3) keeps its fractional seconds exactly
+validate_query_browser.py	TIMESTAMP(3) renders as wall-clock ISO with fractional seconds, no 'Z'
+validate_query_browser.py	UPDATE affected count
+validate_query_browser.py	USE master no longer leaks across pooled connections under concurrent load
+validate_query_browser.py	USE master then an immediate sequential run lands back in scriptide_qb
+validate_query_browser.py	USE scriptide_qb_other does not leak across pooled connections under concurrent load
+validate_query_browser.py	Unicode text round-trips exactly, including emoji
+validate_query_browser.py	a ';'-separated batch without allowMultiQueries fails as one clear SQL error
+validate_query_browser.py	a 35 s query straight after a schema load completes (no 30 s timeout left on the pool), try {attempt + 1}
+validate_query_browser.py	a BLOB value is shown as its byte length, not raw bytes
+validate_query_browser.py	a CTE (WITH ...) runs as an ordinary SELECT
+validate_query_browser.py	a VARBINARY(MAX) value is shown as its byte length, not raw bytes
+validate_query_browser.py	a VIEW is listed in the schema tree alongside base tables
+validate_query_browser.py	a bare (unqualified) reference to a non-dbo table still fails at the SQL level
+validate_query_browser.py	a bigint past 2^53 renders its exact digits in the grid, not a rounded value
+validate_query_browser.py	a different user cancelling A's run gets 404, not ok:true
+validate_query_browser.py	a faulted/disconnected datasource is reported with its real status
+validate_query_browser.py	a multi-statement batch works natively (two results, no connection property needed)
+validate_query_browser.py	a roleless user in the temp user source authenticates but cannot execute
+validate_query_browser.py	a run that leaves a transaction open still completes (ok:true) despite no COMMIT
+validate_query_browser.py	a run with nothing left open reports no rollback
+validate_query_browser.py	a stopped run reports {type:'Stopped', message:'The query was stopped.'}
+validate_query_browser.py	a table name containing '_' does not pull in a look-alike table's columns
+validate_query_browser.py	a timestamp without a zone renders as wall-clock ISO, no 'Z'
+validate_query_browser.py	a write with no CSRF token is refused (403)
+validate_query_browser.py	a write with the WRONG CSRF token is refused (403)
+validate_query_browser.py	an uncommitted 'START TRANSACTION; UPDATE ...' is really rolled back
+validate_query_browser.py	an unknown datasource is a 200 {ok:false}, not a 500
+validate_query_browser.py	bigint beyond 2^53 keeps its exact digits in the wire JSON
+validate_query_browser.py	bytea/binary becomes \
+validate_query_browser.py	cancelling a running query answers ok:true
+validate_query_browser.py	catalog scoping does not empty the schema tree — the connected database's own tables
+validate_query_browser.py	clicking a column inserts its name at the cursor
+validate_query_browser.py	column alias is the reported column name
+validate_query_browser.py	datasource is restored after a reload
+validate_query_browser.py	deploy_gate.py PASSes after the restart
+validate_query_browser.py	deploy_gate.py PASSes after the restart, proving the module came back cleanly
+validate_query_browser.py	double-clicking a table inserts a SELECT * for it, schema-qualified where needed
+validate_query_browser.py	empty SQL is rejected with a 400
+validate_query_browser.py	execution.enabled=false in policy.properties refuses a run with 403
+validate_query_browser.py	history includes a run from THIS suite
+validate_query_browser.py	history is capped at maxRuns ({maxRuns})
+validate_query_browser.py	history survives a gateway restart
+validate_query_browser.py	keyboard-only (Tab focus order + Enter activation) expands the tree and inserts a name
+validate_query_browser.py	maxRows above the 10000 hard ceiling is clamped, not honoured
+validate_query_browser.py	multi-statement WITH allowMultiQueries=true (two results, SELECT then UPDATE)
+validate_query_browser.py	no session at all -> 401 on a read route
+validate_query_browser.py	no session at all -> 401 on the run route
+validate_query_browser.py	no session is left with an open transaction after the run
+validate_query_browser.py	no session under our login is left with an open transaction after the run
+validate_query_browser.py	no system tables/views flood the tree (sys/INFORMATION_SCHEMA dropped)
+validate_query_browser.py	non-admin -> 403 on cancel
+validate_query_browser.py	non-admin -> 403 on columns
+validate_query_browser.py	non-admin -> 403 on run
+validate_query_browser.py	non-admin -> 403 on tables
+validate_query_browser.py	non-admin UI shows the canExecute=false notice and a disabled Run button
+validate_query_browser.py	numeric with >15 significant digits keeps its exact digits in the wire JSON
+validate_query_browser.py	policy.properties is restored exactly (or removed if it was absent), and execution resumes
+validate_query_browser.py	removing policy.properties restores execution
+validate_query_browser.py	schema tree is scoped to the connected database — another database's table is NOT listed
+validate_query_browser.py	schema tree lists tables from a non-dbo schema (qb.qb_tab et al)
+validate_query_browser.py	schema tree lists the connected database's own tables
+validate_query_browser.py	syntax/semantic error carries a message and the SQLState
+validate_query_browser.py	that numeric cell is right-aligned even though it travelled as a string
+validate_query_browser.py	the cancelled session is really gone server-side, not just marked stopped client-side
+validate_query_browser.py	the filter box narrows the tree to matching table names
+validate_query_browser.py	the gateway comes back up after the restart
+validate_query_browser.py	the newest history entry from before the restart is still there after it
+validate_query_browser.py	the open transaction is reported as rolled back
+validate_query_browser.py	the row genuinely was not changed — this is a REAL rollback, not just a reported one
+validate_query_browser.py	timestamptz renders as the UTC instant, with 'Z'
+validate_query_browser.py	truncation at a small maxRows reports truncatedAt and caps rows returned
+validate_query_browser.py	two statements in one run produce two results, SELECT then UPDATE
+validate_shell.py	Run button: its title names the gateway and its label
+validate_shell.py	Search: the box names what it searches (scripts, Web Dev, named queries)
+validate_shell.py	Web Dev: the new-endpoint dialog says endpoint and names the handler it starts with
+validate_shell.py	activity bar: no Problems, Terminal or Tests icons, and Query's glyph is not Named Queries'
+validate_shell.py	beforeunload: a page with nothing unsaved closes without asking
+validate_shell.py	beforeunload: closing the tab with an unsaved edit asks first
+validate_shell.py	create: New library script writes code.py on the gateway and says Created
+validate_shell.py	dialog: Escape closes it and focus returns to the button that opened it
+validate_shell.py	header: names the gateway the gateway itself reports, with no label while none is set
+validate_shell.py	header: shows the site's environment label, in the production style when marked production
+validate_shell.py	messages: Dismiss clears it
+validate_shell.py	messages: a success message times out by itself
+validate_shell.py	messages: an import error is shown in full, wraps, and is still there after the success timeout
+validate_shell.py	production: Continue runs it on the gateway (output 42), and the second run is not asked again
+validate_shell.py	production: Escape refuses, the dialog goes and no run is sent
+validate_shell.py	production: a shell asks before opening, and Cancel opens none
+validate_shell.py	production: the first run asks which gateway, and nothing is sent while it is open
+validate_shell.py	shortcut: Ctrl+B hides and shows the side bar
+validate_shell.py	shortcut: Ctrl+J toggles the panel and Ctrl+` opens the terminal tab
+validate_shell.py	start page: an empty editor explains Run, the shortcuts and the activity icons
+validate_shell.py	start page: gone once a script is open
+validate_shell.py	status bar: gateway, project, user and the language-server state in one full-width bar
+validate_shell.py	status bar: the caret shows the editor's line and column
+validate_shell.py	status bar: the problem count opens Problems
+validate_shell.py	status bar: the problem count reflects the language server's answer
+validate_shell.py	terminal tab: shows the shell's user and elevation, and the shell really runs as that user
+validate_tag_editor.py	'Keep mine' overwrites: the gateway now holds my Documentation
+validate_tag_editor.py	'Reload theirs' discards mine and shows the gateway's copy
+validate_tag_editor.py	...Data Type and Value Source show the definition's values
+validate_tag_editor.py	...a disabled item says why (title)
+validate_tag_editor.py	...and 'Keep mine' then saves it to the renamed tag
+validate_tag_editor.py	...and Copy, Copy Path, Export and Refresh stay enabled
+validate_tag_editor.py	...and Script Console is pressed again, Query not
+validate_tag_editor.py	...and again: dup3
+validate_tag_editor.py	...and an open tab on the dragged tag follows it
+validate_tag_editor.py	...and fills the right pane's height
+validate_tag_editor.py	...and its header names the path and the tag type
+validate_tag_editor.py	...and keeps its member overrides
+validate_tag_editor.py	...and keeps its members (and their values)
+validate_tag_editor.py	...and mutations work again
+validate_tag_editor.py	...and neither save leaked into the other tag
+validate_tag_editor.py	...and no OPC fields
+validate_tag_editor.py	...and nothing of mine was written yet
+validate_tag_editor.py	...and nothing was changed
+validate_tag_editor.py	...and nothing was written
+validate_tag_editor.py	...and removes them all
+validate_tag_editor.py	...and saving makes the gateway agree
+validate_tag_editor.py	...and the console component itself fills that body
+validate_tag_editor.py	...and the cut is used up by its paste
+validate_tag_editor.py	...and the definition's members survived the save
+validate_tag_editor.py	...and the instance inherits the new parameter
+validate_tag_editor.py	...and the secondary side bar toggle is pressed and enabled again
+validate_tag_editor.py	...and the secondary side bar toggle reads not pressed, aria-disabled, with the reason in its name
+validate_tag_editor.py	...and the stale write changed nothing
+validate_tag_editor.py	...and the tree shows it
+validate_tag_editor.py	...and the {label} tab closes in this page
+validate_tag_editor.py	...and then closes the tab
+validate_tag_editor.py	...inherited carries the definition's value and dataType; resolved has the override over them
+validate_tag_editor.py	...leaving the pasted copies alone
+validate_tag_editor.py	...the row is no longer dimmed and now has a Reset button
+validate_tag_editor.py	...the tab is clean again and the notice says Saved
+validate_tag_editor.py	...the tree shows the new name and the open tab followed it
+validate_tag_editor.py	...then the tab is clean
+validate_tag_editor.py	...while every read route (incl. edit, export, model) still works
+validate_tag_editor.py	Add alarm adds one and selects it
+validate_tag_editor.py	ArrowDown moves the selection down the rows
+validate_tag_editor.py	ArrowLeft on a child moves back to the parent
+validate_tag_editor.py	ArrowLeft on an open row collapses it
+validate_tag_editor.py	ArrowRight expands the focused provider
+validate_tag_editor.py	ArrowRight on an open row moves to its first child
+validate_tag_editor.py	Cancel closes the dialog
+validate_tag_editor.py	Cancel keeps my edit pending
+validate_tag_editor.py	Cancel keeps the tab and its edit
+validate_tag_editor.py	Cancel leaves the tag and its tab in place
+validate_tag_editor.py	Confirming deletes it on the gateway and closes its open tab
+validate_tag_editor.py	Copy Path copies the full path
+validate_tag_editor.py	Copy of several says how many
+validate_tag_editor.py	Copy shows the clipboard hint in the toolbar
+validate_tag_editor.py	Ctrl+C then Ctrl+V on a folder also copies
+validate_tag_editor.py	Ctrl+S in the left pane saves the left tag (verified through the API)
+validate_tag_editor.py	Ctrl+S in the right pane saves the right tag (documentation and value 11, via the API)
+validate_tag_editor.py	Ctrl+S saves: the gateway's local config has value 20
+validate_tag_editor.py	Ctrl+S with invalid JSON writes nothing
+validate_tag_editor.py	Ctrl-click adds a row to the selection (and does not move to the middle one)
+validate_tag_editor.py	Ctrl-drag onto a folder copies (the source stays)
+validate_tag_editor.py	Cut marks the row cut
+validate_tag_editor.py	Delete (menu) asks for confirmation and names the tag
+validate_tag_editor.py	Delete of a selection asks once for all of them
+validate_tag_editor.py	Delete removes the selected alarm (twice -> none left)
+validate_tag_editor.py	Discard changes closes the tab without writing
+validate_tag_editor.py	Duplicate (Ctrl+D) copies the selected tag: n_opc7 -> n_opc8
+validate_tag_editor.py	Duplicate (menu) copies beside the tag, incrementing the trailing number
+validate_tag_editor.py	Duplicate makes a copy with a free name
+validate_tag_editor.py	Export as XML downloads <name>.xml in the Designer's format
+validate_tag_editor.py	Export asks for a format first, defaulting to JSON
+validate_tag_editor.py	Export downloads <name>.json holding the tag's configuration
+validate_tag_editor.py	Export of a folder carries its children
+validate_tag_editor.py	F2 and Delete do nothing while execution is off
+validate_tag_editor.py	History sub-properties are hidden until History Enabled is on
+validate_tag_editor.py	Home goes to the first row
+validate_tag_editor.py	Import (file chooser) creates the tag under the chosen folder
+validate_tag_editor.py	New Folder creates a Folder (and opens no tab)
+validate_tag_editor.py	New UDT Definition is disabled outside Data Types
+validate_tag_editor.py	New UDT Definition is enabled on Data Types
+validate_tag_editor.py	New UDT Definition under Data Types creates a UdtType
+validate_tag_editor.py	New UDT Instance creates a UdtInstance of the chosen definition
+validate_tag_editor.py	New UDT Instance lists the provider's UDT definitions
+validate_tag_editor.py	New browser tab on {label} opens ?view={view} in a new page
+validate_tag_editor.py	POST {path} with a wrong CSRF token is a 403
+validate_tag_editor.py	POST {path} with no CSRF token is a 403
+validate_tag_editor.py	Paste after Cut moves the tag (source gone)
+validate_tag_editor.py	Paste into a folder puts a copy there and keeps the source
+validate_tag_editor.py	Paste puts all three copies in the folder
+validate_tag_editor.py	Query opens as a second editor-area tab beside the console tab
+validate_tag_editor.py	Query's body fills the pane under the tab strip at 1366x640 (flush top and bottom, over 300px tall)
+validate_tag_editor.py	Reload on a clean tab re-reads silently
+validate_tag_editor.py	Reload on a dirty tab raises the conflict dialog; 'Reload theirs' discards the edit
+validate_tag_editor.py	Rename (F2 then Enter) renames
+validate_tag_editor.py	Rename (menu) renames on the gateway
+validate_tag_editor.py	Reset + save puts the member back to inherited on the gateway (value false again)
+validate_tag_editor.py	Reset removes the override from the buffer (dirty, key gone from the JSON tab)
+validate_tag_editor.py	Save and close in the close prompt writes the tag
+validate_tag_editor.py	Script Console opens as an editor-area tab (not in the bottom panel)
+validate_tag_editor.py	Script Console's body fills the pane under the tab strip at 1366x640
+validate_tag_editor.py	Shift-click selects the whole range
+validate_tag_editor.py	Split on the console tab opens a second pane
+validate_tag_editor.py	UDT definition save adds the parameter...
+validate_tag_editor.py	UDT instance save writes its parameter override...
+validate_tag_editor.py	Write Value is disabled on a folder
+validate_tag_editor.py	Write Value refuses a non-number for an Int4 as you type
+validate_tag_editor.py	Write Value writes to the gateway
+validate_tag_editor.py	XML export -> XML import into another folder: recursive configs are equal (nesting, alarms, OPC, UDT instance parameters)
+validate_tag_editor.py	XML export of a missing tag is a 404
+validate_tag_editor.py	XML import of broken XML never 500s
+validate_tag_editor.py	XML import under a base path succeeds
+validate_tag_editor.py	a UDT definition (parameter, member, alarm) survives XML export then import into _types_
+validate_tag_editor.py	a UDT definition shows a Parameters section with its existing parameter
+validate_tag_editor.py	a child folder row is level 2
+validate_tag_editor.py	a folder cannot be dropped into itself or its children
+validate_tag_editor.py	a folder expands to its tags, an instance to its members, Data Types to the definitions
+validate_tag_editor.py	a freshly opened tag is clean
+validate_tag_editor.py	a memory tag has no OPC fields
+validate_tag_editor.py	a memory tag's Properties tab (the default) shows Basic, Value, Numeric, Metadata, Security, Scripting, Alarms and History
+validate_tag_editor.py	a mode that needs a second setpoint shows High Setpoint
+validate_tag_editor.py	a new-tag name with / is refused as you type and Create stays disabled
+validate_tag_editor.py	a pre-8 flat XML import lands under the base path, nested
+validate_tag_editor.py	a read with no paths is a 400
+validate_tag_editor.py	a second tag opens in the left pane
+validate_tag_editor.py	a tag with no alarms says so
+validate_tag_editor.py	a write to a missing tag reports not ok
+validate_tag_editor.py	a write with no value is a 400
+validate_tag_editor.py	a {kind} reached ExecAudit with its target and the admin user
+validate_tag_editor.py	adding a parameter and saving: name, type and value are on the gateway
+validate_tag_editor.py	after Reset the form shows the definition's 3.5 dimmed
+validate_tag_editor.py	after the policy is restored and the page reloaded the menu is enabled again
+validate_tag_editor.py	an OPC tag shows OPC Server and OPC Item Path with their values
+validate_tag_editor.py	an atomic tag row shows its value and quality inline
+validate_tag_editor.py	an edit on the JSON tab marks it dirty and the Properties tab reflects it
+validate_tag_editor.py	an event script gets a CodeMirror editor with its def signature shown
+validate_tag_editor.py	an expression tag shows Expression (with its text) and Execution Mode
+validate_tag_editor.py	an open tag is read-only with a note and Save disabled
+validate_tag_editor.py	an outside write appears inline on the next poll (~5 s)
+validate_tag_editor.py	an overridden field has a Reset button; the Name has none
+validate_tag_editor.py	an overridden member shows its override (7.5) normally, with Reset
+validate_tag_editor.py	an override can be re-added and is local
+validate_tag_editor.py	an untouched UDT member shows its inherited Value dimmed (italic, muted) with no Reset
+validate_tag_editor.py	aria-pressed on the activity button follows the active tab (Query pressed, Console not)
+validate_tag_editor.py	both panes' tabs are clean after saving
+validate_tag_editor.py	browse of _types_ types the definition UdtType
+validate_tag_editor.py	browse of an unknown provider is a 404
+validate_tag_editor.py	browse returns each child with name, hasChildren, objectType, dataType
+validate_tag_editor.py	browse types the instance UdtInstance (expandable) and the folder Folder
+validate_tag_editor.py	browse with bad path '{bad}' is a 400
+validate_tag_editor.py	changing Value Source re-asks the model: OPC fields appear
+validate_tag_editor.py	choosing a file opens the import dialog with the collision choice
+validate_tag_editor.py	clicking the chevron again collapses it and hides the children
+validate_tag_editor.py	clicking the chevron expands a provider
+validate_tag_editor.py	closing a dirty tab asks to save first
+validate_tag_editor.py	config of a folder returns its recursive JSON
+validate_tag_editor.py	config with no path is a 400
+validate_tag_editor.py	copy into another folder keeps the source
+validate_tag_editor.py	copying a folder into a UDT instance is refused or no-ops, never a 500
+validate_tag_editor.py	create without a tagType never 500s
+validate_tag_editor.py	creating over an existing name shows the gateway's refusal in the dialog and creates nothing
+validate_tag_editor.py	delete removes several paths in one call
+validate_tag_editor.py	delete under an unknown provider is a 404
+validate_tag_editor.py	delete with no paths is a 400
+validate_tag_editor.py	deleting the folder holding an open tag closes that tab
+validate_tag_editor.py	drag-and-drop onto a folder moves the tag
+validate_tag_editor.py	dropping onto a plain tag does nothing
+validate_tag_editor.py	duplicate (copy into its own folder) increments the trailing number: dup1 -> dup2
+validate_tag_editor.py	each new tag shows in the tree and opens in an editor tab
+validate_tag_editor.py	edit of a UDT definition: UdtType with its parameters, no children in local
+validate_tag_editor.py	edit of a UDT instance: UdtInstance, typeId local, inherited carries the definition's parameters
+validate_tag_editor.py	edit of a folder: Folder
+validate_tag_editor.py	edit of a missing tag is a 404
+validate_tag_editor.py	edit of an atomic tag: local, resolved, 64-hex signature, tagType, not inherited, not a member
+validate_tag_editor.py	edit of an overridden member: udtMember and isInherited, local holds only the override
+validate_tag_editor.py	edit of an untouched member: local is name+tagType only, resolved has everything inherited
+validate_tag_editor.py	edit with no path is a 400
+validate_tag_editor.py	edit's signature is stable across two reads
+validate_tag_editor.py	editing a field marks the tab and the header dirty and enables Save tag
+validate_tag_editor.py	editing an alarm saves the changes
+validate_tag_editor.py	enabling history re-asks the model: Storage Provider and Sample Mode appear
+validate_tag_editor.py	execution.enabled=false refuses every mutation route with 403
+validate_tag_editor.py	export format=xml returns the Designer's XML (MinVersion, nested Tags, UdtInstance, alarms)
+validate_tag_editor.py	export of a missing tag is a 404
+validate_tag_editor.py	export of one folder is its recursive config (not wrapped)
+validate_tag_editor.py	export of several is {\
+validate_tag_editor.py	export with an unknown format is a 400
+validate_tag_editor.py	export with no path is a 400
+validate_tag_editor.py	fixing the JSON clears the alert and re-enables Save
+validate_tag_editor.py	fixtures are gone after cleanup
+validate_tag_editor.py	history sub-properties appear only when historyEnabled
+validate_tag_editor.py	import accepts the {\
+validate_tag_editor.py	import of an export recreates it, and re-exporting gives the same configuration (round trip)
+validate_tag_editor.py	import of broken JSON never 500s
+validate_tag_editor.py	import under an unknown provider is a 404
+validate_tag_editor.py	import with a bad format is a 400
+validate_tag_editor.py	import with blank content is a 400
+validate_tag_editor.py	importing again with Abort reports ok:false
+validate_tag_editor.py	importing the same file again with Abort is reported as refused
+validate_tag_editor.py	invalid JSON shows an alert and disables Save tag
+validate_tag_editor.py	model for a memory tag has no OPC properties
+validate_tag_editor.py	model for an expression tag adds expression and executionMode
+validate_tag_editor.py	model for an opc tag adds opcServer and opcItemPath
+validate_tag_editor.py	model for an unknown provider is a 404
+validate_tag_editor.py	model returns descriptors with name, type, default, allowedValues, category, label
+validate_tag_editor.py	model with bad JSON is a 400
+validate_tag_editor.py	model with missing fields is a 400
+validate_tag_editor.py	move onto an existing name refuses (Abort) and keeps both
+validate_tag_editor.py	move relocates the tag: gone from the source, present in the destination
+validate_tag_editor.py	move to an unknown provider is a 404 or 400
+validate_tag_editor.py	move with no paths is a 400
+validate_tag_editor.py	moving it back keeps the output too
+validate_tag_editor.py	moving the tag (Cut/Paste) retargets the open tab to the new path
+validate_tag_editor.py	no /api/tags/read requests while another side-bar view is active
+validate_tag_editor.py	no session -> 401 on {method} {path.split('?')[0]}
+validate_tag_editor.py	outline hidden again on the Query tab
+validate_tag_editor.py	overriding a member and saving makes it local on the gateway
+validate_tag_editor.py	pane {i}: every tag header button (Properties, JSON, Reload, Save tag) is fully visible
+validate_tag_editor.py	pane {n} ({'left' if n == 0 else 'right'}) renders the form for {path.rsplit('/', 1)[1]}: sections present, visible, not blank
+validate_tag_editor.py	pane {n}'s Value field shows the tag's own value
+validate_tag_editor.py	polling resumes when the Tags view is shown again
+validate_tag_editor.py	providers are listed at level 1 and collapsed
+validate_tag_editor.py	providers lists the default provider
+validate_tag_editor.py	removing a member's override reverts it to the definition's value (3.5)
+validate_tag_editor.py	removing the parameter and saving drops it
+validate_tag_editor.py	removing the script and saving drops it
+validate_tag_editor.py	rename moves the tag to its new name
+validate_tag_editor.py	rename of a missing tag never 500s
+validate_tag_editor.py	rename onto an existing name is a 409 that says the name is taken, and changes nothing
+validate_tag_editor.py	rename to the bad name {bad!r} is a 400
+validate_tag_editor.py	rename with missing fields is a 400
+validate_tag_editor.py	renaming a tag in the tree retargets its open (clean) tab: label, header path and content
+validate_tag_editor.py	renaming to the same name is refused as you type
+validate_tag_editor.py	renaming under a dirty tab keeps the unsaved edit and brings its name along
+validate_tag_editor.py	reset by removing a key really reverts: the keys are gone from local and resolved
+validate_tag_editor.py	returning to the Query tab: the SQL buffer is intact
+validate_tag_editor.py	returning to the console tab: its output is exactly as it was
+validate_tag_editor.py	running `print 1+1` in the console tab prints 2
+validate_tag_editor.py	save against a stale signature is a 409 and carries the current signature
+validate_tag_editor.py	save of a JSON array is a 400
+validate_tag_editor.py	save of a missing tag is a 404
+validate_tag_editor.py	save of an invalid configuration never 500s
+validate_tag_editor.py	save with a changed name is a 400 (rename is its own act)
+validate_tag_editor.py	save with a changed tagType is a 400
+validate_tag_editor.py	save with missing fields is a 400
+validate_tag_editor.py	save writes the edited properties and returns the new signature
+validate_tag_editor.py	saving a tag changed on the gateway since it was opened raises the conflict dialog with a diff
+validate_tag_editor.py	saving a valueChanged script: the gateway holds its body, tab-indented
+validate_tag_editor.py	saving after Reset reverts it on the gateway (key gone from local AND resolved)
+validate_tag_editor.py	saving an alarm: the gateway holds name, mode, setpoint and priority
+validate_tag_editor.py	saving from the JSON tab writes it
+validate_tag_editor.py	saving history: historyEnabled true with the chosen provider and sample mode on the gateway
+validate_tag_editor.py	saving with all alarms deleted leaves none on the gateway
+validate_tag_editor.py	scaleMode other than Off adds the scaling properties
+validate_tag_editor.py	self-test A: with a tab forced 1px taller than the strip, the shipped CSS (overflow-y: hidden) shows no scroll bar there
+validate_tag_editor.py	self-test B: ...and with the pre-fix CSS (overflow-y: auto) the same audit flags a vertical scroll bar on the strip
+validate_tag_editor.py	splitting a tag tab opens a second pane
+validate_tag_editor.py	the 20-item context menu fits inside the 1366x640 window (every item reachable)
+validate_tag_editor.py	the CSRF-refused requests changed nothing
+validate_tag_editor.py	the Delete key (then confirm) deletes the selected tag
+validate_tag_editor.py	the JSON tab shows the tag's own configuration as JSON
+validate_tag_editor.py	the Name field is read-only with a hint to rename from the tree
+validate_tag_editor.py	the Properties tab explains it cannot show unparseable JSON
+validate_tag_editor.py	the Query tab (and its SQL) stayed in the left pane
+validate_tag_editor.py	the Refresh button shows a tag created elsewhere
+validate_tag_editor.py	the Refresh menu item does too
+validate_tag_editor.py	the SQL buffer is still intact after the other tool moved
+validate_tag_editor.py	the Save tag button saves too (Documentation)
+validate_tag_editor.py	the Tags activity button opens the Tags view (role=tree, rail titled Tags)
+validate_tag_editor.py	the _types_ folder is shown as 'Data Types' (and sorts first)
+validate_tag_editor.py	the alarm editor is shown with its alarm selected
+validate_tag_editor.py	the bottom panel no longer has a Tags tab
+validate_tag_editor.py	the bottom panel offers Problems, Terminal and Tests and no Console, Query or Tags
+validate_tag_editor.py	the collision check ignores case, as Ignition tag names do
+validate_tag_editor.py	the conflict dialog calls it a tag, not a script
+validate_tag_editor.py	the console is hidden (not in the DOM) while the Query tab is active
+validate_tag_editor.py	the console moved to the right pane with its output intact
+validate_tag_editor.py	the context menu has every documented item
+validate_tag_editor.py	the first save after a rename under unsaved edits goes through the conflict dialog (by design: the signature covers the name)
+validate_tag_editor.py	the menu over a multi-selection is headed '2 tags' and Rename is disabled
+validate_tag_editor.py	the original theme is restored
+validate_tag_editor.py	the policy file is restored exactly
+validate_tag_editor.py	the provider row's menu disables Rename/Duplicate/Cut/Delete but allows Copy Path/Refresh/New
+validate_tag_editor.py	the rename dialog is prefilled with the current name
+validate_tag_editor.py	the roving tabindex: exactly one row is a tab stop
+validate_tag_editor.py	the tag moved to the right pane
+validate_tag_editor.py	the theme picker lists every theme in themes.ts (10)
+validate_tag_editor.py	the tree's expansion survived switching views
+validate_tag_editor.py	the {len(expected)} screenshots of the sections that ran were written this run
+validate_tag_editor.py	while shown it reads about every 5 s
+validate_tag_editor.py	with a script tab active the outline is back
+validate_tag_editor.py	with a tag tab active neither tool button is pressed and the outline is gone
+validate_tag_editor.py	with execution off every changing item is disabled
+validate_tag_editor.py	with focus in the left pane the right pane's tag form is still rendered (not blank)
+validate_tag_editor.py	write then read back an Int4
+validate_tag_editor.py	{item} creates a {source} AtomicTag (dialog titled '{title}')
+validate_tag_editor.py	{label}: no page scroll
+validate_tag_editor.py	{label}: no scroll bar except the intended surfaces
+validate_tag_editor.py	{tag} scrolled tree: toolbar sits above the rows, has a solid background, and nothing shows through it
+validate_tag_editor.py	{tag} the tab strip has overflow-y hidden, reserves no scroll bar and its content fits vertically
+validate_tag_editor.py	{tag}: Properties tab of the UDT member is showing with the tree expanded
+validate_tag_editor.py	{tag}: tag-form and tree-row text all >= 4.5:1 ({len(rows)} elements measured; worst
+validate_terminal.py	...a second command runs in the same shell session (state is kept)
+validate_terminal.py	...an exported variable survives to the next command
+validate_terminal.py	...and the second terminal is a new shell with its own id and its own prompt
+validate_terminal.py	...it is a fresh process: the first shell's exported variable is not set in it
+validate_terminal.py	Panel: the Terminal tab is the active one once opened
+validate_terminal.py	before opening, no term frame has been sent and the activity bar has no Terminal icon
+validate_terminal.py	term channel close: New terminal sends close for the old shell, whose process is really gone from the container
+validate_terminal.py	term channel input: the typed command went out as input frames and the shell computed E2E_42
+validate_terminal.py	term channel open: the page sends open with its size and the gateway answers opened with an id and a pty
+validate_terminal.py	term channel resize: the shell's own `stty size` equals the rows and cols in the last resize frame
+validate_terminal.py	the shell is a real prompt on the gateway container (ignition user, in the data directory)
+validate_tests_panel.py	...a @test function not named test_* is discovered and flagged decorated; @skip is flagged skipped
+validate_tests_panel.py	...a single-test run still runs its beforeAll and afterAll hooks around it
+validate_tests_panel.py	...and the panel lists them: count in the bar and a tag per hook on the module header
+validate_tests_panel.py	...the output shows one pass, nothing failed, and the other rows lost their old result
+validate_tests_panel.py	...the skipped test shows its skip tag before any run
+validate_tests_panel.py	GET /api/tests discovers the module (last name starts with test) with every test and the hooks it has
+validate_tests_panel.py	Hide closes the detail again
+validate_tests_panel.py	Panel: the Tests tab shows the Tests panel (and the activity bar carries no Tests icon)
+validate_tests_panel.py	Run all posts an empty id list and the gateway runs every test of the module
+validate_tests_panel.py	Run all: each row carries its own result class (pass, fail, error, skip)
+validate_tests_panel.py	Run all: the tally is the gateway's own count of passed, failed, errored and skipped
+validate_tests_panel.py	Run one on a failing test: the row is failed and Why gives the framework's message
+validate_tests_panel.py	Run one test posts just that test's id and the gateway answers with only that result
+validate_tests_panel.py	Why on an errored test shows the exception, not an assertion message
+validate_tests_panel.py	Why opens the gateway's message, traceback and output for that failure
+validate_tests_panel.py	a passing test has no Why; a failing one does
+validate_tests_panel.py	assertDbRowCount on a real query: the row the test inserted is really in Postgres
+validate_tests_panel.py	assertTagValue on a real tag: the memory tag the test made really holds 7 on the gateway
+validate_tests_panel.py	framework: a skipped test's body never runs
+validate_tests_panel.py	framework: afterEach still runs after a failing test
+validate_tests_panel.py	framework: beforeAll ran once, afterAll ran once (its output lands on the last test)
+validate_tests_panel.py	framework: error is told apart from fail (ValueError traceback, not an assertion)
+validate_tests_panel.py	framework: {name} -> {want}
+validate_web_dev.py	Endpoint settings: a method that was never configured shows the Designer defaults (off)
+validate_web_dev.py	Endpoint settings: after saving doPost, POST returns what the edited doPost script returns
+validate_web_dev.py	Endpoint settings: after saving, GET returns what the edited doGet script returns
+validate_web_dev.py	Endpoint settings: before saving, the gateway cannot serve the endpoint (no config)
+validate_web_dev.py	GET /api/webdev/config/:path: returns the saved per-method settings and a signature
+validate_web_dev.py	POST /api/webdev/config/:path: Save doGet writes config.json with enabled true and auth off
+validate_web_dev.py	Web Dev tree: Add doPost writes doPost.py with the handler stub and lists it in the endpoint
+validate_web_dev.py	Web Dev tree: Cancel on the delete dialog leaves the endpoint in place
+validate_web_dev.py	Web Dev tree: New endpoint creates the resource on the gateway with a doGet.py stub
+validate_web_dev.py	Web Dev tree: a text endpoint lists the file it serves, and it opens with the stored text
+validate_web_dev.py	Web Dev tree: confirming the delete removes the endpoint from the gateway and stops it being served
+validate_web_dev.py	Web Dev tree: editing doGet and saving puts the new body on the gateway
+validate_web_dev.py	Web Dev tree: saving the served text file rewrites config.json's text and keeps the content type
+validate_web_dev.py	Web Dev tree: the added method's script can be edited and saved
+validate_web_dev.py	Web Dev tree: the gateway serves the edited text with its MIME type
+validate_web_dev.py	Web Dev tree: the new endpoint is listed and its doGet opens in the editor
+validate_workbench.py	Activity bar: Named Queries shows the Named Queries tree in the side bar
+validate_workbench.py	Activity bar: Web Dev shows the Web Dev tree and un-presses Named Queries
+validate_workbench.py	Export: each code.py in the zip is byte-identical to the file on the gateway
+validate_workbench.py	Export: the downloaded zip holds project.json and both scripts' resource.json and code.py
+validate_workbench.py	GET /api/runtime/errors: 200 with the warning grouped, level WARN, project in the message
+validate_workbench.py	GET /api/scripts/export: 200, a zip, named after the project
+validate_workbench.py	History dialog: Load into editor puts the chosen run's SQL in the editor and closes the dialog
+validate_workbench.py	History dialog: opens and lists this suite's run
+validate_workbench.py	History dialog: the search box narrows the list to matching SQL
+validate_workbench.py	Home tile, real pop-up blocker: clicking the offered link opens the Web IDE
+validate_workbench.py	Home tile, real pop-up blocker: the browser blocks the tab, the Gateway tab stays and offers the link
+validate_workbench.py	Import dialog: alpha is ticked and marked 'replaces', and the view sits under 'will not be imported'
+validate_workbench.py	Import: a script missing from the project is marked new and comes back byte-identical; an unticked one is left alone
+validate_workbench.py	Import: the report says alpha was replaced and the file on the gateway is the archive's version
+validate_workbench.py	Layout: Reset layout brings the side bar back and closes the menu
+validate_workbench.py	Layout: the customise menu lists the three areas; side bar ticked, panel not yet
+validate_workbench.py	Layout: the primary side bar toggle removes the side bar from the page and restores it
+validate_workbench.py	Layout: ticking Panel opens the panel and unticking Primary side bar removes the side bar
+validate_workbench.py	POST /api/scripts/import/inspect: answered 200 and the dialog it fills lists alpha as existing
+validate_workbench.py	POST /api/scripts/import: 200 and the Perspective view was not written to the project
+validate_workbench.py	Panel: the Problems tab opens the Problems panel at the bottom
+validate_workbench.py	Problems: Copy on a gateway row copies the logger and message
+validate_workbench.py	Problems: Copy this message copies 'file:line:col message' for that problem
+validate_workbench.py	Problems: Refresh reads the gateway log and shows the warning that was just logged
+validate_workbench.py	Problems: opening a problem puts the editor caret on the reported line
+validate_workbench.py	Problems: the row names the file and the line of the syntax error in the open script
+validate_workbench.py	Query Browser: Run returns one result per statement from the real database
+validate_workbench.py	Query Browser: Stop cancels a 30 second query within a few seconds and the Run button is free again
+validate_workbench.py	Query Browser: the Run button sends the whole buffer, both statements
+validate_workbench.py	Query Browser: the stopped run shows 'stopped' and is recorded as failed in the history
+validate_workbench.py	Resize: dragging the editors divider right widens the left editor pane by the drag distance
+validate_workbench.py	Resize: dragging the outline divider left widens the outline by the drag distance
+validate_workbench.py	Resize: dragging the panel divider up makes the panel taller by the drag distance
+validate_workbench.py	Resize: dragging the side bar divider right widens the side bar by the drag distance
+deploy_gate.py	AUTH
+deploy_gate.py	EXECUTE
+deploy_gate.py	FRONTEND
+deploy_gate.py	ROUTES
+deploy_gate.py	SOCKET
+deploy_gate.py	TILE
+deploy_gate.py	TILE-BLOCKED
+deploy_gate.py	VERSION

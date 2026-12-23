@@ -343,6 +343,54 @@ Run from the repo root. Each needs the gateway setup above. `modules/test-mark.s
 | live-editor-library | `SI_GATEWAY_CONFIG=$PWD/scripts/testing/config.local.json PLAYWRIGHT_BROWSERS_PATH=$HOME/.cache/ms-playwright scripts/testing/.venv/bin/python scripts/testing/validate_editor_library.py` |
 | live-editor-buffer | `SI_GATEWAY_CONFIG=$PWD/scripts/testing/config.local.json PLAYWRIGHT_BROWSERS_PATH=$HOME/.cache/ms-playwright scripts/testing/.venv/bin/python scripts/testing/validate_editor_buffer.py` |
 
+### Controls by label
+
+Every static `aria-label` and `title` in `web/src`, by the name a person or a test finds the control by. `scripts/testing/check_inventory.py` fails if a label in the code is missing from this document, if a line below credits a suite whose source no longer mentions the label, or if `scripts/testing/checks.lock` (every check each live suite records) is stale. A suite credited here references the control by this label; the action rows above say what is asserted. Labels already named in a row above are not repeated.
+
+| Label | Suite |
+| --- | --- |
+| Choose a resource zip to import | validate_shell.py |
+| Choose a tag export to import | uncovered |
+| Click to insert the name; double-click for SELECT * | uncovered |
+| Close panel | uncovered |
+| Console layout | uncovered |
+| Differences | uncovered |
+| Disabled — this query will not run | uncovered |
+| Disabled — this script will not run | uncovered |
+| Dismiss all suggestions | validate_editor_buffer.py |
+| Dismiss message | validate_shell.py |
+| Filter outline | validate_editor_buffer.py |
+| Forget every variable this console has bound, like the Designer's Reset | uncovered |
+| Get started | validate_shell.py |
+| Library functions and classes nothing in the project appears to call | uncovered |
+| Line and column | uncovered |
+| Open documents | uncovered |
+| Output below the editor | validate_console.py |
+| Output beside the editor | validate_console.py |
+| Panel views | uncovered |
+| Reload tables and columns from the database | uncovered |
+| Remove this override | uncovered |
+| Resources to import | uncovered |
+| Save the output as a text file, with times and without colour codes | uncovered |
+| Scripts run in this project's scope | uncovered |
+| Search scripts, Web Dev and named queries | validate_editor_buffer.py |
+| Search the query history | validate_workbench.py |
+| Search the run history | uncovered |
+| Show the time each block of output arrived | uncovered |
+| Signed in as | uncovered |
+| Sort and de-duplicate the leading import block, and suggest imports for unknown names | uncovered |
+| Start again from an empty script. Ctrl+Z undoes it. | uncovered |
+| Tag providers | uncovered |
+| The export/copy only ever covers what was returned, not the full result | uncovered |
+| The gateway this tab is on | uncovered |
+| These open documents changed on the gateway — most likely edited in the Designer. | uncovered |
+| Toggle panel | validate_tag_editor.py |
+| Unsaved changes | uncovered |
+| Versions this IDE has saved of this file | uncovered |
+| Views | validate_editor_library.py |
+| What this override changes, compared with the project it inherits from | uncovered |
+| unsaved changes | uncovered |
+
 ### Rig setup
 
 `scripts/testing/rig_setup.sh <rig-name> <signed WebIDE.modl>` takes a fresh rig gateway to the state the five suites assume, and writes `scripts/testing/config.local.json`. `scripts/testing/rig_teardown.sh <rig-name>` removes it. The win rig only: the suites call `docker exec` on the container, so export `DOCKER_HOST=ssh://win-host` before running them.
