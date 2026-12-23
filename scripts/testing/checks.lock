@@ -223,7 +223,7 @@ validate_editor_library.py	tree: the deleted script's tab closes
 validate_editor_library.py	tree: the expanded package shows its script
 validate_editor_library.py	tree: the opened script gets a tab
 validate_editor_library.py	tree: the opened script is the selected row
-validate_editor_library.py	tree: the package menu offers Export and Import
+validate_editor_library.py	tree: the package menu is New, Rename (greyed: a package moves a script at a time), Delete (greyed), Export, Import
 validate_editor_library.py	tree: the package row is listed once the library is open
 validate_editor_library.py	{fn.__name__} ran to the end
 validate_lsp.py	P3 completion carries a real signature
@@ -413,7 +413,7 @@ validate_query_browser.py	non-admin UI shows the canExecute=false notice and a d
 validate_query_browser.py	numeric with >15 significant digits keeps its exact digits in the wire JSON
 validate_query_browser.py	policy.properties is restored exactly (or removed if it was absent), and execution resumes
 validate_query_browser.py	removing policy.properties restores execution
-validate_query_browser.py	results: Copy and Export say they cover only what was returned
+validate_query_browser.py	results: a result cut off at Max rows says its export and copy cover only what was returned
 validate_query_browser.py	schema tree is scoped to the connected database — another database's table is NOT listed
 validate_query_browser.py	schema tree lists tables from a non-dbo schema (qb.qb_tab et al)
 validate_query_browser.py	schema tree lists the connected database's own tables

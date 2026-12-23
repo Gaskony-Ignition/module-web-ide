@@ -784,7 +784,10 @@ def notice():
 
 
 def tabs():
-    return [t.inner_text().replace("•", "").strip() for t in pg().locator(".tab-strip .tab .tab-name").all()]
+    # One evaluation, not .all() then inner_text() per tab: a tab that closes between the two makes
+    # inner_text() wait out Playwright's 30 s timeout for an element that is gone.
+    names = pg().locator(".tab-strip .tab .tab-name").evaluate_all("els => els.map(e => e.textContent)")
+    return [n.replace("•", "").replace("●", "").strip() for n in names]
 
 
 def active_tab():

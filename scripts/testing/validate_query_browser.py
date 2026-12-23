@@ -1933,7 +1933,8 @@ def main():
         record("Console: the script survives a reload (shared buffer autosave)",
                console_marker in page.locator(".console-editor .cm-content").inner_text(), "")
 
-        page.click("button:has-text('Clear script')")
+        page.get_by_role("button", name="More console actions").click()
+        page.get_by_role("menuitem", name="Clear script").click()
         page.wait_for_timeout(150)
         page.reload(wait_until="load")
         page.wait_for_selector(".console-editor .cm-content", timeout=15000)

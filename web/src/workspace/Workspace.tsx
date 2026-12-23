@@ -1478,6 +1478,9 @@ export default function Workspace({ session }: WorkspaceProps) {
   // The signature the last body write returned, per document: a settings write straight after it
   // must use that one, and the document in state has not re-rendered with it yet.
   const latestSig = useRef<Record<string, string | undefined>>({});
+  // How many saves have landed per document. A caller that must act only if its save landed reads this
+  // before and after: the documents in state have not re-rendered by the time `await saveDoc` returns.
+  const commitCount = useRef<Record<string, number>>({});
   const commitSaved = useCallback((
     uri: string,
     saved: string,
@@ -1485,6 +1488,7 @@ export default function Workspace({ session }: WorkspaceProps) {
     savedSettings?: NamedQuerySettings
   ) => {
     latestSig.current[uri] = signature;
+    commitCount.current[uri] = (commitCount.current[uri] ?? 0) + 1;
     setDocs((current) =>
       current.map((d) =>
         d.uri === uri
@@ -4174,12 +4178,13 @@ export default function Workspace({ session }: WorkspaceProps) {
                 onClick={() => {
                   const uri = pendingClose.uri;
                   setPendingClose(null);
+                  const landedBefore = commitCount.current[uri] ?? 0;
                   void saveDoc(uri).then(() => {
                     // Only close if the save actually landed. A 409 leaves the
                     // conflict dialog up, and closing the tab under it would
-                    // throw away the very buffer being compared.
-                    const after = docsRef.current.find((d) => d.uri === uri);
-                    if (after && !isDirty(after)) forceCloseDoc(uri);
+                    // throw away the very buffer being compared. Read from the count, not from the
+                    // documents in state: those have not re-rendered with the save yet.
+                    if ((commitCount.current[uri] ?? 0) > landedBefore) forceCloseDoc(uri);
                   });
                 }}
               >
