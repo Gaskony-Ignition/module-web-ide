@@ -243,3 +243,17 @@ describe('start page and unsaved-changes prompt', () => {
     expect(event.defaultPrevented).toBe(false);
   });
 });
+
+describe('Import and Export on the side bar header', () => {
+  it('Scripting has both, Import opens the file chooser, and other views do not', async () => {
+    await renderWorkspace();
+    const click = vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(() => undefined);
+    fireEvent.click(screen.getByRole('button', { name: 'Import…' }));
+    expect(click).toHaveBeenCalledTimes(1);
+    click.mockRestore();
+    // Nothing in this project yet, so there is nothing to export.
+    expect(screen.getByRole('button', { name: 'Export all…' })).toBeDisabled();
+    fireEvent.click(within(screen.getByRole('navigation', { name: 'Views' })).getByRole('button', { name: 'Web Dev' }));
+    expect(screen.queryByRole('button', { name: 'Import…' })).toBeNull();
+  });
+});

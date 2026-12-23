@@ -17,6 +17,7 @@ The UI review's fixes (GAS-455), done on an unattended run. Items that were not 
 - A start page replaces the empty editor: the activity icons, the shortcuts, and what Run does to this gateway.
 - Ctrl+B toggles the side bar, Ctrl+J the panel, Ctrl+` opens the terminal.
 - Closing the browser tab with unsaved edits asks first.
+- Import… and Export all… are on the side bar header of the Scripting view (Import was only in the tree's right-click menu).
 - The Problems, Terminal and Tests icons are gone from the activity bar (the panel has the same tabs); Query has its own icon. All ten themes and the pop-out Console and Query tabs are unchanged.
 
 **Wording and consistency**
@@ -31,7 +32,7 @@ The UI review's fixes (GAS-455), done on an unattended run. Items that were not 
 - `scripts/testing/docker_rig.py` brings up a throwaway gateway and Postgres from Docker alone and writes `config.local.json`; every suite runs at 1366x640. New live suite `validate_shell.py`. `check_inventory.py` fails when a control in `web/src` is missing from docs/TESTING.md, when a credited suite no longer mentions it, or when a suite's checks change without `checks.lock`.
 - Fixed weak rows: the tag drag no longer falls back to synthetic events; Copy as TSV reads the real clipboard; Refresh tables runs on Postgres; the theme picker is asserted by what it does. The Query Browser suite no longer lets a not-applicable or missing-environment row pass.
 
-**Not done in this release:** one shared tree keyboard/menu model for the script, named query and Web Dev trees, folder rename, and Import/Export on the side bar header (item 3); one Save and the document menu (item 4); the console and Query Browser toolbar overflow menus (item 5); doubled tree headings (item 7); the missing live tests for Tests "Re-run N failed", panel Maximise and Close, both "Save anyway" bars, "Show the call sites", named-query folder rename, "Open in editor" after Save as Named Query, result column resize and traceback frames (item 8); a11y.json still scans three URLs.
+**Not done in this release:** one shared tree keyboard/menu model for the script, named query and Web Dev trees and folder rename (item 3; only Import/Export on the side bar header was done); one Save and the document menu (item 4); the console and Query Browser toolbar overflow menus (item 5); doubled tree headings (item 7); the missing live tests for Tests "Re-run N failed", panel Maximise and Close, both "Save anyway" bars, "Show the call sites", named-query folder rename, "Open in editor" after Save as Named Query, result column resize and traceback frames (item 8); a11y.json still scans three URLs.
 
 ## [2.0.8] — 2026-12-12
 

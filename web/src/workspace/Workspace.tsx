@@ -3480,7 +3480,39 @@ export default function Workspace({ session }: WorkspaceProps) {
         {railOpen && (
           <>
             <div className="workspace-rail" style={{ width: railWidth, flex: `0 0 ${railWidth}px` }}>
-              <div className="rail-title">{RAIL_TITLES[view]}</div>
+              <div className="rail-head">
+                <div className="rail-title">{RAIL_TITLES[view]}</div>
+                {view === 'scripts' && (
+                  // Import and Export for the whole project, where they are found
+                  // without a right-click. The tree's own menu still exports a
+                  // chosen package or selection.
+                  <div className="rail-actions">
+                    <button
+                      type="button"
+                      className="rail-action"
+                      disabled={readOnly}
+                      title={readOnly
+                        ? 'Importing writes resources, which needs the Administrator role'
+                        : 'Read a resource zip and choose what to write'}
+                      onClick={() => importInputRef.current?.click()}
+                    >
+                      Import…
+                    </button>
+                    <button
+                      type="button"
+                      className="rail-action"
+                      disabled={!(tree?.scripts ?? []).some((entry) => !entry.isFolder)}
+                      title="Download every script in this project as a Designer-compatible resource zip"
+                      onClick={() => void doExport(
+                        (tree?.scripts ?? []).filter((entry) => !entry.isFolder).map((entry) => entry.path),
+                        project,
+                      )}
+                    >
+                      Export all…
+                    </button>
+                  </div>
+                )}
+              </div>
               {view === 'tags' ? (
                 <TagTree
                   csrfToken={session.csrfToken}

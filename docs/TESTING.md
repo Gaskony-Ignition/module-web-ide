@@ -361,6 +361,10 @@ the result.
 | New Web Dev endpoint dialog wording | Web page | `scripts/testing/validate_shell.py`, Web Dev: the new-endpoint dialog says endpoint and names the handler it starts with | live-shell |
 | Theme picker: each theme applies, is stored, survives a reload | Web page | `scripts/testing/validate_shell.py`, theme picker: each theme sets data-theme, changes the palette, is stored, and survives a reload | live-shell |
 | Activity bar has no Problems, Terminal or Tests icons | Web page | `scripts/testing/validate_shell.py`, activity bar: no Problems, Terminal or Tests icons, and Query's glyph is not Named Queries' | live-shell |
+| Side bar header: Export all… (whole project to a Designer zip) | Web page | `scripts/testing/validate_shell.py`, export: Export all… on the side bar header downloads a zip holding the new script's code.py | live-shell |
+| Side bar header: Import… (file chooser, then the import dialog) | Web page | `scripts/testing/validate_shell.py`, import: Import… on the side bar header opens the file chooser, and the zip lists alpha as replacing it | live-shell |
+| Panel: Maximise, Restore panel size | Web page | `scripts/testing/validate_shell.py`, panel: Maximise hides the editor and the panel takes its height | live-shell |
+| Panel: Close panel | Web page | `scripts/testing/validate_shell.py`, panel: Close removes the panel and un-presses the layout toggle | live-shell |
 | Audit of a save, delete, rename, Web Dev settings write or import (`script-ide-write`) | Gateway audit log | uncovered | |
 
 ## Suites
@@ -390,6 +394,7 @@ Every static `aria-label` and `title` in `web/src`, by the name a person or a te
 
 | Label | Suite |
 | --- | --- |
+| Download every script in this project as a Designer-compatible resource zip | validate_shell.py |
 | Choose a resource zip to import | validate_shell.py |
 | Choose a tag export to import | uncovered |
 | Click to insert the name; double-click for SELECT * | uncovered |

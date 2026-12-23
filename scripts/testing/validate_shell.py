@@ -9,7 +9,7 @@ This suite creates the fixtures it destroys and clears its own first (`shellx/` 
 the policy keys it sets are removed again whatever happens).
 
 `SI_BREAK=<id>[,<id>]` (ids: ctrl-b, ctrl-j, prod-run-asks, prod-continue, prod-shell, error-stays, dismiss,
-escape-dialog, problems-click, beforeunload, theme, maximise, close-panel) skips the USER ACTION the named check performs (the click, the
+escape-dialog, problems-click, beforeunload, theme, maximise, close-panel, export-all, import-open) skips the USER ACTION the named check performs (the click, the
 keystroke, the file written), leaving the assertion as it was, so a check that cannot fail shows itself
 by still passing. It never edits the expected value.
 
@@ -56,7 +56,7 @@ def main():
     clear_policy()
     with sync_playwright() as p:
         browser = p.chromium.launch()
-        context, page, session, frames = open_ide(browser, viewport=(1366, 640))
+        context, page, session, frames = open_ide(browser, viewport=(1366, 640), accept_downloads=True)
         csrf = session["csrfToken"]
         project = first_mutable_project(page)
         delete_script(page, csrf, project, f"{PKG}.alpha")
@@ -264,6 +264,28 @@ def checks(browser, context, page, session, frames, csrf, project):
     gone = until(page, lambda: page.locator(".workspace-notice").count() == 0, 12)
     record("messages: a success message times out by itself", bool(gone))
     record("start page: gone once a script is open", page.get_by_role("region", name="Get started").count() == 0)
+
+    # ---- Import and Export on the side bar header (they were only in the tree's right-click menu) -------------------
+    import zipfile
+    export_path = None
+    if act("export-all"):
+        with page.expect_download() as download:
+            page.get_by_title("Download every script in this project as a Designer-compatible resource zip").click()
+        export_path = download.value.path()
+    names = zipfile.ZipFile(export_path).namelist() if export_path else []
+    record("export: Export all… on the side bar header downloads a zip holding the new script's code.py",
+           any(n.endswith(f"{PKG}/alpha/code.py") for n in names), names[:8])
+    if export_path and act("import-open"):
+        with page.expect_file_chooser() as chooser:
+            page.get_by_role("button", name="Import…").click()
+        chooser.value.set_files(export_path)
+    import_dialog = page.get_by_role("dialog", name="Import project resources")
+    until(page, lambda: import_dialog.count() == 1 and "replaces" in import_dialog.inner_text().lower(), 15)
+    record("import: Import… on the side bar header opens the file chooser, and the zip lists alpha as replacing it",
+           import_dialog.count() == 1 and "alpha" in import_dialog.inner_text()
+           and "replaces" in import_dialog.inner_text().lower(), import_dialog.inner_text() if import_dialog.count() else "")
+    if import_dialog.count():
+        page.keyboard.press("Escape")
 
     # ---- status bar: caret and problems --------------------------------------------------------------------------
     page.locator(".workspace-pane .cm-content, .cm-content").first.click()

@@ -431,8 +431,10 @@ validate_shell.py	beforeunload: a page with nothing unsaved closes without askin
 validate_shell.py	beforeunload: closing the tab with an unsaved edit asks first
 validate_shell.py	create: New library script writes code.py on the gateway and says Created
 validate_shell.py	dialog: Escape closes it and focus returns to the button that opened it
+validate_shell.py	export: Export all… on the side bar header downloads a zip holding the new script's code.py
 validate_shell.py	header: names the gateway the gateway itself reports, with no label while none is set
 validate_shell.py	header: shows the site's environment label, in the production style when marked production
+validate_shell.py	import: Import… on the side bar header opens the file chooser, and the zip lists alpha as replacing it
 validate_shell.py	messages: Dismiss clears it
 validate_shell.py	messages: a success message times out by itself
 validate_shell.py	messages: an import error is shown in full, wraps, and is still there after the success timeout
