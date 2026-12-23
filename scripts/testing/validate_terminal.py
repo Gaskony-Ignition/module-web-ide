@@ -80,6 +80,7 @@ def checks():
            len(opens) == 1 and opens[0]["cols"] > 20 and opens[0]["rows"] >= 3 and len(opened) == 1
            and opened[0]["id"] == first and opened[0]["pty"] is True, (opens, opened))
     until(page, lambda: received_text(first).strip(), 15)
+    until(page, lambda: "ignition@" in screen(), 15)  # the page draws a moment after the bytes arrive
     record("the shell is a real prompt on the gateway container (ignition user, in the data directory)",
            re.search(r"ignition@\S+:/usr/local/bin/ignition/data", received_text(first)) and "ignition@" in screen(),
            received_text(first)[:200])
