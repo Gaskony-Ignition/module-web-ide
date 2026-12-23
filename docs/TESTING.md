@@ -8,7 +8,7 @@ gateway or the browser the row names.
 ## Unit suites
 
 ```bash
-./gradlew --no-daemon :gateway:test      # Java: 778 pass, 4 skipped at 2.0.2
+./gradlew --no-daemon :gateway:test      # Java: 786 tests at 2.1.0, 4 skipped; see the note below on two that can fail
 ./gradlew --no-daemon :web:frontendTest  # Vitest on the real Vite 8 / TypeScript 7 tree
 ./gradlew --no-daemon :gateway:verifyPackaging   # opens the built .modl
 ./gradlew --no-daemon clean build        # all of the above, plus Checkstyle and SpotBugs
@@ -19,7 +19,13 @@ execution service and its private Jython state, the test harness, the terminal p
 the Git status probe. Four tests skip: the real-scripts checks in `PlatformApiRealScriptsTest` and
 `UnknownNamesRealScriptsTest` need project scripts that are not in the repo.
 
-`:web:frontendTest` runs Vitest under jsdom (1178 pass, 2 skipped): components, the API clients against fakes,
+Two Java tests are not reliable on every machine, and are listed here rather than hidden: `GitStatusRegistryTest.aChangeNotifiesExactlyOnce`
+fails on a clean checkout of this branch on the Linux sandbox this was run in (a file rewritten within the same second as the
+commit is not seen as modified), and `ExecutionServiceTest` "submit returns while the script is still running, and Stop then
+lands" failed once while the machine was busy running live suites and passed when run alone. Neither was changed here. The
+test heap needs no setting: the suite passes at the default.
+
+`:web:frontendTest` runs Vitest under jsdom (1192 pass, 2 skipped at 2.1.0): components, the API clients against fakes,
 the workspace state and the SQL and CSV helpers. `npm ci` runs first whenever `web/package.json` or
 `web/package-lock.json` change.
 
@@ -329,7 +335,8 @@ the result.
 | Tags tree: Write Value | Web page | `scripts/testing/validate_tag_editor.py`, Write Value writes to the gateway | live-tag-editor |
 | Tags tree: Refresh (toolbar button and menu item) | Web page | `scripts/testing/validate_tag_editor.py`, the Refresh menu item does too | live-tag-editor |
 | Tags tree: multi-select with Ctrl-click and Shift-click | Web page | `scripts/testing/validate_tag_editor.py`, Shift-click selects the whole range | live-tag-editor |
-| Tags tree: drag a tag onto a folder to move, Ctrl-drag to copy | Web page | `scripts/testing/validate_tag_editor.py`, drag-and-drop onto a folder moves the tag | live-tag-editor |
+| Tags tree: drag a tag onto a folder to move | Web page | `scripts/testing/validate_tag_editor.py`, drag-and-drop onto a folder moves the tag | live-tag-editor |
+| Tags tree: Ctrl-drag a tag onto a folder to copy | Web page | `scripts/testing/validate_tag_editor.py`, Ctrl-drag onto a folder copies (the source stays). **Currently FAILS**: since 2.1.0 the check uses Playwright's real mouse only (it used to fall back to synthetic events when that did not land), and with Ctrl held nothing happens. Whether that is a product fault or Playwright not carrying Ctrl to the drop of a CDP-driven drag is not established | live-tag-editor |
 | Tag editor: Properties form edit and Save tag | Web page | `scripts/testing/validate_tag_editor.py`, the Save tag button saves too (Documentation) | live-tag-editor |
 | Tag editor: Ctrl+S saves | Web page | `scripts/testing/validate_tag_editor.py`, Ctrl+S saves: the gateway's local config has value 20 | live-tag-editor |
 | Tag editor: Reset an overridden field | Web page | `scripts/testing/validate_tag_editor.py`, saving after Reset reverts it on the gateway (key gone from local AND resolved) | live-tag-editor |
