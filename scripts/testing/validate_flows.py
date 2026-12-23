@@ -16,11 +16,12 @@ Usage:
 """
 import json
 import os
+import re
 import sys
 import urllib.parse as up
 
 from run_suite_common import (CONTAINER, GATEWAY_URL, SPA, api, delete_script, docker, finish,
-                              first_mutable_project, gateway_exec, open_ide, open_panel_tab, record,
+                              first_mutable_project, gateway_exec, open_ide, open_panel_tab, psql, record,
                               sync_playwright, toolbar_more, until, write_script)
 
 PROJECTS = "/usr/local/bin/ignition/data/projects"
@@ -36,6 +37,10 @@ def act(name):
 
 def disk(project, rel):
     return docker("exec", CONTAINER, "cat", f"{PROJECTS}/{project}/{rel}").stdout
+
+
+AUDIT_ROWS = ("SELECT count(*), coalesce(max(actor), ''), coalesce(max(action_value), '') FROM audit_events "
+              "WHERE action = 'script-ide-write' AND action_target LIKE '%shellflow%callee%'")
 
 
 def clear(page, csrf, project):
@@ -67,9 +72,8 @@ def main():
             write_script(page, csrf, project, f"{PKG}.test_flow",
                          "from scriptide import test, assertEquals\n\n@test\ndef test_ok():\n\tassertEquals(1, 1)\n\n"
                          "@test\ndef test_bad():\n\tassertEquals(1, 2)\n")
-            # The project index behind the call-site lookup is built asynchronously after the writes; the
-            # impact bar below is only raised once it can see the caller, so give it time to.
-            page.wait_for_timeout(3000)
+            # No fixed wait: the project index behind the call-site lookup is built asynchronously, and the
+            # Find References readiness gate in the impact check polls it until it sees the caller.
             page.reload(wait_until="load")
             page.wait_for_selector(".activity-bar", timeout=20000)
             checks(context, page, frames, csrf, project)
@@ -132,16 +136,24 @@ def checks(context, page, frames, csrf, project):
         page.locator(".cm-content:visible").first.click()
         page.keyboard.press("Control+s")
         bar.wait_for(timeout=20000)
+    # The setup writes above were audited too; clear them so the row found below is the UI save's own.
+    psql("DELETE FROM audit_events WHERE action = 'script-ide-write' AND action_target LIKE '%shellflow%'")
     if act("save-anyway-impact"):
         bar.get_by_role("button", name="Save anyway").click()
     until(page, lambda: disk(project, callee_rel).strip() == "def f(a, b): return a", 15)
     record("Save anyway on the call-sites bar writes the script",
            disk(project, callee_rel).strip() == "def f(a, b): return a", disk(project, callee_rel))
 
+    # The gateway's own audit table is where a change made through the IDE must land: who, and what kind.
+    rows = until(page, lambda: psql(AUDIT_ROWS).split("|")[0] not in ("", "0"), 20)
+    row = psql(AUDIT_ROWS).split("|")
+    record("the save above reached the gateway's audit table as script-ide-write, by the signed-in admin",
+           bool(rows) and row[1] == "admin" and "MODIFY" in row[2], row)
+
     # ---- the does-not-parse bar: Keep editing leaves the gateway alone, Save anyway writes it ------------------------------
     edit(page, "def (:")
     # The bar needs the language server's verdict that it does not parse, which arrives a moment after typing.
-    until(page, lambda: "No problems" not in page.locator(".status-problems").inner_text(), 20)
+    until(page, lambda: "No problems" not in page.locator(".status-problems").inner_text(), 60)
     page.keyboard.press("Control+s")
     parse_bar = page.locator(".workspace-savewarn", has_text="does not parse")
     asked = until(page, lambda: parse_bar.count() == 1, 20)
@@ -257,7 +269,7 @@ def checks(context, page, frames, csrf, project):
     badge = page.get_by_title("Disabled — this query will not run")
     record("a disabled named query is marked off in the tree, and the resource says enabled false",
            until(page, lambda: badge.count() >= 1, 10) is not None and badge.count() >= 1
-           and '"enabled"' in disk(project, res), disk(project, res)[:200])
+           and re.search(r'"enabled"\s*:\s*false', disk(project, res)) is not None, disk(project, res)[:200])
 
     # ---- a disabled timer script ------------------------------------------------------------------------------------------------
     page.get_by_role("button", name="Scripting", exact=True).click()
@@ -283,6 +295,9 @@ def checks(context, page, frames, csrf, project):
     page.locator(".cm-content:visible").first.click()
     page.keyboard.press("Control+s")
     until(page, lambda: '"enabled": true' in disk(project, f"ignition/timer/{TIMER}/resource.json"), 15)
+    # The save's own re-read of the settings lands after the write; untick only once the notice says it
+    # has, or that re-read can put the tick back over the untick.
+    until(page, lambda: any("Saved" in t for t in page.locator(".workspace-notice").all_inner_texts()), 15)
     if act("badge-script"):
         en.uncheck()
     page.locator(".cm-content:visible").first.click()

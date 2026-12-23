@@ -8,7 +8,8 @@ config that still holds the rig's own admin login. It:
   2. creates the internal user source `temp` with an Administrator role and an `admin`
      user in it, and points identity provider `default` at it, because validate_query_browser
      creates and deletes users in a source named `temp` and logs in through it;
-  3. writes the new admin password back into the config file.
+  3. adds a database audit profile `rig_audit` (on Postgres_Test) as the gateway's audit profile;
+  4. writes the new admin password back into the config file.
 
 The Postgres password comes in as QB_PG_PASSWORD, never as an argument or a printed value.
 """
@@ -72,6 +73,29 @@ def add_datasources(page):
     sys.exit("rig_setup_gateway: datasource states not as expected: " + status)
 
 
+def add_audit_profile(page):
+    """A database audit profile on Postgres_Test, set as the gateway's, so a live check can read the
+    module's `script-ide-write` rows back from the table the platform keeps them in."""
+    page.goto(g.GATEWAY_URL + "/app/platform/security/audit-profiles", wait_until="load")
+    page.wait_for_timeout(2000)
+    page.get_by_role("button", name="Create Audit Profile").first.click()
+    page.wait_for_timeout(1000)
+    page.locator("input[type=radio][value=database]").check()
+    page.get_by_role("button", name="Next").click()
+    page.wait_for_timeout(1200)
+    page.fill("#name-input", "rig_audit")
+    page.locator("#database-name-input").click()
+    page.get_by_role("option", name="Postgres_Test", exact=True).click()
+    page.get_by_role("button", name="Create Audit Profile").last.click()
+    page.wait_for_timeout(2500)
+    page.goto(g.GATEWAY_URL + "/app/platform/security/settings", wait_until="load")
+    page.wait_for_timeout(2500)
+    page.locator("#gateway-audit-profile-input").click()
+    page.get_by_role("option", name="rig_audit", exact=True).click()
+    page.get_by_role("button", name="Save Changes").click()
+    page.wait_for_timeout(2500)
+
+
 def create_temp_source(page):
     page.goto(g.GATEWAY_URL + "/app/platform/security/user-sources", wait_until="load")
     page.wait_for_timeout(1500)
@@ -129,6 +153,7 @@ def main():
         page = browser.new_context().new_page()
         g.login(page)
         add_datasources(page)
+        add_audit_profile(page)
         create_temp_source(page)
         create_admin(page, new_password)
         point_idp_at_temp(page)

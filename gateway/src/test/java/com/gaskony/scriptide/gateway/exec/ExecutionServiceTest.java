@@ -187,10 +187,19 @@ class ExecutionServiceTest {
     @Test
     @DisplayName("a second Stop does not stack another repeater")
     void stopsDoNotStackRepeaters() throws Exception {
-        java.util.concurrent.atomic.AtomicInteger calls = new java.util.concurrent.atomic.AtomicInteger();
+        // Counted, not timed: a scheduler that records how many repeaters were registered.
+        java.util.concurrent.atomic.AtomicInteger registered = new java.util.concurrent.atomic.AtomicInteger();
+        java.util.concurrent.ScheduledThreadPoolExecutor scheduler =
+            new java.util.concurrent.ScheduledThreadPoolExecutor(1) {
+                @Override
+                public java.util.concurrent.ScheduledFuture<?> scheduleWithFixedDelay(Runnable r, long i, long d,
+                                                                                    TimeUnit u) {
+                    registered.incrementAndGet();
+                    return super.scheduleWithFixedDelay(r, i, d, u);
+                }
+            };
         SpinRunner runner = new SpinRunner();
-        // A script no interrupt ever reaches: every delivery is counted and none lands.
-        ExecutionService service = new ExecutionService(project -> runner, tid -> calls.incrementAndGet());
+        ExecutionService service = new ExecutionService(project -> runner, tid -> { }, scheduler);
         try {
             CompletableFuture<PrivateStateRunner.Outcome> done = new CompletableFuture<>();
             service.submit("e5", "P", "x", "<f>", null, "u", "s5",
@@ -199,13 +208,12 @@ class ExecutionServiceTest {
             service.requestStop("e5");
             service.requestStop("e5");
             service.requestStop("e5");
-            Thread.sleep(1_000);
-            // Three requests, then one repeater every 250 ms: about 3 + 4. Three repeaters would be about 15.
-            assertThat(calls.get()).isLessThanOrEqualTo(9);
+            assertThat(registered.get()).isEqualTo(1);
             runner.interrupted = true;
             done.get(5, TimeUnit.SECONDS);
         } finally {
             service.shutdown();
+            scheduler.shutdownNow();
         }
     }
 

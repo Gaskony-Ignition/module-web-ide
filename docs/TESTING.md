@@ -391,7 +391,8 @@ the result.
 | Named Queries tree: the Disabled badge | Web page | `scripts/testing/validate_flows.py`, a disabled named query is marked off in the tree, and the resource says enabled false | live-flows |
 | Scripting tree: the Disabled badge | Web page | `scripts/testing/validate_flows.py`, a disabled event script is marked off in the tree | live-flows |
 | Ctrl+S with the focus in the settings strip or the named query settings | Keyboard | `scripts/testing/validate_shell.py`, one Save: Ctrl+S with the focus in the script settings strip writes the setting | live-shell |
-| Audit of a save, delete, rename, Web Dev settings write or import (`script-ide-write`) | Gateway audit log | uncovered | |
+| Audit of a script save (`script-ide-write`) | Gateway audit log | `scripts/testing/validate_flows.py`, the save above reached the gateway's audit table as script-ide-write, by the signed-in admin (reads the `audit_events` row back from the rig's database audit profile) | live-flows |
+| Audit of a delete, rename, named query write, Web Dev settings write or import (`script-ide-write`) | Gateway audit log | uncovered (unit test of the audit call only) | |
 
 ## Suites
 
@@ -487,6 +488,7 @@ What it sets up, and why each is needed:
 - `rig up`, then the signed module and stub projects `Template` and `Other` through `rig modl --project`. `Template` is the project the suites run against; `Other` lets the Console project-picker check run instead of skipping.
 - The folder `data/modules/scriptide` in the container, which the policy checks write into and a fresh gateway lacks.
 - A Postgres container `qb-postgres-<rig-name>` on its own docker network `qbnet-<rig-name>`, with an empty `oi_customer(customer_code, customer_name)` table. The suite uses only that table name and column; the repo defines no data for it.
+- A database audit profile `rig_audit` on `Postgres_Test`, set as the gateway's audit profile, so `audit_events` holds what the module audits.
 - Datasources `Postgres_Test` (to that Postgres) and `Postgres_Faulted` (an address that never answers, so the faulted-datasource check has one), added through the Web IDE's own script console.
 - An internal user source `temp` with an `Administrator` role and an `admin` user, and the identity provider `default` pointed at it: `validate_query_browser.py` creates and deletes users in a source named `temp` and logs in through it. The new admin password is generated, because `temp` enforces a complexity rule the rig's own admin password fails; it goes into `config.local.json` and nowhere else.
 - `config.local.json`: gateway URL, `container_name`, the login, and `module_folder`.

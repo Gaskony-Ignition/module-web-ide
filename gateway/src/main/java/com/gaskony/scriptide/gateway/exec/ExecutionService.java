@@ -112,16 +112,22 @@ public final class ExecutionService {
     private final AtomicLong completedCount = new AtomicLong();
 
     public ExecutionService(GatewayContext context) {
-        this(context, null, ScriptManager::interrupt);
+        this(context, null, ScriptManager::interrupt, null);
     }
 
     /** Test seam — see {@link #runnerFactory} and {@link #jythonInterrupt}. */
     ExecutionService(Function<String, ScriptRunner> runnerFactory, LongConsumer jythonInterrupt) {
-        this(null, runnerFactory, jythonInterrupt);
+        this(null, runnerFactory, jythonInterrupt, null);
+    }
+
+    /** Test seam: a scheduler the test can observe, so the repeater is counted, not timed. */
+    ExecutionService(Function<String, ScriptRunner> runnerFactory, LongConsumer jythonInterrupt,
+                     ScheduledExecutorService watchdogOverride) {
+        this(null, runnerFactory, jythonInterrupt, watchdogOverride);
     }
 
     private ExecutionService(GatewayContext context, Function<String, ScriptRunner> runnerFactory,
-                             LongConsumer jythonInterrupt) {
+                             LongConsumer jythonInterrupt, ScheduledExecutorService watchdogOverride) {
         this.context = context;
         this.runnerFactory = runnerFactory == null ? this::runnerFor : runnerFactory;
         this.jythonInterrupt = jythonInterrupt;
@@ -142,11 +148,12 @@ public final class ExecutionService {
         this.pool = new ThreadPoolExecutor(size, size, 0L, TimeUnit.MILLISECONDS,
             new ArrayBlockingQueue<>(Math.max(2, size * 2)), factory,
             new ThreadPoolExecutor.AbortPolicy());
-        this.watchdog = Executors.newSingleThreadScheduledExecutor(r -> {
-            Thread t = new Thread(r, "script-ide-exec-watchdog");
-            t.setDaemon(true);
-            return t;
-        });
+        this.watchdog = watchdogOverride != null ? watchdogOverride
+            : Executors.newSingleThreadScheduledExecutor(r -> {
+                Thread t = new Thread(r, "script-ide-exec-watchdog");
+                t.setDaemon(true);
+                return t;
+            });
         logger.info("Web IDE execution pool started with {} thread(s)", size);
     }
 
@@ -251,7 +258,13 @@ public final class ExecutionService {
                 }
                 try {
                     report.accept(runnerFactory.apply(project).run(source, fileName, locals,
-                        listener, () -> execution.bodyDone = true));
+                        listener, () -> {
+                            // Under the same lock the repeater sends under, so no repeat can be
+                            // in flight once the body has returned.
+                            synchronized (execution) {
+                                execution.bodyDone = true;
+                            }
+                        }));
                 } catch (Throwable t) {
                     // Throwable, not Exception: a Stop arrives as a Java Error.
                     report.accept(new PrivateStateRunner.Outcome("", "", false, t,
@@ -260,9 +273,14 @@ public final class ExecutionService {
                     // Only here — while the entry is present, requestStop can still
                     // climb its ladder and currentExecutions() tells the truth about
                     // a thread that is genuinely still spinning.
-                    ScheduledFuture<?> repeat = execution.repeater;
-                    if (repeat != null) {
-                        repeat.cancel(false);
+                    // Under the repeater's lock: after this block no repeat can be sent, so a
+                    // late one cannot land on whatever this pool thread runs next.
+                    synchronized (execution) {
+                        execution.bodyDone = true;
+                        ScheduledFuture<?> repeat = execution.repeater;
+                        if (repeat != null) {
+                            repeat.cancel(false);
+                        }
                     }
                     running.remove(executionId);
                 }
@@ -345,18 +363,23 @@ public final class ExecutionService {
         synchronized (execution) {
             if (execution.repeater == null) {
                 execution.repeater = watchdog.scheduleWithFixedDelay(() -> {
-                    RunningExecution still = running.get(executionId);
-                    if (still == null || still.abandoned || still.bodyDone) {
-                        ScheduledFuture<?> me = execution.repeater;
-                        if (me != null) {
-                            me.cancel(false);
+                    // Check and send as one step against the worker's own bodyDone/finally, both of
+                    // which take this lock: a repeat that read "still running" cannot then fire
+                    // after the worker has moved on to another run on the same thread.
+                    synchronized (execution) {
+                        RunningExecution still = running.get(executionId);
+                        if (still == null || still.abandoned || still.bodyDone) {
+                            ScheduledFuture<?> me = execution.repeater;
+                            if (me != null) {
+                                me.cancel(false);
+                            }
+                            return;
                         }
-                        return;
-                    }
-                    try {
-                        jythonInterrupt.accept(thread.getId());
-                    } catch (RuntimeException e) {
-                        logger.debug("Repeat interrupt failed for {}: {}", executionId, e.getMessage());
+                        try {
+                            jythonInterrupt.accept(thread.getId());
+                        } catch (RuntimeException e) {
+                            logger.debug("Repeat interrupt failed for {}: {}", executionId, e.getMessage());
+                        }
                     }
                 }, REDELIVER_INTERRUPT_MS, REDELIVER_INTERRUPT_MS, TimeUnit.MILLISECONDS);
             }

@@ -238,6 +238,7 @@ validate_flows.py	a traceback frame in the console opens that script with the ca
 validate_flows.py	results: dragging a column's resize handle widens that column by about the drag distance
 validate_flows.py	save: a script that does not parse raises its own bar, and writes nothing yet
 validate_flows.py	save: changing a function other files call raises the bar naming the call sites, and writes nothing
+validate_flows.py	the save above reached the gateway's audit table as script-ide-write, by the signed-in admin
 validate_lsp.py	P3 completion carries a real signature
 validate_lsp.py	P3 completion from the running gateway
 validate_lsp.py	P3 initialize
