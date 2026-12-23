@@ -32,7 +32,7 @@ ignitionModule {
             "running gateway, live error checking, project-wide navigation, and a script " +
             "console that runs on the Gateway."
     )
-    requiredIgnitionVersion.set("8.3.0")
+    requiredIgnitionVersion.set("dev")
     freeModule.set(true)
 
     // Gateway-scope only — the IDE is a standalone browser SPA, not a Designer

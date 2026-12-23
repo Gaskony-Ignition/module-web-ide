@@ -37,6 +37,8 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HexFormat;
@@ -44,6 +46,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 
@@ -224,14 +227,43 @@ public final class TagRouteHandler {
         }
         audit(req, "tag-write:" + body.path, body.value.toString());
         try {
-            List<QualityCode> codes = manager
+            // 8.3 answers a list of QualityCode; 2027 answers a list of WriteResult (a record that
+            // carries the quality). The generic type is erased, so read the elements as Objects.
+            List<?> raw = manager
                 .writeAsync(List.of(path), List.of(new BasicQualifiedValue(plainValue(body.value))),
                     SecurityContext.systemContext())
                 .get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
-            return qualityResult(resp, codes);
+            return qualityResult(resp, writeQualities(raw));
         } catch (Exception e) {
             return failure(resp, "Could not write '" + body.path + "'", e);
         }
+    }
+
+    /**
+     * The qualities out of a write's result list. Ignition 8.3 returns {@code QualityCode}s;
+     * Ignition 2027 returns {@code WriteResult} records whose {@code quality()} is the code. The
+     * record is not in the 8.3 SDK this module compiles against, so it is read by name.
+     */
+    static List<QualityCode> writeQualities(List<?> raw) {
+        List<QualityCode> out = new ArrayList<>(raw.size());
+        for (Object item : raw) {
+            if (item instanceof QualityCode code) {
+                out.add(code);
+                continue;
+            }
+            try {
+                Object quality = item == null ? null : item.getClass().getMethod("quality").invoke(item);
+                if (quality instanceof QualityCode code) {
+                    out.add(code);
+                    continue;
+                }
+            } catch (ReflectiveOperationException e) {
+                // fall through to the error below
+            }
+            throw new IllegalStateException("Unrecognised tag write result: "
+                + (item == null ? "null" : item.getClass().getName()));
+        }
+        return out;
     }
 
     // ==================== GET /api/tags/config?path=... ====================
@@ -252,8 +284,7 @@ public final class TagRouteHandler {
                 return HandlerSupport.error(resp, HttpServletResponse.SC_NOT_FOUND,
                     "No tag provider '" + path.getSource() + "'");
             }
-            List<TagConfigurationModel> models = provider
-                .getTagConfigsAsync(List.of(path), true, false)
+            List<TagConfigurationModel> models = tagConfigs(provider, List.of(path), true, false)
                 .get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
             if (models == null || models.isEmpty() || models.get(0) == null) {
                 return HandlerSupport.error(resp, HttpServletResponse.SC_NOT_FOUND,
@@ -875,13 +906,44 @@ public final class TagRouteHandler {
             "The tag manager is not available.");
     }
 
+    /**
+     * {@code TagProvider.getTagConfigsAsync}, for both platforms from one binary. 8.3 takes
+     * {@code (List<TagPath>, recursive, localOnly)}; 2027 replaced it with a single
+     * {@code TagConfigQuery}, which is not in the 8.3 SDK this module compiles against, so it is
+     * built by name. Its {@code getChildren} flag is left at its default (false): true asks for the
+     * children of each path instead of the path itself.
+     */
+    @SuppressWarnings("unchecked")
+    private static CompletableFuture<List<TagConfigurationModel>> tagConfigs(
+        TagProvider provider, List<TagPath> paths, boolean recursive, boolean localOnly) throws Exception {
+        try {
+            Method legacy = TagProvider.class.getMethod("getTagConfigsAsync", List.class, boolean.class, boolean.class);
+            return (CompletableFuture<List<TagConfigurationModel>>) legacy.invoke(provider, paths, recursive, localOnly);
+        } catch (NoSuchMethodException notEightThree) {
+            Class<?> queryType = Class.forName("com.inductiveautomation.ignition.common.tags.config.model.TagConfigQuery");
+            Object builder = queryType.getMethod("builder").invoke(null);
+            Class<?> builderType = builder.getClass();
+            builder = builderType.getMethod("tagPaths", List.class).invoke(builder, paths);
+            builder = builderType.getMethod("recursive", boolean.class).invoke(builder, recursive);
+            builder = builderType.getMethod("localPropsOnly", boolean.class).invoke(builder, localOnly);
+            Object query = builderType.getMethod("build").invoke(builder);
+            Method modern = TagProvider.class.getMethod("getTagConfigsAsync", queryType);
+            return (CompletableFuture<List<TagConfigurationModel>>) modern.invoke(provider, query);
+        } catch (InvocationTargetException e) {
+            if (e.getCause() instanceof Exception cause) {
+                throw cause;
+            }
+            throw e;
+        }
+    }
+
     /** The tag's configuration, or {@code null} when the platform returns none. */
     private static TagConfigurationModel fetch(TagProvider provider, TagPath path, boolean recursive,
                                                boolean localOnly) throws Exception {
         // Mutable: the platform sorts the list in place.
         List<TagPath> one = new ArrayList<>();
         one.add(path);
-        List<TagConfigurationModel> models = provider.getTagConfigsAsync(one, recursive, localOnly)
+        List<TagConfigurationModel> models = tagConfigs(provider, one, recursive, localOnly)
             .get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
         return models == null || models.isEmpty() ? null : models.get(0);
     }
