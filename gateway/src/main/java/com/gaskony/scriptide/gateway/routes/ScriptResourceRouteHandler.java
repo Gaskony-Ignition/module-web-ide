@@ -667,9 +667,11 @@ public final class ScriptResourceRouteHandler {
 
         JsonObject out = new JsonObject();
         out.addProperty("ok", true);
-        // Return the new signature so the client can save again without re-reading.
-        projectManager.getResource(project, resourcePath)
-            .ifPresent(now -> out.addProperty("signature", now.getResourceSignature().toString()));
+        // Return the new signature so the client can save again without re-reading, unless another write
+        // landed after ours: then none, so the next save conflicts instead of overwriting it.
+        HandlerSupport.signatureIfStillOurs(projectManager.getResource(project, resourcePath),
+                ChangeOperation.getResourceFromChange(op), List.of())
+            .ifPresent(signature -> out.addProperty("signature", signature));
         return out;
     }
 

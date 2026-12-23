@@ -2179,16 +2179,33 @@ export default function Workspace({ session }: WorkspaceProps) {
               ...current,
               [uri]: { editable: read.editable, attributes: read.attributes, base: read.attributes },
             }));
+            // The body is re-read too, and the gateway's signature taken only with the body it belongs to.
+            // Taking it over the old body armed this tab's next save to overwrite whoever had changed it.
+            // If the text did not move, only the settings did, and the signature is safe to take. If it
+            // moved, a clean tab takes the gateway's text (a pull); a tab with unsaved edits keeps its old
+            // signature, so its next save is refused and shows the difference.
+            const content = await readScriptContent(doc.project, doc.path, doc.scriptKey);
+            const here = docsRef.current.find((d) => d.uri === uri);
+            const bodyMoved = here !== undefined && content.text !== here.baseText;
+            const pulled = bodyMoved && here !== undefined && here.text === here.baseText;
+            const reread = (all: OpenDoc[]) => all.map((d) => {
+              if (d.uri !== uri) return d;
+              if (!bodyMoved) return { ...d, etag: content.etag };
+              if (d.text === d.baseText) return { ...d, text: content.text, baseText: content.text, etag: content.etag };
+              return d;
+            });
+            docsRef.current = reread(docsRef.current);
+            setDocs(reread);
             // The re-read has just replaced what this tab had changed: say so, or the change is lost unseen.
             setNotice({
               kind: 'error',
               text: `Could not save settings: ${describe(e)}. Your changes to these settings were not kept: `
-                + 'the form now shows the gateway\'s values.',
+                + 'the form now shows the gateway\'s values.'
+                + (pulled ? ' The script\'s text changed on the gateway too and has been reloaded.' : '')
+                + (bodyMoved && !pulled
+                  ? ' The script\'s text changed on the gateway too: saving yours will show the difference.'
+                  : ''),
             });
-            const content = await readScriptContent(doc.project, doc.path, doc.scriptKey);
-            setDocs((current) =>
-              current.map((d) => (d.uri === uri ? { ...d, etag: content.etag } : d))
-            );
           } catch {
             /* leave the stale values on screen — the notice already says why */
           }

@@ -31,6 +31,11 @@ PKG = "shellflow"
 NQ = "ShellFlow"
 TIMER = "shellx_timer"
 WEBDEV_AUDIT = "com.inductiveautomation.webdev/resources/shellflow_audit"
+# A project Update event script that takes 3 s. The gateway runs it on every change to the project and a save's
+# answer waits for it, so the answer comes 3 s after the file is on disk, as on a busy gateway (review 3 measured 4 s).
+UPDATE_SCRIPT = "ignition/update"
+UPDATE_MARK = "shellflow fixture"
+UPDATE_SOURCE = f"def onUpdate():\n\t# {UPDATE_MARK}: holds a save's answer 3 s\n\timport time\n\ttime.sleep(3)\n"
 _BREAK = {b for b in os.environ.get("SI_BREAK", "").split(",") if b}
 
 
@@ -82,7 +87,7 @@ LATENCY_JS = """(() => {
 
 
 def clear(page, csrf, project):
-    for mod in ("callee", "caller", "test_flow", "boom", "twice", "lag", "audit_a", "audit_b"):
+    for mod in ("callee", "caller", "test_flow", "boom", "twice", "lag", "audit_a", "audit_b", "race"):
         delete_script(page, csrf, project, f"{PKG}.{mod}")
     listing = api(page, "GET", f"api/named-queries?project={project}")["json"]["queries"]
     for q in sorted((q for q in listing if q["path"].startswith(NQ)), key=lambda e: -e["path"].count("/")):
@@ -91,7 +96,11 @@ def clear(page, csrf, project):
                 None, csrf, {"If-Match": q["signature"]})
     scripts = api(page, "GET", f"api/scripts?project={project}")["json"]["scripts"]
     for sc in scripts:
-        if sc["path"].endswith("/" + TIMER) or sc["path"] == WEBDEV_AUDIT:
+        if sc["path"] == UPDATE_SCRIPT:
+            body = api(page, "GET", f"api/scripts/content/{up.quote(UPDATE_SCRIPT, safe='')}?project={project}")["text"]
+            if UPDATE_MARK not in body:
+                continue    # somebody's real Update script: not ours to remove
+        if sc["path"].endswith("/" + TIMER) or sc["path"] in (WEBDEV_AUDIT, UPDATE_SCRIPT):
             api(page, "DELETE", f"api/scripts/content/{up.quote(sc['path'], safe='')}?project={project}",
                 None, csrf, {"If-Match": sc["signature"]})
 
@@ -109,6 +118,7 @@ def main():
             write_script(page, csrf, project, f"{PKG}.boom", "def go():\n\traise ValueError('boom')\n")
             write_script(page, csrf, project, f"{PKG}.twice", "a = 0\n")
             write_script(page, csrf, project, f"{PKG}.lag", "x = 1\n")
+            write_script(page, csrf, project, f"{PKG}.race", "r = 0\n")
             write_script(page, csrf, project, f"{PKG}.test_flow",
                          "from scriptide import test, assertEquals\n\n@test\ndef test_ok():\n\tassertEquals(1, 1)\n\n"
                          "@test\ndef test_bad():\n\tassertEquals(1, 2)\n")
@@ -193,8 +203,11 @@ def checks(context, page, frames, csrf, project):
             page.locator(".cm-content:visible").first.click()
             page.keyboard.press("Control+s")
             bar.wait_for(timeout=20000)
-        # The setup writes above were audited too; clear them so the row found below is the UI save's own.
-        psql("DELETE FROM audit_events WHERE action = 'script-ide-write' AND action_target LIKE '%shellflow%'")
+        # The setup writes above were audited too; clear them so the row found below is the UI save's own. The
+        # ShellFlow named query's rows too (LIKE is case-sensitive): the named-query audit check at the end must
+        # find this run's Save as Named Query, not an earlier run's.
+        psql("DELETE FROM audit_events WHERE action = 'script-ide-write' "
+             "AND (action_target LIKE '%shellflow%' OR action_target LIKE '%ShellFlow%')")
         if act("save-anyway-impact"):
             bar.get_by_role("button", name="Save anyway").click()
         until(page, lambda: disk(project, callee_rel).strip() == "def f(a, b): return a", 15)
@@ -439,6 +452,8 @@ def checks(context, page, frames, csrf, project):
             page.locator(".cm-content:visible").first.click()
             page.keyboard.press("Control+s")
             until(page, lambda: '"enabled": true' in disk(project, timer_res), 15)
+            # Another user, in a session of their own, changes the script's text as well.
+            theirs = other_user_writes(context, project, f"ignition/timer/{TIMER}", "\tpass  # theirs")
             delay_b.fill("4321")
             page_b.locator(".cm-content:visible").first.click()
             page_b.keyboard.press("Control+s")
@@ -447,8 +462,37 @@ def checks(context, page, frames, csrf, project):
             record("a settings save refused because another tab saved first says this tab's change was not kept",
                    bool(said) and "4321" not in disk(project, timer_res) and delay_b.input_value() != "4321",
                    [notice_b.all_inner_texts(), delay_b.input_value(), disk(project, timer_res)[-120:]])
+            # B's tab now types into the body and saves. The other user's text must survive it: either B's tab
+            # took their text with the gateway's signature (B had no unsaved edits), or B's save is refused.
+            timer_body = f"ignition/timer/{TIMER}/handleTimerEvent.py"
+            editor_b = page_b.locator(".cm-content:visible").first
+            shown = until(page_b, lambda: "# theirs" in editor_b.inner_text(), 10)
+            editor_b.click()
+            page_b.keyboard.press("Control+End")
+            page_b.keyboard.type("\n# mine")
+            page_b.keyboard.press("Control+s")
+            until(page_b, lambda: "# mine" in disk(project, timer_body)
+                  or page_b.locator(".conflict-dialog").count() == 1, 20)
+            body = disk(project, timer_body)
+            dialog_b = page_b.locator(".conflict-dialog").count()
+            record("after a refused settings save, this tab's next body save keeps the other user's text on the gateway",
+                   theirs == 200 and "# theirs" in body and ("# mine" in body or dialog_b == 1),
+                   [theirs, bool(shown), body[-80:], dialog_b, notice_b.all_inner_texts(), editor_b.inner_text()[-60:]])
+            if dialog_b:
+                page_b.keyboard.press("Escape")
         finally:
             page_b.close()
+        # This tab is behind the other user's write too: start it again from the gateway.
+        page.reload(wait_until="load")
+        page.wait_for_selector(".activity-bar", timeout=20000)
+        timers = page.locator('[data-tree-key="g:timer"]')
+        if page.get_by_role("button", name="Gateway Events").get_attribute("aria-expanded") != "true":
+            page.get_by_role("button", name="Gateway Events").click()
+        if timers.get_attribute("aria-expanded") != "true":
+            timers.click()
+        page.locator(f'[data-tree-key="s:ignition/timer/{TIMER}"]').click()
+        en = page.locator(".config-strip").get_by_label("Enabled", exact=True)
+        until(page, lambda: en.count() == 1 and en.is_enabled(), 15)
         # A new timer starts with no `enabled` written (shown unticked): tick and save so the attribute exists,
         # then untick and save, and the tree must mark it Disabled.
         en.check()
@@ -473,6 +517,58 @@ def checks(context, page, frames, csrf, project):
     # back from the gateway's audit table. The script save's own row is checked above.
     with section("the audit of the other writes"):
         audit_checks(page, csrf, project)
+
+    # ---- another user's save landing while mine is on the gateway --------------------------------------------------------
+    # Last: the Update script it needs slows every save after it.
+    with section("another user's save while mine is on the gateway"):
+        race_checks(context, page, csrf, project)
+
+
+def race_checks(context, page, csrf, project):
+    race_rel = f"ignition/script-python/{PKG}/race/code.py"
+    upd = f"api/scripts/content/{up.quote(UPDATE_SCRIPT, safe='')}?project={up.quote(project)}"
+    made = api(page, "POST", upd, {"source": UPDATE_SOURCE}, csrf)
+    try:
+        open_library(page, "race")
+        edit(page, "r = 1", "race")
+        page.keyboard.press("Control+s")
+        until(page, lambda: disk(project, race_rel) == "r = 1", 10)
+        # My file is on the gateway and my answer is still 3 s away: the other user saves now, on top of mine.
+        theirs = other_user_writes(context, project, f"ignition/script-python/{PKG}/race", "r = 2  # theirs")
+        tab = page.locator(".tab-label", has_text="race")
+        until(page, lambda: tab.locator(".tab-dirty").count() == 0, 20)
+        edit(page, "r = 3  # mine", "race")
+        page.keyboard.press("Control+s")
+        dialog = page.locator(".conflict-dialog")
+        until(page, lambda: "# mine" in disk(project, race_rel) or dialog.count() == 1, 25)
+        body = disk(project, race_rel)
+        record("save: another user's save that lands while mine is on the gateway is not overwritten by my next save (the conflict dialog, their text kept)",  # noqa: E501 - one literal, read by check_inventory.py
+               made["status"] == 200 and theirs == 200 and dialog.count() == 1
+               and "# theirs" in body and "# mine" not in body,
+               [made["status"], theirs, dialog.count(), body])
+        if dialog.count():
+            page.keyboard.press("Escape")
+    finally:
+        listed = api(page, "GET", f"api/scripts?project={up.quote(project)}")["json"]["scripts"]
+        for sc in listed:
+            if sc["path"] == UPDATE_SCRIPT:
+                api(page, "DELETE", upd, None, csrf, {"If-Match": sc["signature"]})
+
+
+def other_user_writes(context, project, path, line):
+    """Another session, logged in on its own, appends `line` to a script's body through the IDE's own route.
+    Returns the HTTP status of the write."""
+    other_context, other, other_session, _ = open_ide(context.browser, viewport=(1366, 640))
+    try:
+        url = f"api/scripts/content/{up.quote(path, safe='')}?project={up.quote(project)}"
+        # The body as the editor reads it (text/plain), with the ETag it was read at.
+        text, etag = other.evaluate(
+            """async (u) => { const r = await fetch(u, {credentials: 'include', headers: {Accept: 'text/plain'}});
+                              return [await r.text(), r.headers.get('ETag')]; }""", SPA + url)
+        return api(other, "POST", url, {"source": text.rstrip("\n") + "\n" + line + "\n"},
+                   other_session["csrfToken"], {"If-Match": etag})["status"]
+    finally:
+        other_context.close()
 
 
 def audit_value(target_like, value_like):

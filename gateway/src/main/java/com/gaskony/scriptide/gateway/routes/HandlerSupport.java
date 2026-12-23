@@ -3,6 +3,7 @@ package com.gaskony.scriptide.gateway.routes;
 import com.gaskony.scriptide.common.ModuleConstants;
 import com.google.gson.Gson;
 import com.google.gson.JsonObject;
+import com.inductiveautomation.ignition.common.resourcecollection.Resource;
 import com.inductiveautomation.ignition.common.resourcecollection.ResourcePath;
 import com.inductiveautomation.ignition.common.resourcecollection.ResourceType;
 import com.inductiveautomation.ignition.gateway.dataroutes.RequestContext;
@@ -11,6 +12,8 @@ import jakarta.servlet.http.HttpServletResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.util.Arrays;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -152,6 +155,41 @@ final class HandlerSupport {
         } catch (RuntimeException e) {
             logger.debug("auditChange failed: {}", e.toString());
         }
+    }
+
+    /**
+     * The signature to hand back after a write: that of the resource now on the gateway, but only while it
+     * still holds what this request wrote — the same data files, byte for byte, and the same value for each
+     * of {@code attributes}. Empty otherwise.
+     *
+     * <p>A write is pushed, then the resource is read again for its signature, and another user's write can
+     * land between the two. Their signature handed back as ours would let the next save pass {@code If-Match}
+     * and overwrite them with no conflict. Without a signature the client keeps the one it sent, so that next
+     * save is refused and the user sees the conflict. The platform's own modification attributes are not
+     * compared: they change on every push.</p>
+     */
+    static Optional<String> signatureIfStillOurs(Optional<Resource> now, Resource pushed,
+                                                 Collection<String> attributes) {
+        if (now.isEmpty()) {
+            return Optional.empty();
+        }
+        Resource current = now.get();
+        if (!current.getDataKeys().equals(pushed.getDataKeys())) {
+            return Optional.empty();
+        }
+        for (String key : pushed.getDataKeys()) {
+            byte[] mine = pushed.getData(key).map(b -> b.getBytes()).orElse(null);
+            byte[] theirs = current.getData(key).map(b -> b.getBytes()).orElse(null);
+            if (!Arrays.equals(mine, theirs)) {
+                return Optional.empty();
+            }
+        }
+        for (String name : attributes) {
+            if (!pushed.getAttribute(name).equals(current.getAttribute(name))) {
+                return Optional.empty();
+            }
+        }
+        return Optional.of(current.getResourceSignature().toString());
     }
 
     /** A resource signature as the {@code ETag} header value — quoted, per RFC 9110. */

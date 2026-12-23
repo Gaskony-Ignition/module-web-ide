@@ -237,6 +237,7 @@ validate_flows.py	a disabled named query is marked off in the tree, and the reso
 validate_flows.py	a settings save refused because another tab saved first says this tab's change was not kept
 validate_flows.py	a settings save started while another is on the wire waits for it, then writes the form as it is
 validate_flows.py	a traceback frame in the console opens that script with the caret on the frame's line
+validate_flows.py	after a refused settings save, this tab's next body save keeps the other user's text on the gateway
 validate_flows.py	audit: a Web Dev settings write through the IDE reaches the audit table as script-ide-write 'MODIFY config.json'
 validate_flows.py	audit: a delete through the IDE reaches the audit table as script-ide-write DELETE
 validate_flows.py	audit: a named query write through the IDE reaches the audit table as script-ide-write
@@ -245,6 +246,7 @@ validate_flows.py	audit: a resource zip import through the IDE reaches the audit
 validate_flows.py	results: dragging a column's resize handle widens that column by about the drag distance
 validate_flows.py	save: a script that does not parse raises its own bar, and writes nothing yet
 validate_flows.py	save: a second Ctrl+S while the first is on the wire waits for it: no conflict, the second text on disk, a clean tab
+validate_flows.py	save: another user's save that lands while mine is on the gateway is not overwritten by my next save (the conflict dialog, their text kept)
 validate_flows.py	save: changing a function other files call raises the bar naming the call sites, and writes nothing
 validate_flows.py	save: code that parses again on the last keystroke is written, with no does-not-parse bar
 validate_flows.py	save: code that stopped parsing on the last keystroke still raises the does-not-parse bar, and writes nothing
