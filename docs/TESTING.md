@@ -65,6 +65,9 @@ Beyond that:
   `MySQL_QB_Test` or `MSSQL_QB_Test` for the other dialects, which also run the Refresh tables checks), the
   `Template` project, and `docker exec` access. It creates and deletes temporary gateway users and edits
   `policy.properties` then restores it.
+- `live-query-browser-mysql` needs two datasources on one MySQL database, `MySQL_QB_Test` and `MySQL_QB_Multi`, the
+  second with `allowMultiQueries=true` on its connect URL. `docker_rig.py` makes both on a throwaway MySQL
+  (`qb-mysql-<rig>`) with the MariaDB driver the stock image ships. It creates and drops only `scriptide_qbm_*` tables.
 - `live-console` needs a mutable project and writes then deletes the library module `e2e_run.runfile_probe`.
 - `live-tests-panel` needs the same, plus the `default` tag provider, `Postgres_Test` with the `oi_customer` table, and
   `docker exec` on the rig's Postgres (`qb-postgres-<rig>`). It writes then deletes `e2e_run.test_framework`, the tag
@@ -380,8 +383,8 @@ the result.
 | Scripts tree: right-click menu, F2, Delete, arrow keys | Web page | `scripts/testing/validate_shell.py`, scripts tree: right-click lists New, Rename, Delete, then Export and Import | live-shell |
 | Named Queries tree: right-click menu, F2 on a folder renames it | Web page | `scripts/testing/validate_shell.py`, named queries tree: F2 on a folder renames it, and the query's files move on the gateway | live-shell |
 | Web Dev tree: right-click menu, Delete asks then removes the endpoint | Web page | `scripts/testing/validate_shell.py`, Web Dev tree: Delete on an endpoint asks, and confirming removes it from the gateway | live-shell |
-| Query Browser (MySQL): a multi-statement batch with allowMultiQueries=true | Web page | uncovered: needs a second connect URL on the same named datasource | |
-| Query Browser (MySQL): an uncommitted START TRANSACTION; UPDATE is rolled back | Web page | uncovered: needs allowMultiQueries=true on the connect URL to send as one batch | |
+| Query Browser (MySQL): a multi-statement batch with allowMultiQueries=true | Web page | `scripts/testing/validate_query_browser_mysql.py`, MySQL: with allowMultiQueries=true a ';'-separated batch runs both statements, SELECT then UPDATE, where the same batch without it is one SQL error | live-query-browser-mysql |
+| Query Browser (MySQL): an uncommitted START TRANSACTION; UPDATE is rolled back | Web page | `scripts/testing/validate_query_browser_mysql.py`, MySQL: an uncommitted START TRANSACTION; UPDATE completes and is rolled back: the row is unchanged and no transaction is left open on the server (only PostgreSQL also reports it) | live-query-browser-mysql |
 | Save: Show the call sites (the call-sites bar) | Web page | `scripts/testing/validate_flows.py`, Show the call sites opens the search view listing the caller | live-flows |
 | Save: Save anyway on the call-sites bar | Web page | `scripts/testing/validate_flows.py`, Save anyway on the call-sites bar writes the script | live-flows |
 | Save: Keep editing and Save anyway on the does-not-parse bar | Web page | `scripts/testing/validate_flows.py`, Save anyway on the does-not-parse bar writes the broken script as it is | live-flows |
@@ -420,6 +423,7 @@ Run from the repo root. Each needs the gateway setup above. `modules/test-mark.s
 | live-terminal | `SI_GATEWAY_CONFIG=$PWD/scripts/testing/config.local.json PLAYWRIGHT_BROWSERS_PATH=$HOME/.cache/ms-playwright scripts/testing/.venv/bin/python scripts/testing/validate_terminal.py` |
 | live-editor-library | `SI_GATEWAY_CONFIG=$PWD/scripts/testing/config.local.json PLAYWRIGHT_BROWSERS_PATH=$HOME/.cache/ms-playwright scripts/testing/.venv/bin/python scripts/testing/validate_editor_library.py` |
 | live-editor-buffer | `SI_GATEWAY_CONFIG=$PWD/scripts/testing/config.local.json PLAYWRIGHT_BROWSERS_PATH=$HOME/.cache/ms-playwright scripts/testing/.venv/bin/python scripts/testing/validate_editor_buffer.py` |
+| live-query-browser-mysql | `SI_GATEWAY_CONFIG=$PWD/scripts/testing/config.local.json PLAYWRIGHT_BROWSERS_PATH=$HOME/.cache/ms-playwright scripts/testing/.venv/bin/python scripts/testing/validate_query_browser_mysql.py` |
 | live-release | `SI_SIGNED_MODL="$(echo build/WebIDE-*[0-9].modl)" python3 scripts/testing/run_live.py` |
 
 ### Controls by label
@@ -472,9 +476,9 @@ Every static `aria-label` and `title` in `web/src`, by the name a person or a te
 `-Dignition.allowunsignedmodules=true`, puts the module in `user-lib/modules` and `data/modules.json`, restarts, clicks
 through the commissioning page (Trust Unsigned Module; Web IDE is a free module, so there is no licence step) with
 Playwright, adds the stub projects `Template` and `Other` and the policy folder, starts a throwaway Postgres
-(`qb-postgres-scriptide`, with `oi_customer`), runs `rig_setup_gateway.py` (datasources `Postgres_Test` and
-`Postgres_Faulted`, the `temp` user source and an Administrator `admin`), and writes `scripts/testing/config.local.json`
-with generated passwords (it is gitignored, mode 600, and nothing prints a password). `docker_rig.py down` removes both
+(`qb-postgres-scriptide`, with `oi_customer`) and a throwaway MySQL (`qb-mysql-scriptide`), runs `rig_setup_gateway.py` (datasources `Postgres_Test`,
+`Postgres_Faulted`, `MySQL_QB_Test` and `MySQL_QB_Multi`, the `temp` user source and an Administrator `admin`), and writes `scripts/testing/config.local.json`
+with generated passwords (it is gitignored, mode 600, and nothing prints a password). `docker_rig.py down` removes the
 containers and the network. No signing key is involved: the unsigned build is the only module it loads. A
 release run (`SI_SIGNED_MODL`, below) takes the signed file instead and installs it another way. One gateway at
 a time; `DOCKER_RIG_NAME` and `DOCKER_RIG_PORT` change the names and the port.

@@ -9,7 +9,9 @@ config that still holds the rig's own admin login. It:
      user in it, and points identity provider `default` at it, because validate_query_browser
      creates and deletes users in a source named `temp` and logs in through it;
   3. adds a database audit profile `rig_audit` (on Postgres_Test) as the gateway's audit profile;
-  4. writes the new admin password back into the config file.
+  4. writes the new admin password back into the config file;
+  5. when QB_MYSQL_HOST is set (docker_rig.py sets it), adds MySQL_QB_Test and MySQL_QB_Multi to that MySQL,
+     the second with allowMultiQueries=true on its connect URL, for validate_query_browser_mysql.py.
 
 The Postgres password comes in as QB_PG_PASSWORD, never as an argument or a printed value.
 """
@@ -31,6 +33,8 @@ PG_HOST = os.environ["QB_PG_HOST"]
 PG_PASSWORD = os.environ["QB_PG_PASSWORD"]
 PG_USER = os.environ.get("QB_PG_USER", "qb")
 PG_DB = os.environ.get("QB_PG_DB", "qbtest")
+MY_HOST = os.environ.get("QB_MYSQL_HOST")
+MY_PASSWORD = os.environ.get("QB_MYSQL_PASSWORD", "")
 PROJECT = "Template"
 
 
@@ -143,6 +147,24 @@ def point_idp_at_temp(page):
     page.wait_for_timeout(2500)
 
 
+def add_mysql_datasources(page):
+    """Two datasources on one MySQL database, differing only in allowMultiQueries on the connect URL. The stock
+    image has no MySQL Connector/J, so they use the MariaDB driver it ships, which speaks to MySQL too."""
+    url = f"jdbc:mariadb://{MY_HOST}:3306/qbtest?allowPublicKeyRetrieval=true"
+    run_script(page, (
+        "system.db.addDatasource(jdbcDriver='MariaDB', name='MySQL_QB_Test', description='rig throwaway MySQL', "
+        "connectUrl=%r, username='qb', password=%r, validationQuery='SELECT 1')\n"
+        "system.db.addDatasource(jdbcDriver='MariaDB', name='MySQL_QB_Multi', description='rig throwaway MySQL, multi-statement', "
+        "connectUrl=%r, username='qb', password=%r, validationQuery='SELECT 1')\n"
+    ) % (url, MY_PASSWORD, url + "&allowMultiQueries=true", MY_PASSWORD))
+    for _ in range(12):
+        status = run_script(page, "print(sorted((r['Name'], r['Status']) for r in system.db.getConnections()))\n")
+        if "MySQL_QB_Test', u'Valid'" in status and "MySQL_QB_Multi', u'Valid'" in status:
+            return
+        page.wait_for_timeout(5000)
+    sys.exit("rig_setup_gateway: MySQL datasources not valid: " + status)
+
+
 def main():
     config = json.loads(CONFIG_FILE.read_text())
     # The `temp` source enforces password complexity the rig's own admin password
@@ -153,6 +175,8 @@ def main():
         page = browser.new_context().new_page()
         g.login(page)
         add_datasources(page)
+        if MY_HOST:
+            add_mysql_datasources(page)
         add_audit_profile(page)
         create_temp_source(page)
         create_admin(page, new_password)

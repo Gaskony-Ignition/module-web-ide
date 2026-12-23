@@ -10,7 +10,7 @@
   2. puts the .modl in user-lib/modules, lists it in data/modules.json and restarts, then clicks
      through the commissioning page's Trust Unsigned Module and licence steps with Playwright;
   3. adds the stub projects Template and Other and the module's policy folder;
-  4. starts a throwaway Postgres on its own network with the oi_customer table;
+  4. starts a throwaway Postgres on its own network with the oi_customer table, and a throwaway MySQL;
   5. runs rig_setup_gateway.py (datasources, the `temp` user source, an Administrator `admin`);
   6. writes scripts/testing/config.local.json, which is gitignored: it holds the generated passwords.
 
@@ -56,6 +56,8 @@ IMAGE = os.environ.get("IGNITION_IMAGE", "inductiveautomation/ignition:8.3.10")
 PG_IMAGE = os.environ.get("PG_IMAGE", "postgres:18.7-alpine")
 HOME = "/usr/local/bin/ignition"
 PG = NAME.replace("rig-", "qb-postgres-", 1) if NAME.startswith("rig-") else f"qb-postgres-{NAME}"
+MY = PG.replace("qb-postgres-", "qb-mysql-", 1)
+MY_IMAGE = os.environ.get("MYSQL_IMAGE", "mysql:8.4")
 NET = f"qbnet-{NAME}"
 URL = f"http://localhost:{PORT}"
 CONFIG = HERE / "config.local.json"
@@ -184,7 +186,7 @@ def gateway_user():
 
 
 def down():
-    sh("docker", "rm", "-f", NAME, PG, check=False)
+    sh("docker", "rm", "-f", NAME, PG, MY, check=False)
     sh("docker", "network", "rm", NET, check=False)
 
 
@@ -196,6 +198,7 @@ def up(modl: Path, signed: bool = False):
     down()
     admin_pw = secrets.token_urlsafe(15)
     pg_pw = secrets.token_urlsafe(18)
+    my_pw = secrets.token_urlsafe(18)
     sh("docker", "run", "-d", "--name", NAME, "-p", f"{PORT}:8088", "-m", "3g",
        "-e", "ACCEPT_IGNITION_EULA=Y", "-e", "GATEWAY_ADMIN_USERNAME=admin",
        "-e", f"GATEWAY_ADMIN_PASSWORD={admin_pw}", "-e", "IGNITION_EDITION=standard", "-e", "TZ=UTC",
@@ -260,18 +263,33 @@ def up(modl: Path, signed: bool = False):
         time.sleep(1)
     sh("docker", "exec", PG, "psql", "-q", "-h", "127.0.0.1", "-U", "qb", "-d", "qbtest", "-c",
        "CREATE TABLE oi_customer (customer_code text PRIMARY KEY, customer_name text)")
+    # MySQL for the two MySQL-only Query Browser rows (validate_query_browser_mysql.py).
+    sh("docker", "run", "-d", "--name", MY, "--network", NET, "--memory", "768m",
+       "-e", f"MYSQL_ROOT_PASSWORD={my_pw}", "-e", "MYSQL_DATABASE=qbtest", "-e", "MYSQL_USER=qb",
+       "-e", f"MYSQL_PASSWORD={my_pw}", MY_IMAGE)
+    for _ in range(90):
+        # Over TCP as qb, for the same reason as Postgres: the entrypoint's temporary server answers the socket only.
+        if subprocess.run(["docker", "exec", "-e", f"MYSQL_PWD={my_pw}", MY, "mysql", "-h", "127.0.0.1", "-uqb",
+                           "qbtest", "-e", "SELECT 1"], capture_output=True).returncode == 0:
+            break
+        time.sleep(2)
+    else:
+        raise SystemExit(f"{MY} never answered over TCP")
+    # PROCESS lets the MySQL suite read information_schema.innodb_trx: whether a transaction was left open.
+    sh("docker", "exec", MY, "sh", "-c", 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot -e "GRANT PROCESS ON *.* TO \'qb\'@\'%\'"')
 
     cfg = json.loads((HERE / "config.local.json.template").read_text())
     cfg.update(gateway_url=URL, gateway_url_alt=URL, container_name=NAME, username="admin",
                password=admin_pw, module_folder=str(modl.resolve().parent))
     CONFIG.write_text(json.dumps(cfg, indent=2))
     os.chmod(CONFIG, 0o600)
-    env = dict(os.environ, SI_GATEWAY_CONFIG=str(CONFIG), QB_PG_HOST=PG, QB_PG_PASSWORD=pg_pw)
+    env = dict(os.environ, SI_GATEWAY_CONFIG=str(CONFIG), QB_PG_HOST=PG, QB_PG_PASSWORD=pg_pw,
+               QB_MYSQL_HOST=MY, QB_MYSQL_PASSWORD=my_pw)
     r = subprocess.run([sys.executable, str(HERE / "rig_setup_gateway.py")], env=env, text=True,
                        capture_output=True, timeout=600)
-    print(r.stdout.replace(pg_pw, "***").replace(admin_pw, "***").strip())
+    print(r.stdout.replace(pg_pw, "***").replace(my_pw, "***").replace(admin_pw, "***").strip())
     if r.returncode != 0:
-        print(r.stderr.replace(pg_pw, "***").replace(admin_pw, "***")[-800:], file=sys.stderr)
+        print(r.stderr.replace(pg_pw, "***").replace(my_pw, "***").replace(admin_pw, "***")[-800:], file=sys.stderr)
         raise SystemExit("rig_setup_gateway.py failed; the rig is left running to inspect")
     print(f"rig ready at {URL}; config written to {CONFIG.name} (remove the rig with: docker_rig.py down)")
 
