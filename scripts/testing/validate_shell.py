@@ -371,18 +371,20 @@ def checks(browser, context, page, session, frames, csrf, project):
         until(page, lambda: pull.count() == 1, 60)
         if pull.count():
             pull.click()
-    until(page, lambda: "z = 99" in page.locator(".cm-content").first.inner_text(), 10)
+    until(page, lambda: "z = 99" in page.locator(".cm-content").first.inner_text() and pull.count() == 0, 10)
     record("pull: a script changed on the gateway offers Pull, and pulling puts the new text in the editor",
            "z = 99" in page.locator(".cm-content").first.inner_text() and pull.count() == 0,
            page.locator(".cm-content").first.inner_text()[:60])
 
     # ---- controls known by a label or a tooltip -------------------------------------------------------------------------
-    page.keyboard.press("Control+j")
     panel_tabs = page.get_by_role("tablist", name="Panel views")
+    if panel_tabs.count() == 0:
+        page.keyboard.press("Control+j")
     record("panel: its tab strip is the 'Panel views' list with Problems, Terminal and Tests",
-           panel_tabs.count() == 1 and [t.inner_text() for t in panel_tabs.get_by_role("tab").all()][:3]
-           == ["Problems", "Terminal", "Tests"])
-    page.keyboard.press("Control+j")
+           panel_tabs.count() == 1 and [t.inner_text().title() for t in panel_tabs.get_by_role("tab").all()][:3]
+           == ["Problems", "Terminal", "Tests"],
+           [t.inner_text() for t in panel_tabs.get_by_role("tab").all()] if panel_tabs.count() else "no tablist")
+    page.keyboard.press("Control+j")  # the panel was open when this began? then it is shut now; either way is fine
     record("labels: the tab strip, the status bar and the header say what they are",
            page.get_by_label("Open documents").count() == 1
            and page.get_by_title("Signed in as").inner_text() == session["username"]
@@ -521,8 +523,10 @@ def checks(browser, context, page, session, frames, csrf, project):
     clear_nq(paget)
 
     # toolbars: the occasional controls are behind More, and the toolbar stays on one row
+    # Items differ in height, so compare their vertical CENTRES: a wrapped row is a whole control-height lower.
     one_row = """(sel) => { const t = document.querySelector(sel); const kids = [...t.children].filter(e => e.offsetParent);
-        return {rows: new Set(kids.map(e => e.offsetTop)).size, controls: kids.length}; }"""
+        const mid = kids.map(e => { const b = e.getBoundingClientRect(); return b.top + b.height / 2; });
+        return {rows: Math.max(...mid) - Math.min(...mid) < 12 ? 1 : 2, controls: kids.length}; }"""
     paget.locator('.activity-item[aria-label="Script Console"]').click()
     paget.wait_for_selector(".console-toolbar", timeout=15000)
     shape = paget.evaluate(one_row, ".console-toolbar")
@@ -546,8 +550,10 @@ def checks(browser, context, page, session, frames, csrf, project):
     paget.locator(".console-editor .cm-content").click()
     paget.keyboard.press("Control+a")
     paget.keyboard.type("print 'about to clear'")
+    paget.wait_for_timeout(1200)  # CodeMirror merges edits within a moment into one undo step
     toolbar_more(paget, "More console actions", "Clear script")
     cleared = "about to clear" not in paget.locator(".console-editor .cm-content").inner_text()
+    paget.locator(".console-editor .cm-content").click()
     paget.keyboard.press("Control+z")
     undone = "about to clear" in paget.locator(".console-editor .cm-content").inner_text()
     record("console: Clear script empties the buffer and Ctrl+Z brings it back", cleared and undone, [cleared, undone])
