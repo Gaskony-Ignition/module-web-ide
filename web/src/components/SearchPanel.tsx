@@ -259,8 +259,8 @@ export default function SearchPanel({
             type="search"
             value={query}
             spellCheck={false}
-            placeholder="Search the project library"
-            aria-label="Search the project library"
+            placeholder="Search scripts, Web Dev and named queries"
+            aria-label="Search scripts, Web Dev and named queries"
             onChange={(event) => setQuery(event.target.value)}
           />
         </div>

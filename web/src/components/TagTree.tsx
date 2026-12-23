@@ -95,6 +95,15 @@ const NEW_ATOMIC: Array<{ label: string; config: Record<string, unknown> }> = [
 
 const COLLISIONS: TagCollision[] = ['Abort', 'Overwrite', 'Rename', 'Ignore', 'MergeOverwrite'];
 
+/** What each collision policy does, in the words a person would use for it. */
+const COLLISION_LABELS: Record<TagCollision, string> = {
+  Abort: 'Stop, and change nothing',
+  Overwrite: 'Replace the existing tag',
+  Rename: 'Keep both (the new tag gets a new name)',
+  Ignore: 'Skip tags that already exist',
+  MergeOverwrite: 'Merge into the existing tag (the imported values win)',
+};
+
 const TYPES_FOLDER = '_types_';
 
 export function joinTagPath(parent: string, name: string): string {
@@ -1015,7 +1024,12 @@ export default function TagTree({
       {prompt?.kind === 'import' && (
         <TagNameDialog
           title={`Import ${prompt.fileName} into ${tagLabel(prompt.folder)}`}
-          choice={{ label: 'If a tag already exists', options: COLLISIONS, initial: 'Abort' }}
+          choice={{
+            label: 'If a tag already exists',
+            options: COLLISIONS,
+            initial: 'Abort',
+            labels: COLLISION_LABELS,
+          }}
           submitLabel={busy ? 'Importing…' : 'Import'}
           busy={busy}
           error={promptError}

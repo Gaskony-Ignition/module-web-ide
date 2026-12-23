@@ -303,7 +303,7 @@ def t_navigation(page, wire):
     page.keyboard.press("Control+Shift+F")
     sp = page.locator(".search-panel")
     expect("search: Ctrl+Shift+F opens the search rail", [sp.count(), page.locator(".rail-title").inner_text().lower()], [1, "search"])
-    sp.get_by_label("Search the project library").fill("compute_total")
+    sp.get_by_label("Search scripts, Web Dev and named queries").fill("compute_total")
     page.keyboard.press("Enter")
     sp.locator(".search-panel-hit").first.wait_for()
     files = sp.locator(".search-panel-file").all_inner_texts()
@@ -340,7 +340,7 @@ def t_navigation(page, wire):
            sp.locator(".search-panel-text", has_text="never_called").count() >= 1, True)
 
     # ---- replace all ----
-    sp.get_by_label("Search the project library").fill("OLDNAME")
+    sp.get_by_label("Search scripts, Web Dev and named queries").fill("OLDNAME")
     page.keyboard.press("Enter")
     sp.locator(".search-panel-hit").first.wait_for()
     sp.get_by_label("Replace with").fill("NEWNAME")

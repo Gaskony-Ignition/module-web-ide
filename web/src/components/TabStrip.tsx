@@ -76,7 +76,7 @@ export default function TabStrip({
           tab sits in the normal Tab sequence, VS Code style), so this names
           the group instead and marks the open tab with aria-current, the
           same convention FileTree uses for the selected row. */}
-      <div className="tab-strip" aria-label="Open scripts">
+      <div className="tab-strip" aria-label="Open documents">
       {docs.map((doc) => {
         const dirty = isDirty(doc);
         const stale = staleUris?.has(doc.uri) ?? false;
@@ -105,7 +105,7 @@ export default function TabStrip({
                   invisible to a screen reader and to a test query alike. */}
               {dirty && (
                 <span className="tab-dirty" aria-label="unsaved changes" title="Unsaved changes">
-                  •
+                  ●
                 </span>
               )}
               <PresenceBadge peers={presence?.get(doc.uri) ?? []} />

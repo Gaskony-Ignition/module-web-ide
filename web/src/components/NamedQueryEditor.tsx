@@ -519,7 +519,7 @@ function ParameterTable({
                             aria-label={`Remove parameter ${index + 1}`}
                             onClick={() => onChange(parameters.filter((_, i) => i !== index))}
                           >
-                            ✕
+                            ×
                           </button>
                         </>
                       )}

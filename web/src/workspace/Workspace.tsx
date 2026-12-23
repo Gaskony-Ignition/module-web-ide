@@ -3024,8 +3024,8 @@ export default function Workspace({ session }: WorkspaceProps) {
                   <div className="workspace-signedout-text">
                     <strong>Other files call into {impactWarning.label}.</strong>{' '}
                     {impactWarning.detail} Matched by NAME, so an unrelated
-                    member spelled the same is included — read the list, do not
-                    trust the count.
+                    member that only shares the name is included — check each
+                    call site before relying on the count.
                   </div>
                   <button
                     type="button"
@@ -3138,7 +3138,7 @@ export default function Workspace({ session }: WorkspaceProps) {
                     onClick={() => setSignedOut(null)}
                     aria-label="Dismiss"
                   >
-                    ✕
+                    ×
                   </button>
                 </div>
               )}
@@ -3177,7 +3177,7 @@ export default function Workspace({ session }: WorkspaceProps) {
                           onClick={() => dropSuggestion(suggestion.statement)}
                           aria-label={`Dismiss the suggestion for ${suggestion.name}`}
                         >
-                          ✕
+                          ×
                         </button>
                       </li>
                     ))}
@@ -3188,7 +3188,7 @@ export default function Workspace({ session }: WorkspaceProps) {
                     onClick={() => setImportSuggestions(null)}
                     aria-label="Dismiss all suggestions"
                   >
-                    ✕
+                    ×
                   </button>
                 </div>
               )}
@@ -3231,14 +3231,6 @@ export default function Workspace({ session }: WorkspaceProps) {
                   readOnly={!activeWritable}
                   saving={savingAttrs}
                   typeId={activeEntry?.typeId}
-                  unconfigurableReason={
-                    activeEntry?.typeId === 'tag-change'
-                      ? 'Tag Change settings are not editable here yet — the Designer\'s tag-path '
-                        + 'list has not been measured, and writing a guessed key would put a value '
-                        + 'on the gateway that the Designer never reads. Configure it in the '
-                        + 'Designer; the script body is fully editable here.'
-                      : undefined
-                  }
                 />
               )}
     </>

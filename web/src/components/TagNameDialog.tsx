@@ -23,7 +23,8 @@ export interface TagNameDialogProps {
     validate?: (value: string) => string | null;
     hint?: ReactNode;
   };
-  choice?: { label: string; options: string[]; initial?: string };
+  /** `labels` maps an option's value to the words shown; the value still goes to the gateway. */
+  choice?: { label: string; options: string[]; initial?: string; labels?: Record<string, string> };
   submitLabel: string;
   busy?: boolean;
   error?: string | null;
@@ -106,7 +107,9 @@ export default function TagNameDialog({
               disabled={busy || choice.options.length === 0}
             >
               {choice.options.length === 0 && <option value="">None available</option>}
-              {choice.options.map((option) => <option key={option} value={option}>{option}</option>)}
+              {choice.options.map((option) => (
+                <option key={option} value={option}>{choice.labels?.[option] ?? option}</option>
+              ))}
             </select>
           </>
         )}

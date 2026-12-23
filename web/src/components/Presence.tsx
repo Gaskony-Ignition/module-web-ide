@@ -12,7 +12,7 @@
  * Neither of them blocks anything. See `api/presence.ts` for why this is a
  * warning and not a lock.
  */
-import { describeCrowd, describePeer, peerName, type Peer } from '../api/presence';
+import { describeCrowd, peerName, type Peer } from '../api/presence';
 import './Presence.css';
 
 /** The letter in the badge: a person's initial, or a dot where there is no name. */
@@ -95,34 +95,6 @@ export function PresenceBar({ peers, designerFeed }: PresenceBarProps) {
         </span>
       )}
     </div>
-  );
-}
-
-/**
- * The same information as a list, for the status footer's popover.
- *
- * Exported separately because the footer shows presence for the whole PROJECT,
- * not for one file: someone in the Designer who has opened nothing yet is worth
- * knowing about and belongs to no file at all.
- */
-export function PresenceList({ peers }: { peers: Peer[] }) {
-  if (peers.length === 0) {
-    return <p className="presence-empty muted">Nobody else has this project open.</p>;
-  }
-  return (
-    <ul className="presence-list">
-      {peers.map((peer, index) => (
-        <li key={`${peer.kind}:${peer.host}:${peer.username}:${index}`}>
-          <span className={`presence-dot is-${peer.kind}`}>{initial(peer)}</span>
-          <span className="presence-who">{describePeer(peer)}</span>
-          <span className="presence-what muted">
-            {peer.resources.length === 0
-              ? 'no script open'
-              : `${peer.resources.length} script${peer.resources.length === 1 ? '' : 's'} open`}
-          </span>
-        </li>
-      ))}
-    </ul>
   );
 }
 

@@ -49,6 +49,8 @@ export default function NewScriptDialog({
   onCancel,
 }: NewScriptDialogProps) {
   const isLibrary = typeId === 'script-python';
+  // A Web Dev entry is an endpoint, not a script: it is named by the URL it answers.
+  const isWebDev = typeId === 'resources';
   const [name, setName] = useState('');
   /**
    * Library scripts only.
@@ -92,7 +94,9 @@ export default function NewScriptDialog({
   return (
     <Dialog backdropClass="newscript-backdrop" dialogClass="newscript-dialog"
             label="New script" onClose={onCancel} labelledBy="newscript-title" closeOnBackdrop={false} asForm onSubmit={submit}>
-        <h2 id="newscript-title">New {typeLabel.toLowerCase()} script</h2>
+        <h2 id="newscript-title">
+          {isWebDev ? 'New web dev endpoint' : `New ${typeLabel.toLowerCase()} script`}
+        </h2>
         <label className="newscript-label" htmlFor="newscript-name">
           Name
         </label>
@@ -103,7 +107,7 @@ export default function NewScriptDialog({
           value={name}
           spellCheck={false}
           autoComplete="off"
-          placeholder={isLibrary ? 'util/helpers' : 'MyHandler'}
+          placeholder={isLibrary ? 'util/helpers' : isWebDev ? 'my_endpoint' : 'MyHandler'}
           aria-describedby="newscript-hint"
           aria-invalid={problem ? 'true' : undefined}
           onChange={(event) => setName(event.target.value)}
@@ -114,6 +118,12 @@ export default function NewScriptDialog({
             <>
               Use <code>/</code> for packages — <code>util/helpers</code> becomes{' '}
               <code>project.util.helpers</code>.
+            </>
+          ) : isWebDev ? (
+            <>
+              The name is the endpoint&apos;s address under <code>/system/webdev/</code>. It
+              starts with a <code>doGet</code> handler; add <code>doPost</code> and the other
+              methods from the endpoint in the tree afterwards.
             </>
           ) : (
             <>

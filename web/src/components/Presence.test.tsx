@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { PresenceBadge, PresenceBar, PresenceList } from './Presence';
+import { PresenceBadge, PresenceBar } from './Presence';
 import type { Peer } from '../api/presence';
 
 function peer(over: Partial<Peer> = {}): Peer {
@@ -67,24 +67,5 @@ describe('PresenceBar', () => {
   it('does not add the caveat when the only peers are other browsers', () => {
     render(<PresenceBar peers={[peer({ kind: 'ide' })]} designerFeed={false} />);
     expect(screen.queryByText(/sessions only/)).not.toBeInTheDocument();
-  });
-});
-
-describe('PresenceList', () => {
-  it('says so when the project is empty rather than rendering a blank box', () => {
-    render(<PresenceList peers={[]} />);
-    expect(screen.getByText(/Nobody else has this project open/)).toBeInTheDocument();
-  });
-
-  it('counts a session with nothing open as exactly that', () => {
-    // A Designer open on a project having opened no script is invisible to the
-    // per-file feed and still worth knowing about.
-    render(<PresenceList peers={[peer({ resources: [] })]} />);
-    expect(screen.getByText('no script open')).toBeInTheDocument();
-  });
-
-  it('counts open scripts with the right plural', () => {
-    render(<PresenceList peers={[peer({ resources: ['a', 'b'] })]} />);
-    expect(screen.getByText('2 scripts open')).toBeInTheDocument();
   });
 });
