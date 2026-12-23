@@ -19,6 +19,7 @@ import json
 import os
 import re
 import sys
+import time
 import urllib.parse as up
 
 from run_suite_common import (CONTAINER, GATEWAY_URL, SPA, api, delete_script, docker, finish,
@@ -135,9 +136,12 @@ def checks(context, page, frames, csrf, project):
         edit(page, "def f(a, b): return a")
         page.keyboard.press("Control+s")
         bar = page.locator(".workspace-savewarn", has_text="Other files call into")
-        asked = until(page, lambda: bar.count() == 1, 20)
+        # The call-site lookup is the language server's first reference search on a cold gateway; wait for it
+        # (it answers, then the bar is raised) rather than judging a save that is still being checked.
+        t_bar = time.time()
+        asked = until(page, lambda: bar.count() == 1, 90)
         record("save: changing a function other files call raises the bar naming the call sites, and writes nothing",
-               bool(asked) and disk(project, callee_rel) == "def f(a):\n\treturn a\n", disk(project, callee_rel))
+               bool(asked) and disk(project, callee_rel) == "def f(a):\n\treturn a\n", [disk(project, callee_rel), round(time.time() - t_bar, 1)])
         if asked and act("call-sites"):
             bar.get_by_role("button", name="Show the call sites").click()
         hit = page.locator(".search-panel-file", has_text="caller")
