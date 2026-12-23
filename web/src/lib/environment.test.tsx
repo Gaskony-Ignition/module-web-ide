@@ -63,4 +63,15 @@ describe('production confirmation', () => {
     await expect(first).resolves.toBe(false);
     expect(productionUnconfirmed()).toBe(true);
   });
+
+  it('a second ask while the question is open shares its answer: both resolve, one dialog', async () => {
+    render(<ProductionGate />);
+    setEnvironmentFromSession({ ...base, gatewayName: 'Plant2', production: true });
+    let a: Promise<boolean> = Promise.resolve(false);
+    let b: Promise<boolean> = Promise.resolve(false);
+    act(() => { a = confirmProduction(); b = confirmProduction(); });
+    expect(screen.getAllByRole('alertdialog')).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Continue on production' }));
+    await expect(Promise.all([a, b])).resolves.toEqual([true, true]);
+  });
 });

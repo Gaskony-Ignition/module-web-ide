@@ -92,7 +92,7 @@ it (Escape first closes an open Find/Replace panel, if one is open).
 
 Download the signed `.modl` from the
 [latest release](https://github.com/Gaskony-Ignition/module-web-ide/releases),
-install it through the gateway's **Config → Modules → Install or Upgrade Module**,
+install it through the gateway's **Platform → System → Modules → Install or Upgrade Module**,
 and restart the gateway — a newly installed module reports
 `INACTIVE. PENDING RESTART` until you do.
 

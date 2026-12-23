@@ -185,6 +185,31 @@ class ExecutionServiceTest {
     }
 
     @Test
+    @DisplayName("a second Stop does not stack another repeater")
+    void stopsDoNotStackRepeaters() throws Exception {
+        java.util.concurrent.atomic.AtomicInteger calls = new java.util.concurrent.atomic.AtomicInteger();
+        SpinRunner runner = new SpinRunner();
+        // A script no interrupt ever reaches: every delivery is counted and none lands.
+        ExecutionService service = new ExecutionService(project -> runner, tid -> calls.incrementAndGet());
+        try {
+            CompletableFuture<PrivateStateRunner.Outcome> done = new CompletableFuture<>();
+            service.submit("e5", "P", "x", "<f>", null, "u", "s5",
+                () -> { }, (stream, text) -> { }, done::complete);
+            assertThat(runner.entered.await(5, TimeUnit.SECONDS)).isTrue();
+            service.requestStop("e5");
+            service.requestStop("e5");
+            service.requestStop("e5");
+            Thread.sleep(1_000);
+            // Three requests, then one repeater every 250 ms: about 3 + 4. Three repeaters would be about 15.
+            assertThat(calls.get()).isLessThanOrEqualTo(9);
+            runner.interrupted = true;
+            done.get(5, TimeUnit.SECONDS);
+        } finally {
+            service.shutdown();
+        }
+    }
+
+    @Test
     @DisplayName("a session may only have one script in flight")
     void refusesASecondRunOnTheSameSession() throws Exception {
         SpinRunner runner = new SpinRunner();

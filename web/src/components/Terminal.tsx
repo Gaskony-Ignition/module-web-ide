@@ -210,7 +210,7 @@ export default function TerminalView({ csrfToken, canOpen, onExit }: TerminalVie
     void confirmProduction().then((ok) => {
       if (gone) return;
       if (!ok) {
-        setError('Not opened: production gateway not confirmed. Use the panel\u2019s \u271A button to try again.');
+        setError('Not opened: production gateway not confirmed. Use the panel\u2019s New terminal (+) button to try again.');
         setStatus('ended');
         return;
       }
@@ -264,7 +264,7 @@ export default function TerminalView({ csrfToken, canOpen, onExit }: TerminalVie
       )}
       {status === 'ended' && !error && (
         <p className="terminal-notice">
-          This shell has ended. Use the panel&apos;s ✚ button for a new one.
+          This shell has ended. Use the panel&apos;s New terminal (+) button for a new one.
         </p>
       )}
       <div className="terminal-host" ref={hostRef} />

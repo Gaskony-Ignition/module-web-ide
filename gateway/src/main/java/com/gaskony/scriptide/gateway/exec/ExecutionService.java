@@ -341,23 +341,26 @@ public final class ExecutionService {
         // for ever. Measured: about one Stop in a hundred, sent a few ms after `started`, ended no
         // busy loop in 30 s. Re-sending is harmless to a script that has already stopped, because
         // the entry is gone by then and the task ends.
-        AtomicReference<ScheduledFuture<?>> again = new AtomicReference<>();
-        execution.repeater = watchdog.scheduleWithFixedDelay(() -> {
-            RunningExecution still = running.get(executionId);
-            if (still == null || still.abandoned || still.bodyDone) {
-                ScheduledFuture<?> me = again.get();
-                if (me != null) {
-                    me.cancel(false);
-                }
-                return;
+        // ONE repeater per execution: a second Stop must not stack another.
+        synchronized (execution) {
+            if (execution.repeater == null) {
+                execution.repeater = watchdog.scheduleWithFixedDelay(() -> {
+                    RunningExecution still = running.get(executionId);
+                    if (still == null || still.abandoned || still.bodyDone) {
+                        ScheduledFuture<?> me = execution.repeater;
+                        if (me != null) {
+                            me.cancel(false);
+                        }
+                        return;
+                    }
+                    try {
+                        jythonInterrupt.accept(thread.getId());
+                    } catch (RuntimeException e) {
+                        logger.debug("Repeat interrupt failed for {}: {}", executionId, e.getMessage());
+                    }
+                }, REDELIVER_INTERRUPT_MS, REDELIVER_INTERRUPT_MS, TimeUnit.MILLISECONDS);
             }
-            try {
-                jythonInterrupt.accept(thread.getId());
-            } catch (RuntimeException e) {
-                logger.debug("Repeat interrupt failed for {}: {}", executionId, e.getMessage());
-            }
-        }, REDELIVER_INTERRUPT_MS, REDELIVER_INTERRUPT_MS, TimeUnit.MILLISECONDS);
-        again.set(execution.repeater);
+        }
 
         // Steps 2 and 3 run on the watchdog so the caller's frame handler returns
         // immediately — the UI needs to say "Stopping…" now, not in 35 seconds.

@@ -70,6 +70,7 @@ function readConfirmed(name: string): boolean {
  */
 let asker: ((env: GatewayEnvironment) => Promise<boolean>) | null = null;
 let confirmedFor: string | null = null;
+let asking: Promise<boolean> | null = null;
 
 export function registerProductionAsker(
   fn: ((env: GatewayEnvironment) => Promise<boolean>) | null
@@ -84,25 +85,35 @@ export function registerProductionAsker(
  * not interrupted. A convenience for the person at the keyboard, not a gate —
  * the server enforces nothing extra.
  */
-export async function confirmProduction(): Promise<boolean> {
+export function confirmProduction(): Promise<boolean> {
   const env = current;
   if (!env.production || !asker) {
-    return true;
+    return Promise.resolve(true);
   }
   const key = env.gatewayName || 'gateway';
   if (confirmedFor === key || readConfirmed(key)) {
-    return true;
+    return Promise.resolve(true);
   }
-  const ok = await asker(env);
-  if (ok) {
-    confirmedFor = key;
-    try {
-      window.sessionStorage.setItem(CONFIRM_KEY, key);
-    } catch {
-      /* private window: the in-memory flag still holds for this page */
+  // A second ask while the question is already on screen is the same question: share its answer,
+  // so neither caller is left waiting on a promise nobody resolves.
+  if (asking) {
+    return asking;
+  }
+  const question = asker(env).then((ok) => {
+    if (ok) {
+      confirmedFor = key;
+      try {
+        window.sessionStorage.setItem(CONFIRM_KEY, key);
+      } catch {
+        /* private window: the in-memory flag still holds for this page */
+      }
     }
-  }
-  return ok;
+    return ok;
+  }).finally(() => {
+    asking = null;
+  });
+  asking = question;
+  return question;
 }
 
 /** True when the next run, query or shell would ask first. Synchronous, for guards. */
@@ -117,6 +128,7 @@ export function productionUnconfirmed(): boolean {
 /** Test seam: forget the remembered confirmation. */
 export function resetProductionConfirmation(): void {
   confirmedFor = null;
+  asking = null;
   try {
     window.sessionStorage.removeItem(CONFIRM_KEY);
   } catch {
