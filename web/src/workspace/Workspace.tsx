@@ -1844,11 +1844,22 @@ export default function Workspace({ session }: WorkspaceProps) {
       // last keystroke, which asked about valid code or let broken code through. If the verdict for this
       // text does not come, the last known one is all there is.
       let fatal: string | undefined = syntaxErrorsRef.current[uri];
+      // True when the save goes ahead without a verdict on this text: the language server is not
+      // connected, or did not answer in time. The "Saved" notice then says so.
+      let unchecked = false;
       if (!force && lsp && isPythonDoc(doc)) {
         // Ten seconds: a publish normally lands in milliseconds, but a language server busy with a
-        // reference search answers after it, and review 3 saw that take five.
+        // reference search answers after it, and review 3 saw that take five. The wait is shown, so a
+        // late verdict is not ten seconds of a Ctrl+S that seems to do nothing.
+        setNotice({ kind: 'info', text: `Checking that ${doc.label} parses before saving…` });
         const settled = await lsp.settledDiagnostics(lspUri(doc.project, doc.path, doc.scriptKey), 10_000);
-        if (settled) fatal = fatalOf(settled);
+        if (settled) {
+          fatal = fatalOf(settled);
+        } else {
+          unchecked = true;
+          fatal = syntaxErrorsRef.current[uri];
+        }
+        setNotice(null);
       }
       if (!force && fatal) {
         setSaveWarning({ uri, detail: fatal, label: doc.label });
@@ -1918,7 +1929,10 @@ export default function Workspace({ session }: WorkspaceProps) {
         // `ignition://<project>/<path>` on the wire and `project::path` here.
         lsp.didSave(lspUri(doc.project, doc.path, doc.scriptKey));
         setConflict(null);
-        setNotice({ kind: 'info', text: `Saved ${doc.label}.` });
+        setNotice(unchecked
+          ? { kind: 'error', text: `Saved ${doc.label} without a parse check: the language server did not `
+              + 'answer for this text, so whether it parses is not known.' }
+          : { kind: 'info', text: `Saved ${doc.label}.` });
         // ALWAYS re-read the tree, and always BEFORE this document leaves
         // `savingUris` — which is why it is awaited here rather than left to the
         // background poll.
@@ -4494,7 +4508,6 @@ function handlerStub(typeId: string): string {
   return HANDLER_STUBS[typeId] ?? '';
 }
 
-/** Human-readable text for anything thrown by the client. */
 /**
  * The first error among a document's diagnostics, as the does-not-parse question words it, or undefined.
  * Severity 1 is Error, and only the gateway's real Jython parser reports one for Python: a warning never
@@ -4505,6 +4518,7 @@ function fatalOf(diagnostics: LspDiagnostic[]): string | undefined {
   return fatal ? `${fatal.message} (line ${fatal.range.start.line + 1})` : undefined;
 }
 
+/** Human-readable text for anything thrown by the client. */
 function describe(e: unknown): string {
   if (e instanceof ApiError) return e.message;
   return e instanceof Error ? e.message : String(e);

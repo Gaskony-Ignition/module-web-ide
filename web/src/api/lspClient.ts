@@ -327,7 +327,7 @@ export class LspClient {
   /**
    * The diagnostics for the text the document holds NOW: at once if the last publish was for this
    * version, else when the publish for it arrives. Undefined if it has not arrived within `timeoutMs`,
-   * or the document is not tracked: the caller then has only the last known verdict to go on.
+   * the socket is not open, or the document is not tracked: the caller then has only the last known verdict to go on.
    *
    * For a save. Diagnostics trail the keystroke that caused them by a round trip, so the last known set
    * can describe the text before the last keystroke: a Ctrl+S straight after typing was judged on that,
@@ -337,6 +337,11 @@ export class LspClient {
     const document = this.documents.get(uri);
     if (!document) return Promise.resolve(undefined);
     const target = document.version;
+    // Disconnected, no publish is coming: waiting would only make every Ctrl+S after typing take the
+    // full timeout. A verdict already in for this version still counts.
+    if (this.transport.getStatus() !== 'open' && (this.diagnosticsVersion.get(uri) ?? 0) < target) {
+      return Promise.resolve(undefined);
+    }
     const caughtUp = () => (this.diagnosticsVersion.get(uri) ?? 0) >= target;
     if (caughtUp()) return Promise.resolve(this.lastDiagnostics.get(uri) ?? []);
     return new Promise((resolve) => {

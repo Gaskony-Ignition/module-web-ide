@@ -298,6 +298,18 @@ describe('the diagnostics a save is judged on', () => {
     await expect(client.settledDiagnostics(uri)).resolves.toEqual([]);
   });
 
+  it('does not wait when the socket is not open', async () => {
+    const { client } = connectedClient();
+    client.didOpen(uri, 'P', 'x = 1');
+    publish(1);
+    type(client);
+    FakeSocket.latest().drop();
+    let settled: unknown = 'pending';
+    void client.settledDiagnostics(uri).then((d) => { settled = d; });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(settled).toBeUndefined();
+  });
+
   it('gives up with undefined when the publish never comes', async () => {
     const { client } = connectedClient();
     client.didOpen(uri, 'P', 'x = 1');
