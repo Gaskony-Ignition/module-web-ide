@@ -21,11 +21,12 @@ allprojects {
     group = "com.gaskony"
 }
 
+// Two files per release from the same code and jars. The default build is the Ignition 8.3 file; -Ptarget2027 builds
+// the Ignition 2027 file (-Ptarget2027=false does not). A gateway refuses a module whose required version is another major.
+val target2027 = providers.gradleProperty("target2027").map { it != "false" }.getOrElse(false)
+
 ignitionModule {
-    // -Ptarget2027 builds the Ignition 2027 file: same source, required version 2027.2.0, its own name.
-    // The default build is the 8.3 file.
-    val target2027 = project.hasProperty("target2027")
-    fileName.set("WebIDE-${project.version}" + if (target2027) "-ignition2027" else "")
+    fileName.set("WebIDE-${project.version}" + (if (target2027) "-ignition2027" else ""))
     name.set("Web IDE")
     id.set("com.gaskony.scriptide")
     moduleVersion.set(project.version.toString())

@@ -4,7 +4,7 @@ Write Ignition scripts in a real editor, in the browser, against the live gatewa
 
 > **Not an Inductive Automation product, and not supported by Inductive Automation.** Independent work, largely built with AI tools and tested for one purpose on a limited subset of gateway versions and platforms. Take the ideas; fork and review it before it goes near production. Feedback is welcome in Issues; improvements are made where possible, but no support is guaranteed. [NOTICE.md](NOTICE.md) says more.
 
-**Module ID**: `com.gaskony.scriptide` · Ignition 8.3+
+**Module ID**: `com.gaskony.scriptide` · Ignition 8.3; 2027 beta
 
 ---
 
@@ -72,12 +72,12 @@ export.*
 | History | Per-user save history including the pre-edit version; unsaved buffers recovered after a crash or closed tab; console run history kept across restarts |
 | Safety rails | A save that fails to parse asks once; a save that removes or renames a function lists its call sites first |
 | Export/import | Designer-compatible resource zips, proven by round-tripping through the real Designer |
-| Split view | Two scripts side by side, either pane holding any open document |
+| Split view | Two scripts side by side |
 | Testing | Jython tests — decorators, twelve assertions, tag/query mocks, isolated per-run namespace — see [docs/TEST-FRAMEWORK.md](docs/TEST-FRAMEWORK.md) |
 | Authoring aids | Eighteen snippets, six new-script templates, organise imports, live tag/schema completion inside strings, seven AST-based style checks |
 | Console | ANSI colour, each run folds under its own header, export to a text file, optional timestamps |
 | Collaboration | Presence — who else has a file open, from another browser or the Designer — and read-only git status in the tree |
-| Chrome | A VS Code-shaped shell: activity bar, resizable side bar and outline, editor tabs for scripts, named queries, tags, the console and the Query Browser, and a bottom panel for problems, the terminal and tests |
+| Chrome | A VS Code-shaped shell: activity bar, side bar, outline, editor tabs and a bottom panel for problems, the terminal and tests |
 
 Breakpoint debugging is deliberately **not** included: the only serious Ignition
 debugger requires a running Designer, which defeats the point of a browser IDE.
@@ -94,39 +94,37 @@ install it through the gateway's **Platform → System → Modules → Install o
 and restart the gateway — a newly installed module reports
 `INACTIVE. PENDING RESTART` until you do.
 
-Each release has two files built from the same source. `WebIDE-x.y.z.modl` is for
-Ignition 8.3; `WebIDE-x.y.z-ignition2027.modl` is for Ignition 2027. Install the one
-that matches your gateway: the platform refuses a module whose required Ignition
-version is a different major ("requires Ignition 2027.2.0 and is not compatible with
-Ignition 8.3.10", and the reverse). To build them: `./gradlew zipModule` gives the
-8.3 file, `./gradlew zipModule -Ptarget2027` the 2027 file.
+`WebIDE-<version>.modl` is for Ignition 8.3, `WebIDE-<version>-ignition2027.modl`
+for Ignition 2027, Inductive Automation's beta, tested on 2027.2.0-beta4 only. Each
+gateway refuses the other.
 
 Then open **Web IDE** from the gateway's left-hand navigation. Sign in with an
 account holding the Administrator role to edit and run; any authenticated user
 gets navigation, completion and the problems list without the Run button.
 
-What you edit are the gateway's own project library scripts, saved byte for byte
-as the Designer saves them, so the two can be used on the same project without
-either one making noise in the other's diffs.
+You edit the gateway's own project library scripts, saved byte for byte as the
+Designer saves them, so both can work on one project without noise in each
+other's diffs.
 
 ---
 
 ## Requirements
 
-- Ignition **8.3.0+**
+- Ignition **8.3**, or the **2027 beta** with its own file
 - A Gateway account with the **Administrator** role to edit or run scripts.
 
 ## Security
 
 An Administrator using this module can do anything the Gateway JVM can do —
 the Designer's existing threat model, not a new one. See [SECURITY.md](SECURITY.md)
-for the full threat model, what is enforced, and how to turn execution or the
+for the threat model, what is enforced, and how to turn execution or the
 terminal off.
 
 ## Build
 
 ```bash
 ./gradlew clean build     # runs the frontend test suite too
+./gradlew build -Ptarget2027   # the Ignition 2027 file
 ```
 
 Requires JDK 17 and Node.js. Signing is skipped automatically when no keystore is
