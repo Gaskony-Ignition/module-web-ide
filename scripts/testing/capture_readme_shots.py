@@ -26,8 +26,11 @@ removes all of it afterwards.
 """
 import json
 import os
+import struct
+import subprocess
 import sys
 import urllib.parse
+import zlib
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from gateway_session import CONFIG, GATEWAY_URL, login          # noqa: E402
@@ -230,7 +233,25 @@ def shot(page, name, cut_above=None, cut_below=0):
         except Exception:
             clip = None
     page.screenshot(path=path, clip=clip)
+    stamp(path)
     print(f"  wrote {os.path.relpath(path, os.getcwd())}")
+
+
+# The commit the pictures were taken from, written into each PNG as a tEXt chunk. It records which build a
+# picture shows, and it means a picture retaken from a later build is a change git can see even when not one
+# pixel moved, so the README gate's dates follow the UI the picture was checked against.
+SOURCE = "Web IDE README screenshot, capture_readme_shots.py, commit " + subprocess.run(
+    ["git", "-C", HERE, "rev-parse", "--short=12", "HEAD"], capture_output=True, text=True).stdout.strip()
+
+
+def stamp(path):
+    with open(path, "rb") as f:
+        data = f.read()
+    body = b"Source\x00" + SOURCE.encode("latin-1")
+    chunk = struct.pack(">I", len(body)) + b"tEXt" + body + struct.pack(">I", zlib.crc32(b"tEXt" + body))
+    end_of_ihdr = 8 + 8 + 13 + 4    # signature, IHDR length and type, IHDR data, CRC
+    with open(path, "wb") as f:
+        f.write(data[:end_of_ihdr] + chunk + data[end_of_ihdr:])
 
 
 TAG_FOLDER = "[default]WebIDE_Line1"
