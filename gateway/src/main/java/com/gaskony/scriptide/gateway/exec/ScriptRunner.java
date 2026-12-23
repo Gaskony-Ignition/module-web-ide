@@ -50,4 +50,19 @@ public interface ScriptRunner {
      */
     PrivateStateRunner.Outcome run(String source, String fileName, PyObject locals,
                                    OutputListener listener);
+
+    /**
+     * As {@link #run}, and calls {@code bodyDone} the moment the script's own code has returned or
+     * thrown, before any clean-up that still runs Jython (the output flush, restoring the thread's
+     * frame state). The stop ladder uses it to stop re-sending a Stop: one sent after the script
+     * has ended can only land on that clean-up, or stay armed on the thread for the next run.
+     */
+    default PrivateStateRunner.Outcome run(String source, String fileName, PyObject locals,
+                                           OutputListener listener, Runnable bodyDone) {
+        try {
+            return run(source, fileName, locals, listener);
+        } finally {
+            bodyDone.run();
+        }
+    }
 }

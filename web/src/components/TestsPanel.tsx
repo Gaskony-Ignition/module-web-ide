@@ -20,6 +20,7 @@ import {
   type TestListing, type TestResult, type TestRun, type TestStatus,
 } from '../api/tests';
 import { IconPlay } from './Icons';
+import { confirmProduction } from '../lib/environment';
 import './TestsPanel.css';
 
 export interface TestsPanelProps {
@@ -129,6 +130,8 @@ export default function TestsPanel({
   }, [project, reload]);
 
   const start = useCallback(async (ids?: string[]) => {
+    // A test run executes on the gateway like any other run: on one marked production it asks first.
+    if (!(await confirmProduction())) return;
     setBusy(true);
     setError('');
     try {

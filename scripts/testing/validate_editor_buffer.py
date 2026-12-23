@@ -483,7 +483,10 @@ def t_sync(page, wire):
 
     # ---- drafts: edit, reload, Restore; edit, reload, Discard ----
     set_buffer(page, "x = 'unsaved draft'")
-    wait_for(lambda: page.evaluate("() => Object.keys(localStorage).some((k) => k.startsWith('scriptide.draft.'))"),
+    # The draft is written a moment after the edit, and an older one for this script may still be
+    # there: wait for THIS text, not for any draft, or the reload below races the write.
+    wait_for(lambda: page.evaluate("() => Object.keys(localStorage).filter((k) => k.startsWith('scriptide.draft.'))"
+                                   ".some((k) => (localStorage.getItem(k) || '').includes('unsaved draft'))"),
              "the unsaved buffer to be kept in the browser")
     on_disk = read_disk(PROJECT, f"{PKG}/scratch")
     reload_ide(page)

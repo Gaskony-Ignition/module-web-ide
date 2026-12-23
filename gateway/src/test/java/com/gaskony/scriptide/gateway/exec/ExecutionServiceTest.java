@@ -135,6 +135,56 @@ class ExecutionServiceTest {
     }
 
     @Test
+    @DisplayName("no Stop is sent at a thread once the script's own code has returned")
+    void noStopAfterTheBodyReturned() throws Exception {
+        java.util.concurrent.atomic.AtomicInteger calls = new java.util.concurrent.atomic.AtomicInteger();
+        java.util.concurrent.atomic.AtomicInteger callsWhenBodyEnded = new java.util.concurrent.atomic.AtomicInteger(-1);
+        java.util.concurrent.atomic.AtomicBoolean stop = new java.util.concurrent.atomic.AtomicBoolean();
+        CountDownLatch entered = new CountDownLatch(1);
+        ScriptRunner runner = new ScriptRunner() {
+            @Override
+            public PrivateStateRunner.Outcome run(String s, String f, PyObject l, OutputListener o) {
+                return run(s, f, l, o, () -> { });
+            }
+
+            @Override
+            public PrivateStateRunner.Outcome run(String s, String f, PyObject l, OutputListener o,
+                                                  Runnable bodyDone) {
+                entered.countDown();
+                while (!stop.get()) {
+                    Thread.onSpinWait();
+                }
+                bodyDone.run();
+                callsWhenBodyEnded.set(calls.get());
+                // The clean-up that still runs Jython after the script: a Stop landing here is the
+                // one that poisons the thread. Long enough for several repeats to have fired.
+                try {
+                    Thread.sleep(900);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+                return new PrivateStateRunner.Outcome("", "", false, null, true);
+            }
+        };
+        ExecutionService service = new ExecutionService(project -> runner, tid -> {
+            calls.incrementAndGet();
+            stop.set(true);
+        });
+        try {
+            CompletableFuture<PrivateStateRunner.Outcome> done = new CompletableFuture<>();
+            service.submit("e7", "P", "x", "<f>", null, "u", "s7",
+                () -> { }, (stream, text) -> { }, done::complete);
+            assertThat(entered.await(5, TimeUnit.SECONDS)).isTrue();
+            service.requestStop("e7");
+            done.get(5, TimeUnit.SECONDS);
+            assertThat(calls.get()).as("interrupts after the body returned")
+                .isEqualTo(callsWhenBodyEnded.get());
+        } finally {
+            service.shutdown();
+        }
+    }
+
+    @Test
     @DisplayName("a session may only have one script in flight")
     void refusesASecondRunOnTheSameSession() throws Exception {
         SpinRunner runner = new SpinRunner();

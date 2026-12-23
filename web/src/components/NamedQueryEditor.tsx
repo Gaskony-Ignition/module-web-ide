@@ -41,6 +41,7 @@ import {
   type TestRunValue,
 } from '../api/namedQueries';
 import { Traceback } from './ScriptConsole';
+import { confirmProduction } from '../lib/environment';
 import './NamedQueryEditor.css';
 
 /** Which tab is showing. `authoring` is the one the SQL buffer belongs to. */
@@ -624,6 +625,8 @@ function TestingPanel({
   const [failure, setFailure] = useState<string | null>(null);
 
   const run = useCallback(async () => {
+    // The test runs SQL on the gateway's database: on a production gateway it asks first.
+    if (!(await confirmProduction())) return;
     setRunning(true);
     setFailure(null);
     try {

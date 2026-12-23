@@ -43,6 +43,8 @@ describe('production confirmation', () => {
     act(() => { first = confirmProduction(); });
     const dialog = await screen.findByRole('alertdialog');
     expect(dialog.textContent).toContain('Plant2 (Production)');
+    // Cancel has focus, so a reflexive Enter refuses.
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Cancel' }));
     fireEvent.click(screen.getByRole('button', { name: 'Continue on production' }));
     await expect(first).resolves.toBe(true);
 

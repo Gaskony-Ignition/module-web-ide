@@ -185,14 +185,18 @@ def checks(project, csrf):
                  else if (m.event === 'finished') { clearTimeout(t); ws.close(); resolve({out, cancelled: m.cancelled}); }
                  else if (m.error) { clearTimeout(t); ws.close(); resolve({error: m.error}); } };
              });
-             const shapes = ["print 'S'", "x = 0\\nfor i in range(300000):\\n    x += i\\nprint 'S'", "import system\\nprint 'S'"];
+             // The last shape cannot be stopped at a trace point while it sleeps, so it is still running when the
+             // repeated Stops (every 250 ms) arrive and ends by itself right after: a repeat that landed on the
+             // thread after that would leave it cancelling every later run.
+             const shapes = ["print 'S'", "x = 0\\nfor i in range(300000):\\n    x += i\\nprint 'S'", "import system\\nprint 'S'",
+                             "import time\\ntime.sleep(0.9)\\nprint 'S'"];
              const bad = [];
              for (let i = 0; i < rounds; i++) {
-               await one(shapes[i % 3], Math.floor(Math.random() * 60));
+               await one(shapes[i % 4], Math.floor(Math.random() * 60));
                // four checks: one per pool thread, whichever the gateway hands them to
                for (let k = 0; k < 4; k++) {
                  const r = await one("print 'CHK'", null);
-                 if (!r.out || r.out.indexOf('CHK') < 0) bad.push({round: i, shape: i % 3, result: r});
+                 if (!r.out || r.out.indexOf('CHK') < 0) bad.push({round: i, shape: i % 4, result: r});
                }
              }
              return bad;

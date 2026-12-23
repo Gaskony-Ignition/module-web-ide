@@ -8,7 +8,7 @@ gateway or the browser the row names.
 ## Unit suites
 
 ```bash
-./gradlew --no-daemon :gateway:test      # Java: 786 tests at 2.1.0, 4 skipped; see the note below on two that can fail
+./gradlew --no-daemon :gateway:test      # Java: 788 tests at 2.1.0, 4 skipped
 ./gradlew --no-daemon :web:frontendTest  # Vitest on the real Vite 8 / TypeScript 7 tree
 ./gradlew --no-daemon :gateway:verifyPackaging   # opens the built .modl
 ./gradlew --no-daemon clean build        # all of the above, plus Checkstyle and SpotBugs
@@ -19,13 +19,13 @@ execution service and its private Jython state, the test harness, the terminal p
 the Git status probe. Four tests skip: the real-scripts checks in `PlatformApiRealScriptsTest` and
 `UnknownNamesRealScriptsTest` need project scripts that are not in the repo.
 
-Two Java tests are not reliable on every machine, and are listed here rather than hidden: `GitStatusRegistryTest.aChangeNotifiesExactlyOnce`
-fails on a clean checkout of this branch on the Linux sandbox this was run in (a file rewritten within the same second as the
-commit is not seen as modified), and `ExecutionServiceTest` "submit returns while the script is still running, and Stop then
-lands" failed once while the machine was busy running live suites and passed when run alone. Neither was changed here. The
-test heap needs no setting: the suite passes at the default.
+Two Java tests were racy and were fixed in 2.1.0 rather than listed: `GitStatusRegistryTest.aChangeNotifiesExactlyOnce` rewrote a
+file with the same length inside the commit's mtime second, which git's index cannot tell from an unchanged file (the test now
+moves the mtime on, as a real later edit does), and `ExecutionServiceTest` "submit returns while the script is still running,
+and Stop then lands" read the running count before the worker had removed its entry (it now waits for it, which is the design:
+the entry stays while the thread can still be stopped). The test heap needs no setting: the suite passes at the default.
 
-`:web:frontendTest` runs Vitest under jsdom (1192 pass, 2 skipped at 2.1.0): components, the API clients against fakes,
+`:web:frontendTest` runs Vitest under jsdom (1199 pass, 2 skipped at 2.1.0): components, the API clients against fakes,
 the workspace state and the SQL and CSV helpers. `npm ci` runs first whenever `web/package.json` or
 `web/package-lock.json` change.
 

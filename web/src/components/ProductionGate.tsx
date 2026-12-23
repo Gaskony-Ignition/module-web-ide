@@ -14,7 +14,8 @@ export default function ProductionGate() {
   const [pending, setPending] = useState<
     { env: GatewayEnvironment; resolve: (ok: boolean) => void } | null
   >(null);
-  const goRef = useRef<HTMLButtonElement>(null);
+  // Cancel takes focus, so a reflexive Enter refuses rather than confirms.
+  const cancelRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     registerProductionAsker((env) => new Promise<boolean>((resolve) => {
@@ -38,7 +39,7 @@ export default function ProductionGate() {
       label="This is a production gateway"
       labelledBy="prodgate-title"
       onClose={() => answer(false)}
-      initialFocus={goRef}
+      initialFocus={cancelRef}
     >
       <h2 id="prodgate-title">This is a production gateway</h2>
       <p>
@@ -46,10 +47,10 @@ export default function ProductionGate() {
         on a copy of it. You will be asked once in this browser session.
       </p>
       <div className="prodgate-actions">
-        <button type="button" className="button button-quiet" onClick={() => answer(false)}>
+        <button ref={cancelRef} type="button" className="button button-quiet" onClick={() => answer(false)}>
           Cancel
         </button>
-        <button ref={goRef} type="button" className="button button-danger"
+        <button type="button" className="button button-danger"
                 onClick={() => answer(true)}>
           Continue on production
         </button>

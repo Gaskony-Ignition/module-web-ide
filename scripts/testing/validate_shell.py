@@ -9,7 +9,7 @@ This suite creates the fixtures it destroys and clears its own first (`shellx/` 
 the policy keys it sets are removed again whatever happens).
 
 `SI_BREAK=<id>[,<id>]` (ids: ctrl-b, ctrl-j, prod-run-asks, prod-continue, prod-shell, error-stays, dismiss,
-escape-dialog, problems-click, beforeunload, theme, maximise, close-panel, export-all, import-open, one-save, doc-menu, pull, more-menus, prod-query-asks, prod-query-continue, tree-menu, tree-f2, tree-delete, tree-arrows, nq-menu, nq-folder-rename, wd-menu, wd-delete) skips the USER ACTION the named check performs (the click, the
+escape-dialog, problems-click, beforeunload, theme, maximise, close-panel, export-all, import-open, prod-tests, prod-tests-continue, prod-nq-test, prod-nq-continue, one-save, ctrl-s-strip, ctrl-s-nq, doc-menu, pull, more-menus, prod-query-asks, prod-query-continue, tree-menu, tree-f2, tree-delete, tree-arrows, nq-menu, nq-folder-rename, wd-menu, wd-delete) skips the USER ACTION the named check performs (the click, the
 keystroke, the file written), leaving the assertion as it was, so a check that cannot fail shows itself
 by still passing. It never edits the expected value.
 
@@ -124,9 +124,9 @@ def checks(browser, context, page, session, frames, csrf, project):
            toggled and page.get_by_role("tab", name="Terminal").get_attribute("aria-selected") == "true")
 
     # ---- the terminal says who it is ------------------------------------------------------------------
-    opened = frames.received_on("term", event="opened")
     strip = page.locator(".terminal-identity")
     until(page, lambda: strip.count() == 1, 10)
+    opened = frames.received_on("term", event="opened")  # after the wait: the frame is what puts the strip up
     user = opened[-1].get("shellUser") if opened else None
     page.locator(".terminal-host").click()
     page.keyboard.type("whoami")
@@ -215,7 +215,7 @@ def checks(browser, context, page, session, frames, csrf, project):
     page3.wait_for_timeout(800)
     record("production: a shell asks before opening, and Cancel opens none",
            bool(asked_shell) and shell_opens_before == 0 and not frames3.sent_on("term", action="open")
-           and page3.locator(".terminal-host .xterm").count() >= 0
+           and not frames3.received_on("term", event="opened")
            and "not confirmed" in page3.locator(".terminal-notice.is-error").inner_text(), shell_opens_before)
     # the Query Browser asks too (same session as the shell above, which was refused, so still unconfirmed)
     runs = []
@@ -354,6 +354,17 @@ def checks(browser, context, page, session, frames, csrf, project):
     record("one Save: Ctrl+S writes the script's text and its settings, each on the gateway's disk",
            code_now == "z = 3" and scope_now is not None and scope_now.group(1) == new_scope,
            f"code={code_now!r} hintScope={scope_now.group(1) if scope_now else None} wanted={new_scope}")
+    # Ctrl+S with the focus in the settings strip, not in the editor: no editor takes the key, so the window does.
+    newer = next(o for o in scope.locator("option").evaluate_all("e => e.map(x => x.value)") if o not in (new_scope,))
+    scope.select_option(newer)
+    scope.focus()
+    if act("ctrl-s-strip"):
+        page.keyboard.press("Control+s")
+    until(page, lambda: (lambda m: m and m.group(1) == newer)(
+        _re.search(r'"hintScope"\s*:\s*(\d+)', docker("exec", CONTAINER, "cat", res_path).stdout)), 15)
+    again = _re.search(r'"hintScope"\s*:\s*(\d+)', docker("exec", CONTAINER, "cat", res_path).stdout)
+    record("one Save: Ctrl+S with the focus in the script settings strip writes the setting",
+           again is not None and again.group(1) == newer, [again.group(1) if again else None, newer])
     record("one Save: the toolbar Save is clean afterwards and the strip has no Save button",
            page.get_by_role("button", name="Save script").is_disabled()
            and page.locator(".config-strip").get_by_role("button", name="Save settings").count() == 0)
@@ -427,8 +438,8 @@ def checks(browser, context, page, session, frames, csrf, project):
     def clear_nq(pg):
         for _ in range(3):
             listing = api(pg, "GET", f"api/named-queries?project={project}")["json"]["queries"]
-            for q in sorted((q for q in listing if q["path"] == NQ or q["path"].startswith(NQ + "/")
-                             or q["path"].startswith(NQ + "2")), key=lambda e: -e["path"].count("/")):
+            for q in sorted((q for q in listing if q["path"].startswith(NQ)),
+                            key=lambda e: -e["path"].count("/")):
                 if q["origin"] != "inherited":
                     api(pg, "DELETE", f"api/named-queries/content/{up.quote(q['path'], safe='')}?project={project}",
                         None, csrf, {"If-Match": q["signature"]})
@@ -498,6 +509,16 @@ def checks(browser, context, page, session, frames, csrf, project):
         row.wait_for(timeout=10000)
         if row.get_attribute("aria-expanded") != "true":
             row.click()
+    paget.get_by_role("tab", name="Settings").click()
+    desc = paget.get_by_label("Description")
+    desc.fill("typed in the settings tab")
+    desc.focus()
+    if act("ctrl-s-nq"):
+        paget.keyboard.press("Control+s")
+    q_res = f"{nq_dir}/{NQ}/Sub/q1/resource.json"
+    until(paget, lambda: "typed in the settings tab" in docker("exec", CONTAINER, "cat", q_res).stdout, 15)
+    record("one Save: Ctrl+S with the focus in the named query's settings writes them",
+           "typed in the settings tab" in docker("exec", CONTAINER, "cat", q_res).stdout)
     qrow = paget.locator(f'[data-tree-key="q:ignition/named-query/{NQ}/Sub/q1"], [data-tree-key="q:{NQ}/Sub/q1"]')
     qrow.first.wait_for(timeout=10000)
     if act("nq-menu"):
@@ -601,6 +622,87 @@ def checks(browser, context, page, session, frames, csrf, project):
                  f"ls {PROJECTS}/{project}/com.inductiveautomation.webdev/resources 2>/dev/null | grep -c shellx_wd").stdout.strip() == "0", 15)
     record("Web Dev tree: Delete on an endpoint asks, and confirming removes it from the gateway", bool(gone))
     paget.close()
+
+    # ---- production: the Tests panel and the named query test ask too ---------------------------------------------------
+    set_policy(["com.gaskony.scriptide.environment.label=Staging",
+                "com.gaskony.scriptide.environment.production=true"])
+    NQ3 = "ShellNQ3"
+    pageq = context.new_page()
+    pageq.goto(GATEWAY_URL + SPA, wait_until="load")
+    pageq.wait_for_selector(".activity-bar", timeout=20000)
+    delete_script(pageq, csrf, project, f"{PKG}.test_gate")
+    write_script(pageq, csrf, project, f"{PKG}.test_gate",
+                 "from scriptide import test, assertEquals\n\n@test\ndef test_gate():\n\tassertEquals(1, 1)\n")
+    clear_nq(pageq)
+    pageq.reload(wait_until="load")
+    pageq.wait_for_selector(".activity-bar", timeout=20000)
+    # a named query to test, made through the UI, then looked at from a second tab so the question is still unasked
+    pageq.get_by_role("button", name="Named Queries", exact=True).click()
+    pageq.get_by_role("button", name="New named query").click()
+    qd = pageq.get_by_role("dialog")
+    qd.get_by_label("Name").fill(f"{NQ3}/probe")
+    qd.get_by_role("button", name="Create").click()
+    pageq.wait_for_selector(".nq-editor", timeout=15000)
+    # (this tab asked nothing yet: creating is not a run)
+    test_posts = []
+    pageq.on("request", lambda r: test_posts.append(r.url) if "/api/tests/run" in r.url and r.method == "POST" else None)
+    open_panel_tab(pageq, "Tests")
+    run_all = pageq.locator(".tests-panel-run")
+    until(pageq, lambda: run_all.count() == 1 and run_all.is_enabled(), 20)
+    if act("prod-tests"):
+        run_all.click()
+    t_dialog = pageq.get_by_role("alertdialog", name="This is a production gateway")
+    t_asked = until(pageq, lambda: t_dialog.count() == 1, 5)
+    focus_on = pageq.evaluate("document.activeElement && document.activeElement.textContent")
+    if t_asked:
+        pageq.keyboard.press("Escape")
+    pageq.wait_for_timeout(500)
+    record("production: Run all in the Tests panel asks first, Cancel has the focus, and Escape sends no run",
+           bool(t_asked) and focus_on == "Cancel" and not test_posts, [t_asked, focus_on, test_posts])
+    if act("prod-tests-continue"):
+        run_all.click()
+        pageq.get_by_role("button", name="Continue on production").click()
+    until(pageq, lambda: len(test_posts) == 1 and pageq.locator(".tests-panel").inner_text().lower().count("pass") >= 1, 30)
+    record("production: Continue runs the tests on the gateway and the test passes",
+           len(test_posts) == 1 and "pass" in pageq.locator(".tests-panel").inner_text().lower(), test_posts)
+    pageq.close()
+
+    pageq2 = context.new_page()  # a new tab: a new session, so unconfirmed again
+    pageq2.goto(GATEWAY_URL + SPA, wait_until="load")
+    pageq2.wait_for_selector(".activity-bar", timeout=20000)
+    nq_posts = []
+    pageq2.on("request", lambda r: nq_posts.append(r.url) if "/api/named-queries/test" in r.url and r.method == "POST" else None)
+    pageq2.get_by_role("button", name="Named Queries", exact=True).click()
+    for key in (f"f:{NQ3}",):
+        row = pageq2.locator(f'[data-tree-key="{key}"]')
+        row.wait_for(timeout=10000)
+        if row.get_attribute("aria-expanded") != "true":
+            row.click()
+    pageq2.locator(f'[data-tree-key$="{NQ3}/probe"]').first.click()
+    pageq2.wait_for_selector(".nq-editor", timeout=15000)
+    pageq2.get_by_role("tab", name="Testing").click()
+    nq_run = pageq2.locator("button.nq-run")
+    if act("prod-nq-test"):
+        nq_run.click()
+    n_dialog = pageq2.get_by_role("alertdialog", name="This is a production gateway")
+    n_asked = until(pageq2, lambda: n_dialog.count() == 1, 5)
+    if n_asked:
+        pageq2.keyboard.press("Escape")
+    pageq2.wait_for_timeout(500)
+    record("production: a named query's test Run asks first, and Escape sends no query",
+           bool(n_asked) and not nq_posts, [n_asked, nq_posts])
+    if act("prod-nq-continue"):
+        nq_run.click()
+        pageq2.get_by_role("button", name="Continue on production").click()
+    until(pageq2, lambda: len(nq_posts) == 1, 20)
+    record("production: Continue sends the named query test to the gateway", len(nq_posts) == 1, nq_posts)
+    pageq2.close()
+    cleaner = context.new_page()
+    cleaner.goto(GATEWAY_URL + SPA, wait_until="load")
+    clear_nq(cleaner)
+    delete_script(cleaner, csrf, project, f"{PKG}.test_gate")
+    cleaner.close()
+    clear_policy()
 
     # ---- Web Dev and Search wording -----------------------------------------------------------------------------------
     anchor.close()

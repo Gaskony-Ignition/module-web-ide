@@ -2837,9 +2837,12 @@ export default function Workspace({ session }: WorkspaceProps) {
       } else if (key === 's' && !event.shiftKey) {
         // Where no editor took it (a tag's form, a query's settings): the browser's own "save page"
         // must not open, and this saves the document in front instead.
+        // Read BEFORE preventDefault: an editor that took the key has already prevented it, and
+        // this must not save a second time; calling preventDefault first made the test always true.
+        const takenByAnEditor = event.defaultPrevented;
         event.preventDefault();
         const uri = paneStateRef.current.activeUri;
-        if (uri && !event.defaultPrevented) void saveAllRef.current(uri);
+        if (uri && !takenByAnEditor) void saveAllRef.current(uri);
       } else if (key === 'b' && !event.shiftKey) {
         // VS Code's side bar toggle.
         event.preventDefault();

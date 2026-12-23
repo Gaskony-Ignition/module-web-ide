@@ -207,6 +207,12 @@ public final class PrivateStateRunner implements ScriptRunner {
     @Override
     public Outcome run(String source, String fileName, PyObject locals,
                        OutputListener listener) {
+        return run(source, fileName, locals, listener, () -> { });
+    }
+
+    @Override
+    public Outcome run(String source, String fileName, PyObject locals,
+                       OutputListener listener, Runnable bodyDone) {
         Capture out = capture("stdout", listener);
         Capture err = capture("stderr", listener);
         // One task for both streams: two would double the scheduler load for no
@@ -253,6 +259,12 @@ public final class PrivateStateRunner implements ScriptRunner {
             failure = t;
             cancelled = isCancellation(t);
         } finally {
+            // The script's own code is over: no further Stop may be sent at this thread.
+            try {
+                bodyDone.run();
+            } catch (RuntimeException e) {
+                logger.debug("bodyDone callback failed: {}", e.toString());
+            }
             // Still routed: if a load moved the thread, this flush reaches the
             // manager's sys, and must land in this run's capture.
             //
