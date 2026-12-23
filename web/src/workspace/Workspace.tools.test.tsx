@@ -154,3 +154,38 @@ describe('Script Console and Query as editor tabs', () => {
     expect(screen.getByText('console runs 0')).toBeInTheDocument();
   });
 });
+
+describe('the message strip', () => {
+  it('keeps an error up until it is dismissed, and shows it whole', async () => {
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/api/scripts/import')) {
+        return Promise.resolve(new Response(JSON.stringify({ error: 'not a Designer export zip' }),
+          { status: 400, headers: { 'Content-Type': 'application/json' } }));
+      }
+      if (url.includes('/api/projects')) return json({ projects: [{ name: 'P', mutable: true }] });
+      if (url.includes('/api/scripts')) return json({ project: 'P', mutable: true, scripts: [] });
+      if (url.includes('/api/named-queries')) return json({ queries: [] });
+      return json({});
+    }));
+    await renderWorkspace();
+    const timers = vi.spyOn(window, 'setTimeout');
+    const input = screen.getByLabelText('Choose a resource zip to import') as HTMLInputElement;
+    const file = new File(['x'], 'broken.zip', { type: 'application/zip' });
+    await act(async () => {
+      fireEvent.change(input, { target: { files: [file] } });
+      await Promise.resolve();
+    });
+    const strip = await screen.findByRole('alert');
+    expect(strip.textContent).toContain('Could not read broken.zip');
+    // Whole text is available on hover as well as wrapped on screen.
+    expect(strip.getAttribute('title')).toBe(strip.textContent);
+
+    // No clear-timer was started for it: an error is not on the 8 s success timer.
+    expect(timers.mock.calls.some(([, ms]) => ms === 8000)).toBe(false);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss message' }));
+    expect(screen.queryByRole('alert')).toBeNull();
+    timers.mockRestore();
+  });
+});

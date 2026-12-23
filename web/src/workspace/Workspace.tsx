@@ -199,6 +199,9 @@ interface Conflict {
 
 type Notice = { kind: 'error' | 'info'; text: string } | null;
 
+/** How long a success or note stays up. Errors are not on a timer. */
+const NOTICE_TIMEOUT_MS = 8000;
+
 /**
  * A remembered panel width.
  *
@@ -381,6 +384,15 @@ export default function Workspace({ session }: WorkspaceProps) {
   /** Bumped to make the Tags view re-browse — after a save, which can rename a tag. */
   const [tagTreeNonce, setTagTreeNonce] = useState(0);
   const [notice, setNotice] = useState<Notice>(null);
+  // A success or a note times out; an error stays until it is dismissed or the
+  // next action replaces it. The timer restarts for each new message.
+  useEffect(() => {
+    if (!notice || notice.kind === 'error') {
+      return undefined;
+    }
+    const timer = window.setTimeout(() => setNotice(null), NOTICE_TIMEOUT_MS);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
   /**
    * Suggestions from the last "Organise imports" run, for the document that
    * produced them. Keyed to a URI rather than just "the current suggestions"
@@ -3379,11 +3391,6 @@ export default function Workspace({ session }: WorkspaceProps) {
             {readOnlyReason}
           </span>
         )}
-        {notice && (
-          <span className={`workspace-notice is-${notice.kind}`} role="status">
-            {notice.text}
-          </span>
-        )}
 
         <span className="workspace-toolbar-gap" />
 
@@ -3397,6 +3404,29 @@ export default function Workspace({ session }: WorkspaceProps) {
           secondaryUnavailable={secondaryUnavailable}
         />
       </div>
+      {notice && (
+        // A strip of its own, not a span in the toolbar: a result or an error is
+        // a sentence, and in the toolbar it was ellipsised to a few words with
+        // no way to read the rest. Errors stay until dismissed; successes time out.
+        <div className={`workspace-notice-strip is-${notice.kind}`}>
+          <span
+            className={`workspace-notice is-${notice.kind}`}
+            role={notice.kind === 'error' ? 'alert' : 'status'}
+            title={notice.text}
+          >
+            {notice.text}
+          </span>
+          <button
+            type="button"
+            className="workspace-notice-dismiss"
+            aria-label="Dismiss message"
+            title="Dismiss"
+            onClick={() => setNotice(null)}
+          >
+            ×
+          </button>
+        </div>
+      )}
 
       <div className="workspace-body">
         <ActivityBar
