@@ -184,6 +184,23 @@ calls it where no editor took the key.
 interrupt is consumed by the first frame it meets, so one sent while the run is still setting up is lost and the script
 then spins; the repeat is what makes a Stop reliable. It stops being sent when the entry goes or the run is abandoned.
 
+## Saving
+
+- **One body save at a time per document.** A Ctrl+S while a save is on the wire waits for it, then sends the
+  signature that save returned. The waiting save writes the buffer as it is when its turn comes, not as it
+  was at its own Ctrl+S: text typed in between is written by it too, as most editors save the current
+  buffer. Such text is still parse-checked, so half-typed code that does not parse gets the does-not-parse
+  question rather than going straight to the gateway.
+- **A save is judged on the parse verdict for the text it saves.** It waits for the language server's
+  publish of the current document version (up to 10 s, and not at all while the socket is down), showing
+  "Checking that … parses before saving…". With no verdict it uses the latest known one and the "Saved"
+  notice says the file was saved without a parse check.
+- **A write's answer carries a signature only while the gateway still holds what was written.** Another
+  user's write can land between the push and the re-read for the signature; handing theirs back would let
+  the next save pass `If-Match` over them. With no signature the client keeps the one it sent, so the next
+  save is refused and shows the conflict. A refused settings save re-reads the body as well, and takes the
+  gateway's signature only with the body it belongs to.
+
 ## Accessibility
 
 The IDE's own chrome meets WCAG 2.1 AA — keyboard reach, focus rings, labels, contrast and text size — except

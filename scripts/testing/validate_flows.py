@@ -453,7 +453,8 @@ def checks(context, page, frames, csrf, project):
             page.keyboard.press("Control+s")
             until(page, lambda: '"enabled": true' in disk(project, timer_res), 15)
             # Another user, in a session of their own, changes the script's text as well.
-            theirs = other_user_writes(context, project, f"ignition/timer/{TIMER}", "\tpass  # theirs")
+            with other_user(context) as other_writes:
+                theirs = other_writes(project, f"ignition/timer/{TIMER}", "\tpass  # theirs")
             delay_b.fill("4321")
             page_b.locator(".cm-content:visible").first.click()
             page_b.keyboard.press("Control+s")
@@ -469,7 +470,7 @@ def checks(context, page, frames, csrf, project):
             shown = until(page_b, lambda: "# theirs" in editor_b.inner_text(), 10)
             editor_b.click()
             page_b.keyboard.press("Control+End")
-            page_b.keyboard.type("\n# mine")
+            page_b.keyboard.type("\n\tpass  # mine")
             page_b.keyboard.press("Control+s")
             until(page_b, lambda: "# mine" in disk(project, timer_body)
                   or page_b.locator(".conflict-dialog").count() == 1, 20)
@@ -529,25 +530,26 @@ def race_checks(context, page, csrf, project):
     upd = f"api/scripts/content/{up.quote(UPDATE_SCRIPT, safe='')}?project={up.quote(project)}"
     made = api(page, "POST", upd, {"source": UPDATE_SOURCE}, csrf)
     try:
-        open_library(page, "race")
-        edit(page, "r = 1", "race")
-        page.keyboard.press("Control+s")
-        until(page, lambda: disk(project, race_rel) == "r = 1", 10)
-        # My file is on the gateway and my answer is still 3 s away: the other user saves now, on top of mine.
-        theirs = other_user_writes(context, project, f"ignition/script-python/{PKG}/race", "r = 2  # theirs")
-        tab = page.locator(".tab-label", has_text="race")
-        until(page, lambda: tab.locator(".tab-dirty").count() == 0, 20)
-        edit(page, "r = 3  # mine", "race")
-        page.keyboard.press("Control+s")
-        dialog = page.locator(".conflict-dialog")
-        until(page, lambda: "# mine" in disk(project, race_rel) or dialog.count() == 1, 25)
-        body = disk(project, race_rel)
-        record("save: another user's save that lands while mine is on the gateway is not overwritten by my next save (the conflict dialog, their text kept)",  # noqa: E501 - one literal, read by check_inventory.py
-               made["status"] == 200 and theirs == 200 and dialog.count() == 1
-               and "# theirs" in body and "# mine" not in body,
-               [made["status"], theirs, dialog.count(), body])
-        if dialog.count():
-            page.keyboard.press("Escape")
+        with other_user(context) as other_writes:
+            open_library(page, "race")
+            edit(page, "r = 1", "race")
+            page.keyboard.press("Control+s")
+            until(page, lambda: disk(project, race_rel) == "r = 1", 10)
+            # My file is on the gateway and my answer is still 3 s away: the other user saves now, on top of mine.
+            theirs = other_writes(project, f"ignition/script-python/{PKG}/race", "r = 2  # theirs")
+            tab = page.locator(".tab-label", has_text="race")
+            until(page, lambda: tab.locator(".tab-dirty").count() == 0, 20)
+            edit(page, "r = 3  # mine", "race")
+            page.keyboard.press("Control+s")
+            dialog = page.locator(".conflict-dialog")
+            until(page, lambda: "# mine" in disk(project, race_rel) or dialog.count() == 1, 25)
+            body = disk(project, race_rel)
+            record("save: another user's save that lands while mine is on the gateway is not overwritten by my next save (the conflict dialog, their text kept)",  # noqa: E501 - one literal, read by check_inventory.py
+                   made["status"] == 200 and theirs == 200 and dialog.count() == 1
+                   and "# theirs" in body and "# mine" not in body,
+                   [made["status"], theirs, dialog.count(), body])
+            if dialog.count():
+                page.keyboard.press("Escape")
     finally:
         listed = api(page, "GET", f"api/scripts?project={up.quote(project)}")["json"]["scripts"]
         for sc in listed:
@@ -555,11 +557,14 @@ def race_checks(context, page, csrf, project):
                 api(page, "DELETE", upd, None, csrf, {"If-Match": sc["signature"]})
 
 
-def other_user_writes(context, project, path, line):
-    """Another session, logged in on its own, appends `line` to a script's body through the IDE's own route.
-    Returns the HTTP status of the write."""
+@contextlib.contextmanager
+def other_user(context):
+    """Another session, logged in on its own (a second browser context). Yields `write(project, path, line)`,
+    which appends `line` to a script's body through the IDE's own route and returns the HTTP status. Logged
+    in before it is needed: logging in takes longer than the windows these checks write into."""
     other_context, other, other_session, _ = open_ide(context.browser, viewport=(1366, 640))
-    try:
+
+    def write(project, path, line):
         url = f"api/scripts/content/{up.quote(path, safe='')}?project={up.quote(project)}"
         # The body as the editor reads it (text/plain), with the ETag it was read at.
         text, etag = other.evaluate(
@@ -567,6 +572,8 @@ def other_user_writes(context, project, path, line):
                               return [await r.text(), r.headers.get('ETag')]; }""", SPA + url)
         return api(other, "POST", url, {"source": text.rstrip("\n") + "\n" + line + "\n"},
                    other_session["csrfToken"], {"If-Match": etag})["status"]
+    try:
+        yield write
     finally:
         other_context.close()
 
