@@ -43,6 +43,7 @@ only Docker and Python (the module must be built first: `./gradlew zipModule`, w
 python scripts/testing/run_live.py                 # every suite, then check_inventory.py, then clean up
 python scripts/testing/run_live.py shell console   # chosen suites only (short names or file names; deploy_gate always runs first; an unknown name stops the run)
 python scripts/testing/run_live.py --keep          # leave the gateway running to look at it
+SI_SIGNED_MODL="$(echo build/WebIDE-*[0-9].modl)" python3 scripts/testing/run_live.py   # release run on the signed file (below)
 ```
 
 It makes `scripts/testing/.venv` with Playwright and Chromium on first use, runs `docker_rig.py up` (below),
@@ -416,6 +417,7 @@ Run from the repo root. Each needs the gateway setup above. `modules/test-mark.s
 | live-terminal | `SI_GATEWAY_CONFIG=$PWD/scripts/testing/config.local.json PLAYWRIGHT_BROWSERS_PATH=$HOME/.cache/ms-playwright scripts/testing/.venv/bin/python scripts/testing/validate_terminal.py` |
 | live-editor-library | `SI_GATEWAY_CONFIG=$PWD/scripts/testing/config.local.json PLAYWRIGHT_BROWSERS_PATH=$HOME/.cache/ms-playwright scripts/testing/.venv/bin/python scripts/testing/validate_editor_library.py` |
 | live-editor-buffer | `SI_GATEWAY_CONFIG=$PWD/scripts/testing/config.local.json PLAYWRIGHT_BROWSERS_PATH=$HOME/.cache/ms-playwright scripts/testing/.venv/bin/python scripts/testing/validate_editor_buffer.py` |
+| live-release | `SI_SIGNED_MODL="$(echo build/WebIDE-*[0-9].modl)" python3 scripts/testing/run_live.py` |
 
 ### Controls by label
 
@@ -470,8 +472,36 @@ Playwright, adds the stub projects `Template` and `Other` and the policy folder,
 (`qb-postgres-scriptide`, with `oi_customer`), runs `rig_setup_gateway.py` (datasources `Postgres_Test` and
 `Postgres_Faulted`, the `temp` user source and an Administrator `admin`), and writes `scripts/testing/config.local.json`
 with generated passwords (it is gitignored, mode 600, and nothing prints a password). `docker_rig.py down` removes both
-containers and the network. No signing key is involved: the unsigned build is the only module it loads. One gateway at
+containers and the network. No signing key is involved: the unsigned build is the only module it loads. A
+release run (`SI_SIGNED_MODL`, below) takes the signed file instead and installs it another way. One gateway at
 a time; `DOCKER_RIG_NAME` and `DOCKER_RIG_PORT` change the names and the port.
+
+### Release run on the signed file
+
+`live-release` is `run_live.py` on the signed build: every suite and the inventory check, on a gateway that
+loads only signed modules. `SI_SIGNED_MODL` names the file (the Suites row finds the one `WebIDE-<version>.modl`
+in `build/`, so no version is written there). Set at all, it makes the run a release run:
+
+- it refuses a missing or empty file, and a `.modl` without `certificates.p7b` and `signatures.properties`
+  (the unsigned build is refused, not installed). An empty value, a glob that matched nothing, is refused too;
+- the gateway starts without `-Dignition.allowunsignedmodules`, and the run checks from `/proc` that the
+  gateway's JVM is not root, before the install and after the restart;
+- the module is installed without the commissioning page (on 8.3.10 a signed module shows no Trust step there):
+  the file goes in `data/var/ignition/modl/`, and `data/modules.json` gets
+  `{"com.gaskony.scriptide": {"filename": "/usr/local/bin/ignition/data/var/ignition/modl/<file>",
+  "onStartup": "enabled", "certFingerprint": "<sha-1>"}}`, both owned by the gateway user, then a restart and
+  a wait for `/system/gwinfo` to say `ContextStatus=RUNNING`. A gateway that stops at commissioning instead
+  did not trust the fingerprint, and the run fails there;
+- `certFingerprint` is the lowercase hex SHA-1 of the DER of the first certificate in the file's
+  `certificates.p7b`. Our signed files carry a plain PEM bundle of `BEGIN CERTIFICATE` blocks there, which is
+  read first; a PKCS#7 bundle goes through `openssl pkcs7` (it gives IA's own modules the fingerprint the
+  gateway lists for them). `licenseAgreementHash`, the CRC32 of the licence file, is added only when
+  `module.xml` names one; Web IDE names none, so that branch has not run.
+
+What it does not show: that the shared Gaskony certificate is trusted this way. The route is proven with a
+module signed by a throwaway self-signed certificate (the same PEM-bundle form), which the gateway loads with no
+unsigned flag and no Trust step; signing keys are not on every host. A release run on the real signed file is
+the check of the shared certificate.
 
 ### Rig setup on the owner's win-host rig
 

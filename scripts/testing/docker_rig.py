@@ -17,17 +17,35 @@
 No signing key is involved or wanted: the module is the unsigned build (`./gradlew zipModule`).
 Passwords are generated per run, written only to config.local.json and never printed.
 
+A release run is the same on a signed file:
+
+    SI_SIGNED_MODL=build/WebIDE-x.y.z.modl python docker_rig.py up
+
+It refuses an empty file and one with no signature (certificates.p7b and signatures.properties), starts the
+gateway with no -Dignition.allowunsignedmodules and as the image's non-root user (and checks it is not root),
+and installs the module without the commissioning page, which on 8.3.10 shows no Trust step for a signed
+module: the file goes in data/var/ignition/modl and data/modules.json gets its entry with the SHA-1 of its
+first certificate as certFingerprint (and licenseAgreementHash, the CRC32 of the licence file, when
+module.xml names one), owned by the gateway user; then a restart, and /system/gwinfo must say
+ContextStatus=RUNNING.
+
 Environment: DOCKER_RIG_NAME (default rig-scriptide), DOCKER_RIG_PORT (default 8088),
 IGNITION_IMAGE, PG_IMAGE. One gateway at a time.
 """
+import base64
+import hashlib
 import json
 import os
+import re
 import secrets
 import subprocess
 import sys
 import tempfile
 import time
 import urllib.request
+import xml.etree.ElementTree as ET
+import zipfile
+import zlib
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -90,12 +108,89 @@ def commission():
             b.close()
 
 
+MODULE_ID = "com.gaskony.scriptide"
+SIGNED_DIR = f"{HOME}/data/var/ignition/modl"
+PEM_CERT = re.compile(rb"-----BEGIN CERTIFICATE-----\s*(.+?)\s*-----END CERTIFICATE-----", re.S)
+
+
+def first_certificate_der(p7b: bytes) -> bytes:
+    """The DER of the first certificate in a module's certificates.p7b.
+
+    Our signed files carry a plain PEM bundle of BEGIN CERTIFICATE blocks, not PKCS#7, so that form is read
+    first. A real PKCS#7 bundle (DER or PEM, as IA's own modules carry) goes through openssl."""
+    m = PEM_CERT.search(p7b)
+    if m:
+        return base64.b64decode(b"".join(m.group(1).split()))
+    for form in ("DER", "PEM"):
+        r = subprocess.run(["openssl", "pkcs7", "-inform", form, "-print_certs"], input=p7b, capture_output=True)
+        m = PEM_CERT.search(r.stdout) if r.returncode == 0 else None
+        if m:
+            return base64.b64decode(b"".join(m.group(1).split()))
+    raise SystemExit("certificates.p7b holds no certificate this can read (PEM blocks or PKCS#7)")
+
+
+def signed_entry(modl: Path, filename: str) -> dict:
+    """The data/modules.json entry for a signed module, or SystemExit if the file is not a signed module."""
+    if not modl.is_file() or modl.stat().st_size == 0:
+        raise SystemExit(f"{modl}: missing or empty; a release run needs the signed .modl")
+    try:
+        z = zipfile.ZipFile(modl)
+    except zipfile.BadZipFile:
+        raise SystemExit(f"{modl}: not a .modl (not a zip)") from None
+    with z:
+        names = set(z.namelist())
+        for part in ("certificates.p7b", "signatures.properties"):
+            if part not in names or not z.read(part).strip():
+                raise SystemExit(f"{modl}: unsigned ({part} missing or empty); a release run takes only a signed .modl")
+        entry = {"filename": filename, "onStartup": "enabled",
+                 "certFingerprint": hashlib.sha1(first_certificate_der(z.read("certificates.p7b"))).hexdigest()}
+        # Only when module.xml names a licence: the gateway then wants the CRC32 of that file as accepted.
+        root = ET.fromstring(z.read("module.xml"))
+        licence = (root.findtext("./module/license") or root.findtext("license") or "").strip()
+        if licence:
+            entry["licenseAgreementHash"] = zlib.crc32(z.read(licence)) & 0xFFFFFFFF
+    return entry
+
+
+def gwinfo():
+    try:
+        text = urllib.request.urlopen(f"{URL}/system/gwinfo", timeout=5).read().decode()
+    except Exception:  # noqa: BLE001 - not up yet
+        return {}
+    return dict(part.split("=", 1) for part in text.strip().split(";") if "=" in part)
+
+
+def install_signed(modl: Path, tmp: Path):
+    """The file route for a signed module: no commissioning page, no Trust step."""
+    target = f"{SIGNED_DIR}/{modl.name}"
+    entry = signed_entry(modl, target)
+    sh("docker", "exec", "-u", "0", NAME, "mkdir", "-p", SIGNED_DIR)
+    sh("docker", "cp", str(modl), f"{NAME}:{target}")
+    sh("docker", "cp", f"{NAME}:{HOME}/data/modules.json", str(tmp / "modules.json"))
+    mj = json.loads((tmp / "modules.json").read_text())
+    mj[MODULE_ID] = entry
+    (tmp / "modules.json").write_text(json.dumps(mj, indent=2))
+    sh("docker", "cp", str(tmp / "modules.json"), f"{NAME}:{HOME}/data/modules.json")
+    sh("docker", "exec", "-u", "0", NAME, "chown", "-R", "ignition:ignition", SIGNED_DIR, f"{HOME}/data/modules.json")
+    print(f"signed module {modl.name}: certFingerprint {entry['certFingerprint']}"
+          + (f", licenseAgreementHash {entry['licenseAgreementHash']}" if "licenseAgreementHash" in entry else ""))
+
+
+def gateway_user():
+    """The uid the gateway's JVM runs as, read from the process table, not assumed from the image."""
+    out = sh("docker", "exec", NAME, "sh", "-c",
+             "for p in /proc/[0-9]*; do if grep -q java $p/cmdline 2>/dev/null; then awk '/^Uid:/{print $2; exit}' $p/status; fi; done")
+    return sorted(set(out.split()))
+
+
 def down():
     sh("docker", "rm", "-f", NAME, PG, check=False)
     sh("docker", "network", "rm", NET, check=False)
 
 
-def up(modl: Path):
+def up(modl: Path, signed: bool = False):
+    if signed:
+        signed_entry(modl, "")   # refuse a missing, empty or unsigned file before anything starts
     if not modl.is_file():
         raise SystemExit(f"{modl} not found: build it with ./gradlew zipModule")
     down()
@@ -104,16 +199,24 @@ def up(modl: Path):
     sh("docker", "run", "-d", "--name", NAME, "-p", f"{PORT}:8088", "-m", "3g",
        "-e", "ACCEPT_IGNITION_EULA=Y", "-e", "GATEWAY_ADMIN_USERNAME=admin",
        "-e", f"GATEWAY_ADMIN_PASSWORD={admin_pw}", "-e", "IGNITION_EDITION=standard", "-e", "TZ=UTC",
-       IMAGE, "-n", "scriptide-rig", "-m", "2048", "--", "-Dignition.allowunsignedmodules=true")
+       IMAGE, "-n", "scriptide-rig", "-m", "2048",
+       *([] if signed else ["--", "-Dignition.allowunsignedmodules=true"]))
     until(lambda s: s.get("state") == "RUNNING", "RUNNING after first start")
     tmp = Path(tempfile.mkdtemp(prefix="scriptide-rig-"))
-    target = f"{HOME}/user-lib/modules/WebIDE-unsigned.modl"
-    sh("docker", "cp", str(modl), f"{NAME}:{target}")
-    sh("docker", "cp", f"{NAME}:{HOME}/data/modules.json", str(tmp / "modules.json"))
-    mj = json.loads((tmp / "modules.json").read_text())
-    mj["com.gaskony.scriptide"] = {"filename": target, "onStartup": "enabled"}
-    (tmp / "modules.json").write_text(json.dumps(mj, indent=2))
-    sh("docker", "cp", str(tmp / "modules.json"), f"{NAME}:{HOME}/data/modules.json")
+    if signed:
+        uids = gateway_user()
+        if not uids or "0" in uids:
+            raise SystemExit(f"the gateway runs as uid {uids or 'unknown'}: a release run is on a non-root gateway")
+        print(f"gateway JVM runs as uid {', '.join(uids)}; no -Dignition.allowunsignedmodules")
+        install_signed(modl, tmp)
+    else:
+        target = f"{HOME}/user-lib/modules/WebIDE-unsigned.modl"
+        sh("docker", "cp", str(modl), f"{NAME}:{target}")
+        sh("docker", "cp", f"{NAME}:{HOME}/data/modules.json", str(tmp / "modules.json"))
+        mj = json.loads((tmp / "modules.json").read_text())
+        mj[MODULE_ID] = {"filename": target, "onStartup": "enabled"}
+        (tmp / "modules.json").write_text(json.dumps(mj, indent=2))
+        sh("docker", "cp", str(tmp / "modules.json"), f"{NAME}:{HOME}/data/modules.json")
     for project in ("Template", "Other"):
         d = tmp / project
         d.mkdir()
@@ -126,9 +229,22 @@ def up(modl: Path):
        f"{HOME}/user-lib/modules", f"{HOME}/data/modules.json", f"{HOME}/data/projects",
        f"{HOME}/data/modules")
     sh("docker", "restart", NAME)
-    until(lambda s: s.get("details") == "COMMISSIONING", "commissioning screen")
-    commission()
-    until(lambda s: s.get("state") == "RUNNING" and not s.get("details"), "RUNNING with the module")
+    if signed:
+        # No commissioning page: a certFingerprint in modules.json is the trust. A gateway that stops at
+        # commissioning instead did not accept it, and that is a failure, not a step to click through.
+        end = time.time() + 300
+        while time.time() < end and gwinfo().get("ContextStatus") != "RUNNING":
+            if status().get("details") == "COMMISSIONING":
+                raise SystemExit("the gateway stopped at commissioning: it did not trust the signed module's certFingerprint")
+            time.sleep(2)
+        if gwinfo().get("ContextStatus") != "RUNNING":
+            raise SystemExit("gateway never reached ContextStatus=RUNNING with the signed module")
+        if "0" in gateway_user():
+            raise SystemExit("the gateway came back as root after the restart")
+    else:
+        until(lambda s: s.get("details") == "COMMISSIONING", "commissioning screen")
+        commission()
+        until(lambda s: s.get("state") == "RUNNING" and not s.get("details"), "RUNNING with the module")
 
     sh("docker", "network", "create", NET)
     sh("docker", "network", "connect", NET, NAME)
@@ -161,7 +277,13 @@ def up(modl: Path):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) >= 3 and sys.argv[1] == "up":
+    # Set at all, even empty, is a release run: an empty value (a glob that matched nothing) is refused, never
+    # quietly turned into an unsigned run.
+    if len(sys.argv) == 2 and sys.argv[1] == "up" and "SI_SIGNED_MODL" in os.environ:
+        up(Path(os.environ["SI_SIGNED_MODL"] or "SI_SIGNED_MODL is empty"), signed=True)
+    elif len(sys.argv) >= 3 and sys.argv[1] == "up" and "SI_SIGNED_MODL" in os.environ:
+        raise SystemExit("SI_SIGNED_MODL names the module of a release run: give no file as well")
+    elif len(sys.argv) >= 3 and sys.argv[1] == "up":
         up(Path(sys.argv[2]))
     elif len(sys.argv) == 2 and sys.argv[1] == "down":
         down()

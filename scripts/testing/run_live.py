@@ -11,6 +11,12 @@ in order, runs check_inventory.py, then removes the containers (unless `--keep`)
 Suite names are short (`shell`, `flows`, `tag_editor`) or full file names; `deploy_gate` always runs first, and a
 name that matches no suite stops the run before anything starts.
 
+A release run takes the signed file instead, named by `SI_SIGNED_MODL` (see docker_rig.py): it refuses an
+unsigned or empty file, starts the gateway without -Dignition.allowunsignedmodules and as a non-root user, and
+installs the module through data/modules.json with its certFingerprint, not the commissioning page:
+
+    SI_SIGNED_MODL="$(echo build/WebIDE-*[0-9].modl)" python scripts/testing/run_live.py
+
 The exit status is 0 only if every suite and the inventory check passed. A suite that did not pass is
 named in the summary; nothing is retried and nothing is skipped quietly.
 """
@@ -81,13 +87,23 @@ def main(argv):
     # The gate is never optional: its socket check is what proves the module is the code now running.
     if suites and "deploy_gate.py" not in suites:
         suites.insert(0, "deploy_gate.py")
+    release = "SI_SIGNED_MODL" in os.environ
+    if release and modl:
+        raise SystemExit("SI_SIGNED_MODL names the module of a release run: give no --modl as well")
     ensure_venv()
-    path = find_modl(modl)
     env = dict(os.environ, SI_GATEWAY_CONFIG=str(HERE / "config.local.json"))
     env.setdefault("PLAYWRIGHT_BROWSERS_PATH", str(Path.home() / ".cache" / "ms-playwright"))
     results = []
+    if release:
+        # Resolved here so the rig gets an absolute path whatever directory it runs from.
+        if env["SI_SIGNED_MODL"]:
+            env["SI_SIGNED_MODL"] = str(Path(env["SI_SIGNED_MODL"]).resolve())
+        rig_up = [PY, HERE / "docker_rig.py", "up"]
+    else:
+        rig_up = [PY, HERE / "docker_rig.py", "up", find_modl(modl)]
     try:
-        run(PY, HERE / "docker_rig.py", "up", path, env=env)
+        if run(*rig_up, env=env, check=False).returncode != 0:
+            raise SystemExit("docker_rig.py up failed (above): nothing was run")
         for suite in suites or SUITES:
             print(f"\n===== {suite} =====", flush=True)
             r = run(PY, HERE / suite, env=env, check=False)
