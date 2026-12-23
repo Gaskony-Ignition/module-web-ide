@@ -135,11 +135,14 @@ def up(modl: Path):
     sh("docker", "run", "-d", "--name", PG, "--network", NET, "--memory", "512m",
        "-e", f"POSTGRES_PASSWORD={pg_pw}", "-e", "POSTGRES_USER=qb", "-e", "POSTGRES_DB=qbtest", PG_IMAGE)
     for _ in range(40):
-        if subprocess.run(["docker", "exec", PG, "pg_isready", "-U", "qb", "-d", "qbtest"],
+        # Over TCP, not the socket: the image's entrypoint first runs a temporary server that answers on
+        # the socket only, then restarts into the real one. A socket check passes during the temporary
+        # server and the gateway's first connection then lands in the restart.
+        if subprocess.run(["docker", "exec", PG, "pg_isready", "-h", "127.0.0.1", "-U", "qb", "-d", "qbtest"],
                           capture_output=True).returncode == 0:
             break
         time.sleep(1)
-    sh("docker", "exec", PG, "psql", "-q", "-U", "qb", "-d", "qbtest", "-c",
+    sh("docker", "exec", PG, "psql", "-q", "-h", "127.0.0.1", "-U", "qb", "-d", "qbtest", "-c",
        "CREATE TABLE oi_customer (customer_code text PRIMARY KEY, customer_name text)")
 
     cfg = json.loads((HERE / "config.local.json.template").read_text())
