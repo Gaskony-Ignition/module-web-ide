@@ -191,6 +191,12 @@ def down():
 
 
 def up(modl: Path, signed: bool = False):
+    # The scratch folder for modules.json and the stub projects goes with the run, whatever its outcome.
+    with tempfile.TemporaryDirectory(prefix="scriptide-rig-") as scratch:
+        _up(modl, signed, Path(scratch))
+
+
+def _up(modl: Path, signed: bool, tmp: Path):
     if signed:
         signed_entry(modl, "")   # refuse a missing, empty or unsigned file before anything starts
     if not modl.is_file():
@@ -205,7 +211,6 @@ def up(modl: Path, signed: bool = False):
        IMAGE, "-n", "scriptide-rig", "-m", "2048",
        *([] if signed else ["--", "-Dignition.allowunsignedmodules=true"]))
     until(lambda s: s.get("state") == "RUNNING", "RUNNING after first start")
-    tmp = Path(tempfile.mkdtemp(prefix="scriptide-rig-"))
     if signed:
         uids = gateway_user()
         if not uids or "0" in uids:

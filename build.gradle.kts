@@ -58,6 +58,11 @@ subprojects {
         apply(plugin = "checkstyle")
         apply(plugin = "com.github.spotbugs")
 
+        // Sources and tests are UTF-8 whatever the host's locale: under a POSIX locale javac read them in
+        // ASCII and two tests with non-ASCII literals failed (TextDocumentTest, RunOutputRouterTest).
+        tasks.withType<JavaCompile>().configureEach { options.encoding = "UTF-8" }
+        tasks.withType<Test>().configureEach { systemProperty("file.encoding", "UTF-8") }
+
         configure<CheckstyleExtension> {
             toolVersion = "14.4.0"
             configFile = rootProject.file("config/checkstyle/checkstyle.xml")
