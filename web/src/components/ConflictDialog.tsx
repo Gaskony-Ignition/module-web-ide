@@ -75,7 +75,7 @@ export default function ConflictDialog({
   const close = () => { if (!busy) onCancel(); };
 
   return (
-    <Dialog backdropClass="conflict-backdrop" dialogClass="conflict-dialog" role="alertdialog"
+    <Dialog backdropClass="conflict-backdrop" dialogClass="conflict-dialog"
             label={`${label} changed on the gateway`} labelledBy="conflict-title"
             onClose={close} closeOnBackdrop={false}>
         <h2 id="conflict-title">

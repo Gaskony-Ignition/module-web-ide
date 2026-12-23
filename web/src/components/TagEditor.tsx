@@ -63,9 +63,11 @@ export default function TagEditor({
 
   const onSaveRef = useRef(onSave);
   onSaveRef.current = onSave;
-  const canSave = !readOnly && dirty && !saving && problem === null;
-  const canSaveRef = useRef(canSave);
-  canSaveRef.current = canSave;
+  // Ctrl+S asks for a save whenever there is something to save, valid or not: the workspace refuses
+  // unparseable JSON and says why in its message strip, which beats a key that silently does nothing.
+  const wantsSave = !readOnly && dirty && !saving;
+  const canSaveRef = useRef(wantsSave);
+  canSaveRef.current = wantsSave;
 
   return (
     <section

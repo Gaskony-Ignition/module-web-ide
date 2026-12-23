@@ -1410,7 +1410,7 @@ def editor_checks():
     field("Value", "Value").fill("20")
     record("editing a field marks the tab and the header dirty and enables Save tag",
            dirty_tab() and page.locator(".tag-doc-dirty").count() == 1 and page.locator(".workspace-save").is_enabled()
-           and page.get_by_label("Unsaved changes").count() == 1)
+           and page.get_by_label("Unsaved changes", exact=True).count() == 1)
     field("Value", "Value").press("Control+s")
     ok = wait_saved(FP + "/e1", lambda e: e["local_obj"].get("value") == 20)
     record("Ctrl+S saves: the gateway's local config has value 20", bool(ok), ok and ok["local_obj"])

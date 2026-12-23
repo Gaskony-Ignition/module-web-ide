@@ -109,6 +109,32 @@ class ExecutionServiceTest {
     }
 
     @Test
+    @DisplayName("a Stop the first trace point swallows is sent again until it lands")
+    void aSwallowedStopIsRepeated() throws Exception {
+        SpinRunner runner = new SpinRunner();
+        java.util.concurrent.atomic.AtomicInteger calls = new java.util.concurrent.atomic.AtomicInteger();
+        // The real ScriptManager.interrupt is consumed by whatever Python frame meets it first; model a
+        // Stop that lands in the run's setup by letting only the SECOND delivery reach the script.
+        ExecutionService service = new ExecutionService(project -> runner, tid -> {
+            if (calls.incrementAndGet() >= 2) {
+                runner.interrupted = true;
+            }
+        });
+        try {
+            CompletableFuture<PrivateStateRunner.Outcome> done = new CompletableFuture<>();
+            service.submit("e9", "P", "while True: pass", "<f>", null, "u", "s9",
+                () -> { }, (stream, text) -> { }, done::complete);
+            assertThat(runner.entered.await(5, TimeUnit.SECONDS)).isTrue();
+            service.requestStop("e9");
+            PrivateStateRunner.Outcome outcome = done.get(5, TimeUnit.SECONDS);
+            assertThat(outcome.cancelled()).as("the repeat reached the script").isTrue();
+            assertThat(calls.get()).isGreaterThanOrEqualTo(2);
+        } finally {
+            service.shutdown();
+        }
+    }
+
+    @Test
     @DisplayName("a session may only have one script in flight")
     void refusesASecondRunOnTheSameSession() throws Exception {
         SpinRunner runner = new SpinRunner();

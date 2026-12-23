@@ -125,8 +125,9 @@ def t_tree(page):
     menu = page.locator("[role=menu]")
     expect("tree: right-clicking a package opens a menu", menu.count(), 1)
     items = menu.locator("[role=menuitem]").all_inner_texts()
-    expect("tree: the package menu offers Export and Import", [i.strip() for i in items][:2],
-           ["Export 2 scripts…", "Import…"])
+    expect("tree: the package menu is New, Rename (greyed: a package moves a script at a time), Delete (greyed), Export, Import",
+           [i.strip() for i in items],
+           ["New…", "Rename…", "Delete…", "Export 2 scripts…", "Import…"])
     with page.expect_download() as dl:
         menu.locator("[role=menuitem]", has_text="Export").click()
     path = dl.value.path()

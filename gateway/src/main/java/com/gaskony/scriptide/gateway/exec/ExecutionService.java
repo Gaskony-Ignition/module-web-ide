@@ -16,8 +16,10 @@ import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
@@ -68,6 +70,9 @@ public final class ExecutionService {
     private static final Logger logger = LoggerFactory.getLogger(ExecutionService.class);
 
     /** How long to wait after a Jython interrupt before escalating. */
+    /** How often a Stop that has not landed is sent again. */
+    private static final long REDELIVER_INTERRUPT_MS = 250;
+
     private static final long ESCALATE_TO_THREAD_INTERRUPT_MS = 5_000;
 
     /** How long after that before the execution is declared abandoned. */
@@ -231,6 +236,11 @@ public final class ExecutionService {
         try {
             pool.execute(() -> {
                 execution.thread = Thread.currentThread();
+                if (execution.stopRequested) {
+                    // A Stop that arrived before this thread was known: its message promised it
+                    // would be honoured once the run started, so do that now.
+                    requestStop(executionId);
+                }
                 try {
                     onStarted.run();
                 } catch (RuntimeException e) {
@@ -317,6 +327,29 @@ public final class ExecutionService {
         } catch (RuntimeException e) {
             logger.debug("ScriptManager.interrupt failed for {}: {}", executionId, e.getMessage());
         }
+
+        // Step 1b — say it again until it lands. The interrupt is delivered once and the first
+        // trace point it meets takes it: a Stop that arrives while the run is still setting up
+        // (before the script's own frames) is consumed there, and the script then starts and spins
+        // for ever. Measured: about one Stop in a hundred, sent a few ms after `started`, ended no
+        // busy loop in 30 s. Re-sending is harmless to a script that has already stopped, because
+        // the entry is gone by then and the task ends.
+        AtomicReference<ScheduledFuture<?>> again = new AtomicReference<>();
+        again.set(watchdog.scheduleWithFixedDelay(() -> {
+            RunningExecution still = running.get(executionId);
+            if (still == null || still.abandoned) {
+                ScheduledFuture<?> me = again.get();
+                if (me != null) {
+                    me.cancel(false);
+                }
+                return;
+            }
+            try {
+                jythonInterrupt.accept(thread.getId());
+            } catch (RuntimeException e) {
+                logger.debug("Repeat interrupt failed for {}: {}", executionId, e.getMessage());
+            }
+        }, REDELIVER_INTERRUPT_MS, REDELIVER_INTERRUPT_MS, TimeUnit.MILLISECONDS));
 
         // Steps 2 and 3 run on the watchdog so the caller's frame handler returns
         // immediately — the UI needs to say "Stopping…" now, not in 35 seconds.

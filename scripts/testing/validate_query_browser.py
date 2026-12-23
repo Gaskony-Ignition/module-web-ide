@@ -1421,8 +1421,20 @@ def main():
         # undefined and this check FAILS rather than reading a patched execCommand, which proved only what
         # the page passed to the call and not that anything reached the clipboard.
         page.evaluate("() => navigator.clipboard && navigator.clipboard.writeText('')")
-        record("results: Copy and Export say they cover only what was returned",
-               page.get_by_title("The export/copy only ever covers what was returned, not the full result").count() >= 1)
+        # A result cut off at Max rows says its export and copy hold only what came back.
+        max_rows = page.get_by_label("Max rows")
+        old_max = max_rows.input_value()
+        max_rows.fill("3")
+        set_editor_text(page, "SELECT 1 AS n UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4 UNION ALL SELECT 5")
+        click_run(page)
+        wait_for_run_to_finish(page)
+        record("results: a result cut off at Max rows says its export and copy cover only what was returned",
+               page.get_by_title("The export/copy only ever covers what was returned, not the full result").count() == 1)
+        max_rows.fill(old_max)
+        set_editor_text(page, "SELECT 9007199254740993 AS big")
+        click_run(page)
+        wait_for_run_to_finish(page)
+        page.wait_for_selector(".qb-table td", timeout=15000)
         page.click(".qb-copy")
         page.wait_for_timeout(300)
         clip = page.evaluate("async () => navigator.clipboard ? await navigator.clipboard.readText() : null")

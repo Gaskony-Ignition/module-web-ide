@@ -81,13 +81,13 @@ describe('TagEditor', () => {
     expect(p.onSave).toHaveBeenCalledTimes(1);
   });
 
-  it('shows why invalid JSON cannot be saved, and refuses Ctrl+S', () => {
+  it('shows why invalid JSON cannot be saved, and still asks the workspace, which refuses it with a message', () => {
     const doc = { ...tagDoc(), text: '{"name": ' };
     const p = props({ doc, dirty: true });
     const { container } = render(<TagEditor {...p} />);
     expect(screen.getByRole('alert')).toHaveTextContent('does not parse');
     fireEvent.keyDown(container.querySelector('.cm-content') as HTMLElement, { key: 's', ctrlKey: true });
-    expect(p.onSave).not.toHaveBeenCalled();
+    expect(p.onSave).toHaveBeenCalledTimes(1);
   });
 
   it('takes a reloaded text into the open buffer without rebuilding it', () => {
