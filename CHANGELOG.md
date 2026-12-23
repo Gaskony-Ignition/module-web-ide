@@ -54,6 +54,8 @@ The UI review's fixes (GAS-455), done on an unattended run. Items that were not 
 
 **Review 2 (07bd9a7):** `docs/images/editor.png` recaptured at the current UI. The Docker rig now creates a database audit profile and `validate_flows.py` reads the `script-ide-write` row of a UI script save back from `audit_events` (break-check: `HandlerSupport.auditChange` returning at once, deployed to the rig; the check failed with 0 rows, then restored). The Stop repeater now checks and sends under the same lock the worker takes when the body returns and in its `finally`, so a repeat cannot reach the next run on that pool thread; `stopsDoNotStackRepeaters` counts repeaters on an observable scheduler instead of sleeping (break-check: guard `if (true)`, failed `expected: 1`, restored). Flow-suite waits: the fixed wait before the reload is gone, the named-query badge check asserts `"enabled": false`, and two timing races (the problems count, the settings untick racing the save's re-read) wait on their own signal.
 
+The tag suite's audit checks now read `audit_events` (the rig's audit profile suppresses the old no-profile log line they matched) and poll for the row, since the profile writes in the background (break-check: `TagRouteHandler.audit` made a no-op; tag-write and tag-create audit checks FAILED, restored).
+
 **Still not done:** folder rename for script packages; live audit checks for delete, rename, named query, Web Dev settings and import writes (only the script save is read back); the missing live check of a Stop landing in the flush on every shape.
 
 ## [2.0.8] — 2026-12-12

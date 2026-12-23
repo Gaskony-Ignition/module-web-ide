@@ -579,7 +579,13 @@ def api_checks():
                              ("tag-import", f"tag-import:{DESTP}")]:
             sql = ("SELECT coalesce(max(actor), '') FROM audit_events WHERE action = 'script-ide-execute' "
                    f"AND action_target LIKE '%{marker}%'")
+            # The audit profile writes to its table in the background: poll for the row, not a fixed wait.
             who = pg_query(sql)
+            for _ in range(30):
+                if who:
+                    break
+                time.sleep(1)
+                who = pg_query(sql)
             record(f"a {kind} reached ExecAudit with its target and the admin user", who == "admin", f"{marker}: actor={who!r}")
 
 
