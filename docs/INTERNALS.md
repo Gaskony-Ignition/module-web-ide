@@ -166,3 +166,20 @@ keyboard and the server enforces nothing extra.
 Writes through the IDE (`push` in the script, named query and Web Dev handlers, the rename, and the import) call
 `HandlerSupport.auditChange`, which records action `script-ide-write` with the actor, address, resource and kind of
 change through the same `ExecAudit` profile lookup as an execution. It never carries source and never undoes a write.
+
+### Trees, Save and Stop (2.1.0)
+
+`components/treeModel.tsx` is the one keyboard and menu model for the script, named query and Web Dev trees. A row is
+a button carrying `data-tree-key`; each tree gives `useTreeModel` a `resolve(row)` returning what can be done to it
+(create, rename, remove, why not, and extras such as Export). Rows stay buttons and the container has no `tree` role: that
+role needs `treeitem` children, which would change every row's accessible role and hide them from everything that
+finds them as buttons.
+
+`saveAll` in the workspace is the one Save. It writes the body, then the settings against the signature the body
+write returned (`latestSig`: one signature covers both, and the document in state has not re-rendered with it yet),
+and does not send the settings if the body did not land. Ctrl+S inside an editor calls it, and a window-level Ctrl+S
+calls it where no editor took the key.
+
+`ExecutionService.requestStop` sends the Jython interrupt, then repeats it every 250 ms while the run is listed. The
+interrupt is consumed by the first frame it meets, so one sent while the run is still setting up is lost and the script
+then spins; the repeat is what makes a Stop reliable. It stops being sent when the entry goes or the run is abandoned.

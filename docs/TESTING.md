@@ -336,7 +336,7 @@ the result.
 | Tags tree: Refresh (toolbar button and menu item) | Web page | `scripts/testing/validate_tag_editor.py`, the Refresh menu item does too | live-tag-editor |
 | Tags tree: multi-select with Ctrl-click and Shift-click | Web page | `scripts/testing/validate_tag_editor.py`, Shift-click selects the whole range | live-tag-editor |
 | Tags tree: drag a tag onto a folder to move | Web page | `scripts/testing/validate_tag_editor.py`, drag-and-drop onto a folder moves the tag | live-tag-editor |
-| Tags tree: Ctrl-drag a tag onto a folder to copy | Web page | `scripts/testing/validate_tag_editor.py`, Ctrl-drag onto a folder copies (the source stays). **Currently FAILS**: since 2.1.0 the check uses Playwright's real mouse only (it used to fall back to synthetic events when that did not land), and with Ctrl held nothing happens. Whether that is a product fault or Playwright not carrying Ctrl to the drop of a CDP-driven drag is not established | live-tag-editor |
+| Tags tree: Ctrl-drag a tag onto a folder to copy | Web page | `scripts/testing/validate_tag_editor.py`, Ctrl-drag onto a folder copies (the source stays) | live-tag-editor |
 | Tag editor: Properties form edit and Save tag | Web page | `scripts/testing/validate_tag_editor.py`, the Save tag button saves too (Documentation) | live-tag-editor |
 | Tag editor: Ctrl+S saves | Web page | `scripts/testing/validate_tag_editor.py`, Ctrl+S saves: the gateway's local config has value 20 | live-tag-editor |
 | Tag editor: Reset an overridden field | Web page | `scripts/testing/validate_tag_editor.py`, saving after Reset reverts it on the gateway (key gone from local AND resolved) | live-tag-editor |

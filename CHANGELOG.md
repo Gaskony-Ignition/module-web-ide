@@ -30,9 +30,20 @@ The UI review's fixes (GAS-455), done on an unattended run. Items that were not 
 
 **Tests**
 - `scripts/testing/docker_rig.py` brings up a throwaway gateway and Postgres from Docker alone and writes `config.local.json`; every suite runs at 1366x640. New live suite `validate_shell.py`. `check_inventory.py` fails when a control in `web/src` is missing from docs/TESTING.md, when a credited suite no longer mentions it, or when a suite's checks change without `checks.lock`.
-- Fixed weak rows: the tag drag no longer falls back to synthetic events (which exposes that the Ctrl-drag copy check does not pass with the real mouse: see docs/TESTING.md); Copy as TSV reads the real clipboard; Refresh tables runs on Postgres; the theme picker is asserted by what it does. The Query Browser suite no longer lets a not-applicable or missing-environment row pass.
+- Fixed weak rows: the tag drag no longer falls back to synthetic events (Ctrl-drag copy passes with the real mouse once the message strip is dismissed before aiming: the strip had shifted the rows); Copy as TSV reads the real clipboard; Refresh tables runs on Postgres; the theme picker is asserted by what it does. The Query Browser suite no longer lets a not-applicable or missing-environment row pass.
 
-**Not done in this release:** one shared tree keyboard/menu model for the script, named query and Web Dev trees and folder rename (item 3; only Import/Export on the side bar header was done); one Save and the document menu (item 4); the console and Query Browser toolbar overflow menus (item 5); doubled tree headings (item 7); the missing live tests for Tests "Re-run N failed", panel Maximise and Close, both "Save anyway" bars, "Show the call sites", named-query folder rename, "Open in editor" after Save as Named Query, result column resize and traceback frames (item 8); a11y.json still scans three URLs.
+**Trees, Save and toolbars (second pass)**
+- The script, named query and Web Dev trees share one keyboard and menu model (`treeModel.tsx`): arrow keys, F2, Delete and the menu key, and a right-click menu that lists New, Rename and Delete in that order (greyed with a reason where a tree cannot), then Export and Import for scripts. The named query and Web Dev trees lose their second heading. Named query folders rename from the keyboard too. A script package still cannot be renamed: the gateway moves one script at a time and a loop of renames would half-move on a failure.
+- One Save: Ctrl+S (also outside the editor), the toolbar button and the "Save" in every editor write the document and then its settings. The settings strip, the named query editor and the tag editor lose their own Save buttons. History, Organise imports, Compare with parent and Rename are in a "Document actions" menu.
+- The console and Query Browser toolbars stay on one row; the occasional controls are behind "More".
+- The delete and close-without-saving questions use the shared dialog, so Escape closes them.
+
+**Fixes found by running the suites**
+- A Stop is sent again every 250 ms until it lands. `ScriptManager.interrupt` is taken by the first frame it meets, and a run still setting up took it: about one Stop in a hundred, sent a few ms after the run started, ended no busy loop in 30 s. A Stop sent before the run's thread was known is now honoured when it starts.
+- Ctrl+S in the tag editor with unparseable JSON now says so in the message strip instead of doing nothing.
+- Two racy Java tests fixed (`GitStatusRegistryTest`, `ExecutionServiceTest`); the editor-buffer suite's git step failed because tar kept the gateway user's ownership ("dubious ownership", exit 128).
+
+**Still not done:** folder rename for script packages; the missing live tests for Tests "Re-run N failed", both "Save anyway" bars, "Show the call sites", "Open in editor", result column resize and traceback frames; `a11y.json` still scans three URLs; the two "Disabled" badges have no live test.
 
 ## [2.0.8] — 2026-12-12
 
