@@ -283,6 +283,9 @@ export class LspClient {
    */
   private readonly lastDiagnostics = new Map<string, LspDiagnostic[]>();
 
+  /** The document version the last diagnostics per uri were worked out for, when the server said. */
+  private readonly diagnosticsVersion = new Map<string, number>();
+
   constructor(private readonly transport: LspTransport = sharedTransport()) {
     // Every connect, first or otherwise, starts from a server with no
     // documents. Resynchronising here rather than at the call sites means no
@@ -317,7 +320,42 @@ export class LspClient {
     }
 
     this.lastDiagnostics.set(params.uri, diagnostics);
+    if (typeof params.version === 'number') this.diagnosticsVersion.set(params.uri, params.version);
     this.diagnosticListeners.get(params.uri)?.forEach((listener) => listener(diagnostics));
+  }
+
+  /**
+   * The diagnostics for the text the document holds NOW: at once if the last publish was for this
+   * version, else when the publish for it arrives. Undefined if it has not arrived within `timeoutMs`,
+   * or the document is not tracked: the caller then has only the last known verdict to go on.
+   *
+   * For a save. Diagnostics trail the keystroke that caused them by a round trip, so the last known set
+   * can describe the text before the last keystroke: a Ctrl+S straight after typing was judged on that,
+   * asking about valid code or letting broken code through.
+   */
+  settledDiagnostics(uri: string, timeoutMs = 3000): Promise<LspDiagnostic[] | undefined> {
+    const document = this.documents.get(uri);
+    if (!document) return Promise.resolve(undefined);
+    const target = document.version;
+    const caughtUp = () => (this.diagnosticsVersion.get(uri) ?? 0) >= target;
+    if (caughtUp()) return Promise.resolve(this.lastDiagnostics.get(uri) ?? []);
+    return new Promise((resolve) => {
+      let listeners = this.diagnosticListeners.get(uri);
+      if (!listeners) {
+        listeners = new Set();
+        this.diagnosticListeners.set(uri, listeners);
+      }
+      const done = (value: LspDiagnostic[] | undefined) => {
+        clearTimeout(timer);
+        this.diagnosticListeners.get(uri)?.delete(listener);
+        resolve(value);
+      };
+      const listener = (diagnostics: LspDiagnostic[]) => {
+        if (caughtUp()) done(diagnostics);
+      };
+      const timer = setTimeout(() => done(undefined), timeoutMs);
+      listeners.add(listener);
+    });
   }
 
   /**
@@ -442,6 +480,7 @@ export class LspClient {
     // Drop the cached problems too, or reopening the file briefly shows the
     // diagnostics it had when it was last closed.
     this.lastDiagnostics.delete(uri);
+    this.diagnosticsVersion.delete(uri);
   }
 
   /** Completions at a position. Returns [] rather than throwing on an unknown document. */

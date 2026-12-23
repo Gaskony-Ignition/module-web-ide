@@ -254,6 +254,61 @@ describe('document synchronisation', () => {
   });
 });
 
+describe('the diagnostics a save is judged on', () => {
+  const uri = lspUri('P', 'ignition/script-python/util/helpers');
+  const publish = (version: number, severity?: number) =>
+    FakeSocket.latest().deliver({
+      ch: 'lsp',
+      msg: {
+        jsonrpc: '2.0',
+        method: 'textDocument/publishDiagnostics',
+        params: {
+          uri,
+          version,
+          diagnostics: severity
+            ? [{ range: { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } }, severity, message: 'bad' }]
+            : [],
+        },
+      },
+    });
+  const type = (client: LspClient) => {
+    const before = Text.of(['x = 1']);
+    const changes = ChangeSet.of({ from: 5, insert: ' +' }, before.length);
+    client.didChange(uri, changes, before, changes.apply(before));
+  };
+
+  it('waits for the publish of the text as it is now, not the one before the last keystroke', async () => {
+    const { client } = connectedClient();
+    client.didOpen(uri, 'P', 'x = 1');
+    publish(1);
+    type(client);
+    let settled: unknown = 'pending';
+    void client.settledDiagnostics(uri).then((d) => { settled = d; });
+    await vi.advanceTimersByTimeAsync(10);
+    expect(settled).toBe('pending');
+    publish(2, 1);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(settled).toHaveLength(1);
+  });
+
+  it('answers at once when the last publish is for the current text', async () => {
+    const { client } = connectedClient();
+    client.didOpen(uri, 'P', 'x = 1');
+    publish(1);
+    await expect(client.settledDiagnostics(uri)).resolves.toEqual([]);
+  });
+
+  it('gives up with undefined when the publish never comes', async () => {
+    const { client } = connectedClient();
+    client.didOpen(uri, 'P', 'x = 1');
+    publish(1);
+    type(client);
+    const waiting = client.settledDiagnostics(uri, 500);
+    await vi.advanceTimersByTimeAsync(500);
+    await expect(waiting).resolves.toBeUndefined();
+  });
+});
+
 describe('after a reconnect', () => {
   it('re-initialises and re-opens EVERY open document', () => {
     const { client } = connectedClient();

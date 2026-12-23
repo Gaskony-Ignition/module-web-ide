@@ -81,7 +81,7 @@ LATENCY_JS = """(() => {
 
 
 def clear(page, csrf, project):
-    for mod in ("callee", "caller", "test_flow", "boom", "twice"):
+    for mod in ("callee", "caller", "test_flow", "boom", "twice", "lag"):
         delete_script(page, csrf, project, f"{PKG}.{mod}")
     listing = api(page, "GET", f"api/named-queries?project={project}")["json"]["queries"]
     for q in sorted((q for q in listing if q["path"].startswith(NQ)), key=lambda e: -e["path"].count("/")):
@@ -107,6 +107,7 @@ def main():
             write_script(page, csrf, project, f"{PKG}.caller", "import shellflow.callee\nshellflow.callee.f(1)\n")
             write_script(page, csrf, project, f"{PKG}.boom", "def go():\n\traise ValueError('boom')\n")
             write_script(page, csrf, project, f"{PKG}.twice", "a = 0\n")
+            write_script(page, csrf, project, f"{PKG}.lag", "x = 1\n")
             write_script(page, csrf, project, f"{PKG}.test_flow",
                          "from scriptide import test, assertEquals\n\n@test\ndef test_ok():\n\tassertEquals(1, 1)\n\n"
                          "@test\ndef test_bad():\n\tassertEquals(1, 2)\n")
@@ -173,12 +174,13 @@ def checks(context, page, frames, csrf, project):
         edit(page, "def f(a, b): return a")
         page.keyboard.press("Control+s")
         bar = page.locator(".workspace-savewarn", has_text="Other files call into")
-        # The call-site lookup is the language server's first reference search on a cold gateway; wait for it
-        # (it answers, then the bar is raised) rather than judging a save that is still being checked.
+        # A passing run has the bar up within a few seconds. The detail names whichever bar is up: in review 3's
+        # failures it was the does-not-parse one, raised on a verdict for the half-typed text.
         t_bar = time.time()
-        asked = until(page, lambda: bar.count() == 1, 90)
+        asked = until(page, lambda: bar.count() == 1, 20)
         record("save: changing a function other files call raises the bar naming the call sites, and writes nothing",
-               bool(asked) and disk(project, callee_rel) == "def f(a):\n\treturn a\n", [disk(project, callee_rel), round(time.time() - t_bar, 1)])
+               bool(asked) and disk(project, callee_rel) == "def f(a):\n\treturn a\n",
+               [disk(project, callee_rel), round(time.time() - t_bar, 1), page.locator(".workspace-savewarn").all_inner_texts()])
         if asked and act("call-sites"):
             bar.get_by_role("button", name="Show the call sites").click()
         hit = page.locator(".search-panel-file", has_text="caller")
@@ -250,6 +252,30 @@ def checks(context, page, frames, csrf, project):
                [disk(project, twice_rel), refused, dialog, tab.locator(".tab-dirty").count()])
         if dialog:
             page.keyboard.press("Escape")
+
+    # ---- a Ctrl+S straight after typing is judged on the text it saves, not on the keystroke before ----------------------
+    with section("a save judged on the text it saves"):
+        lag_rel = f"ignition/script-python/{PKG}/lag/code.py"
+        open_library(page, "lag")
+        # The verdict on each keystroke is held 1.5 s, as a busy language server answers: when Ctrl+S comes, the
+        # newest verdict the page has is for an earlier text.
+        page.evaluate("window.__siLag = {match: 'shellflow/lag', ms: 1500}")
+        parse_bar = page.locator(".workspace-savewarn", has_text="does not parse")
+        edit(page, "x = 1 +", "lag")
+        page.keyboard.press("Control+s")
+        asked = until(page, lambda: parse_bar.count() == 1, 20)
+        record("save: code that stopped parsing on the last keystroke still raises the does-not-parse bar, and writes nothing",
+               bool(asked) and disk(project, lag_rel) == "x = 1\n", [bool(asked), disk(project, lag_rel)])
+        if asked:
+            parse_bar.get_by_role("button", name="Keep editing").click()
+        edit(page, "x = 2", "lag")
+        page.keyboard.press("Control+s")
+        written = until(page, lambda: disk(project, lag_rel) == "x = 2", 20)
+        record("save: code that parses again on the last keystroke is written, with no does-not-parse bar",
+               bool(written) and parse_bar.count() == 0, [disk(project, lag_rel), parse_bar.count()])
+        page.evaluate("window.__siLag = null")
+        if parse_bar.count():
+            parse_bar.get_by_role("button", name="Keep editing").click()
 
     # ---- Tests: Re-run N failed posts only the failed ids ---------------------------------------------------------------------
     with section("Tests"):

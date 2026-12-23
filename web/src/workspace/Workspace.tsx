@@ -43,7 +43,7 @@ import {
   type NamedQuerySettings,
 } from '../api/namedQueries';
 import { organiseImports, type ImportSuggestion } from '../api/imports';
-import { lspUri, sharedLspClient } from '../api/lspClient';
+import { lspUri, sharedLspClient, type LspDiagnostic } from '../api/lspClient';
 import { sharedTransport } from '../api/lspTransport';
 import type { SessionInfo } from '../api/session';
 import CodeEditor from '../components/CodeEditor';
@@ -895,7 +895,7 @@ export default function Workspace({ session }: WorkspaceProps) {
         // the gateway's real Jython parser. A WARNING — an undefined name, a
         // deprecated call — must never block a save: those are advisory by
         // design, and a guard that fired on them would be trained away.
-        const fatal = diagnostics.find((d) => (d.severity ?? 1) === 1);
+        const fatal = fatalOf(diagnostics);
         const errors = diagnostics.filter((d) => (d.severity ?? 1) === 1).length;
         setDiagCounts((current) => (
           current[uri]?.errors === errors && current[uri]?.warnings === diagnostics.length - errors
@@ -905,7 +905,7 @@ export default function Workspace({ session }: WorkspaceProps) {
         setSyntaxErrors((current) => {
           const next = { ...current };
           if (fatal) {
-            next[uri] = `${fatal.message} (line ${fatal.range.start.line + 1})`;
+            next[uri] = fatal;
           } else {
             delete next[uri];
           }
@@ -1840,7 +1840,16 @@ export default function Workspace({ session }: WorkspaceProps) {
       // gateway. Not a refusal: saving broken code deliberately is legitimate —
       // stopping halfway through a refactor is the ordinary case — so this asks
       // once and remembers nothing. Only an ERROR stops here; warnings never do.
-      const fatal = syntaxErrorsRef.current[uri];
+      // Judged on the text being saved: the last verdict the page has can be for the text before the
+      // last keystroke, which asked about valid code or let broken code through. If the verdict for this
+      // text does not come, the last known one is all there is.
+      let fatal: string | undefined = syntaxErrorsRef.current[uri];
+      if (!force && lsp && isPythonDoc(doc)) {
+        // Ten seconds: a publish normally lands in milliseconds, but a language server busy with a
+        // reference search answers after it, and review 3 saw that take five.
+        const settled = await lsp.settledDiagnostics(lspUri(doc.project, doc.path, doc.scriptKey), 10_000);
+        if (settled) fatal = fatalOf(settled);
+      }
       if (!force && fatal) {
         setSaveWarning({ uri, detail: fatal, label: doc.label });
         return;
@@ -4463,6 +4472,16 @@ function handlerStub(typeId: string): string {
 }
 
 /** Human-readable text for anything thrown by the client. */
+/**
+ * The first error among a document's diagnostics, as the does-not-parse question words it, or undefined.
+ * Severity 1 is Error, and only the gateway's real Jython parser reports one for Python: a warning never
+ * stops a save.
+ */
+function fatalOf(diagnostics: LspDiagnostic[]): string | undefined {
+  const fatal = diagnostics.find((d) => (d.severity ?? 1) === 1);
+  return fatal ? `${fatal.message} (line ${fatal.range.start.line + 1})` : undefined;
+}
+
 function describe(e: unknown): string {
   if (e instanceof ApiError) return e.message;
   return e instanceof Error ? e.message : String(e);
