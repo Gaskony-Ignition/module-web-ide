@@ -238,8 +238,18 @@ def make_fixture():
 # main
 # ======================================================================
 
+def pg_query(sql):
+    """One value from the rig's throwaway Postgres (named from the gateway container)."""
+    pg = CONTAINER.replace("rig-", "qb-postgres-", 1)
+    r = subprocess.run(["docker", "exec", pg, "psql", "-U", "qb", "-d", "qbtest", "-At", "-c", sql],
+                       capture_output=True, text=True, timeout=60)
+    return r.stdout.strip() if r.returncode == 0 else f"psql failed: {r.stderr[:120]}"
+
+
 def main():
     SHOTS.mkdir(parents=True, exist_ok=True)
+    if CONTAINER:  # the audit table outlives a run; clear this suite's own rows so the check below sees only this run's
+        pg_query("DELETE FROM audit_events WHERE action = 'script-ide-execute' AND action_target LIKE '%tag-%'")
     with sync_playwright() as p:
         browser = p.chromium.launch()
         context = browser.new_context(viewport={"width": 1366, "height": 640}, accept_downloads=True)
@@ -561,16 +571,16 @@ def api_checks():
     for method, path in routes:
         record(f"no session -> 401 on {method} {path.split('?')[0]}", anon(path, method, {} if method == "POST" else None) == 401)
 
-    # ---- audit: every mutation kind reached ExecAudit (logged: no audit profile on this rig)
+    # ---- audit: every mutation kind reached the gateway's audit table (the rig's database audit profile)
     if CONTAINER:
-        log = subprocess.run(["docker", "logs", "--tail", "40000", CONTAINER], capture_output=True, text=True, timeout=60)
-        text = log.stdout + log.stderr
-        for kind, marker in [("tag-write", f"tag-write:{FP}/a1"), ("tag-create", "tag-create:"), ("tag-delete", "target='tag-delete'"),
+        for kind, marker in [("tag-write", f"tag-write:{FP}/a1"), ("tag-create", "tag-create:"), ("tag-delete", "tag-delete"),
                              ("tag-save", f"tag-save:{FP}/a1"), ("tag-rename", f"tag-rename:{FP}/a1"),
                              ("tag-copy", f"tag-copy:{FP}"), ("tag-move", f"tag-move:{FP}/sub"),
                              ("tag-import", f"tag-import:{DESTP}")]:
-            hit = [ln for ln in text.splitlines() if marker in ln and "ExecAudit" in ln]
-            record(f"a {kind} reached ExecAudit with its target and the admin user", bool(hit) and "user='admin'" in hit[-1], marker)
+            sql = ("SELECT coalesce(max(actor), '') FROM audit_events WHERE action = 'script-ide-execute' "
+                   f"AND action_target LIKE '%{marker}%'")
+            who = pg_query(sql)
+            record(f"a {kind} reached ExecAudit with its target and the admin user", who == "admin", f"{marker}: actor={who!r}")
 
 
 def xml_roundtrip():
