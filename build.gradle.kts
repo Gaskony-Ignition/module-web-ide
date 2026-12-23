@@ -22,7 +22,10 @@ allprojects {
 }
 
 ignitionModule {
-    fileName.set("WebIDE-${project.version}")
+    // -Ptarget2027 builds the Ignition 2027 file: same source, required version 2027.2.0, its own name.
+    // The default build is the 8.3 file.
+    val target2027 = project.hasProperty("target2027")
+    fileName.set("WebIDE-${project.version}" + if (target2027) "-ignition2027" else "")
     name.set("Web IDE")
     id.set("com.gaskony.scriptide")
     moduleVersion.set(project.version.toString())
@@ -32,7 +35,7 @@ ignitionModule {
             "running gateway, live error checking, project-wide navigation, and a script " +
             "console that runs on the Gateway."
     )
-    requiredIgnitionVersion.set("dev")
+    requiredIgnitionVersion.set(if (target2027) "2027.2.0" else "8.3.0")
     freeModule.set(true)
 
     // Gateway-scope only — the IDE is a standalone browser SPA, not a Designer

@@ -94,6 +94,13 @@ install it through the gateway's **Platform → System → Modules → Install o
 and restart the gateway — a newly installed module reports
 `INACTIVE. PENDING RESTART` until you do.
 
+Each release has two files built from the same source. `WebIDE-x.y.z.modl` is for
+Ignition 8.3; `WebIDE-x.y.z-ignition2027.modl` is for Ignition 2027. Install the one
+that matches your gateway: the platform refuses a module whose required Ignition
+version is a different major ("requires Ignition 2027.2.0 and is not compatible with
+Ignition 8.3.10", and the reverse). To build them: `./gradlew zipModule` gives the
+8.3 file, `./gradlew zipModule -Ptarget2027` the 2027 file.
+
 Then open **Web IDE** from the gateway's left-hand navigation. Sign in with an
 account holding the Administrator role to edit and run; any authenticated user
 gets navigation, completion and the problems list without the Run button.

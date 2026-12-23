@@ -34,6 +34,25 @@ fails if there is none. It is wired into `check`, and `:gateway:test` excludes t
 skip quietly. It asserts no Jython, Jetty, servlet API, SLF4J or Ignition class is packaged, that the SPA is
 in the jar and that both Jython test-harness resources are.
 
+## Two files: 8.3 and 2027
+
+`./gradlew zipModule` builds the 8.3 file (`WebIDE-x.y.z.modl`, requires Ignition 8.3.0).
+`./gradlew zipModule -Ptarget2027` builds the 2027 file (`WebIDE-x.y.z-ignition2027.modl`,
+requires 2027.2.0). Same source and bytecode; only the required version and the file name
+differ. Run the live suites with each file on its own gateway, one at a time:
+
+```bash
+python docker_rig.py up path/to/WebIDE-x.y.z.unsigned.modl                       # 8.3.10 (default image)
+IGNITION_IMAGE=inductiveautomation/ignition:2027.2.0-beta4 \
+  python docker_rig.py up path/to/WebIDE-x.y.z-ignition2027.unsigned.modl         # 2027
+```
+
+`run_live.py` expects one unsigned file in `build/`; pass `--modl` when both are there. Also
+check that each gateway refuses the other's file (the log says `Module "Web IDE" requires Ignition ...
+and is not compatible with Ignition ...`). The 2027 SDK needs Java 25, so a compile check against
+it (`ignition` in `gradle/libs.versions.toml` set to the 2027 SDK, toolchains set to 25) is a
+separate manual step; the shipped bytecode stays on the 8.3 SDK and Java 17.
+
 ## Live suites
 
 Each script logs in to a real gateway with Playwright at a 1366x640 viewport and drives it (every suite at 1366x640; only the login helpers use a larger window). **One command**, with
