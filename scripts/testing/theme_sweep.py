@@ -116,7 +116,7 @@ def expand_tree(page, passes=6):
 
 with sync_playwright() as p:
     b = p.chromium.launch()
-    page = b.new_context(viewport={"width":1600,"height":1000}).new_page()
+    page = b.new_context(viewport={"width":1366,"height":640}).new_page()
     login(page)
     page.goto(GATEWAY_URL + SPA, wait_until="load", timeout=30000)
     page.wait_for_selector(".file-tree-header", timeout=20000)

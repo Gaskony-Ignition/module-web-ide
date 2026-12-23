@@ -23,7 +23,7 @@ install, no Designer, reading the API of the gateway that is actually running.
 
 ![The Web IDE editing a project library script: a file tree on the left grouped by script type, a tab strip, and the Python source with syntax highlighting and line numbers](docs/images/editor.png)
 *Editing a project library script. The left rail groups scripts by type and marks
-inherited resources; the footer shows whether the language server is connected.*
+inherited resources; the status bar shows the gateway, project and user, whether the language server is connected, the caret and the problem count.*
 
 ![Typing system.tag. brings up a completion list showing browse, configure, copy and more, each with its real parameter list, alongside a documentation panel describing the selected function](docs/images/completion.png)
 *Completions come from **the gateway you are connected to** — real parameter names,
@@ -65,6 +65,7 @@ export.*
 | Intelligence | Autocomplete and signature help from the running gateway's script registry; live error checking against the real Jython parser for Python, and CSS/JS/JSON/SQL/HTML by their own parsers |
 | Navigation | Outline, go to definition (F12), quick open (Ctrl+P), project-wide search and replace, name-based find-references (Shift+F12), a Problems panel |
 | Web Dev | All eight HTTP methods per endpoint, per-method settings, create and delete, plus the endpoint's static HTML/JS/CSS files |
+| Named Queries | Create, rename and delete named queries and their folders in a project; edit the SQL, parameters, query type, database, caching and security; see an inherited query and override or discard the override; test with sample parameter values; the Python that calls a query sits in the next tab — see [docs/NAMED-QUERIES.md](docs/NAMED-QUERIES.md) |
 | Query Browser | Pick a datasource, browse its schema-qualified tables and columns, and run ad hoc SQL with dialect-aware completion; sortable/filterable/resizable results with a cell viewer, Export CSV, auto-refresh, run-statement-under-cursor, and Save as Named Query; Stop on a long query, per-user history — Administrator only |
 | Tags | A Designer-style tag browser in the side bar and tag editor tabs: create, rename, duplicate, copy/cut/paste, drag to move or copy, delete, write values, and import or export JSON or Designer XML. A Properties form follows the tag's value source, shows inherited UDT values with per-field Reset, and edits alarms, history, event scripts and parameters; a JSON tab shows the raw config — Administrator only, writes audited |
 | Terminal | A real shell on a real pseudo-terminal on the gateway, gated separately from execution; root where the host already allows it, never more than the host allows |

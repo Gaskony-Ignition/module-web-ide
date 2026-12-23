@@ -24,6 +24,13 @@ recorded here so nobody rebuilds it.
 | **Write** a script or its attributes | session + **Administrator** + `X-CSRF-Token` + `If-Match` signature |
 | **Execute** a script | session + **Administrator** + CSRF token on the socket + same-origin handshake |
 | **Open a Gateway terminal** | session + **Administrator** + CSRF token on the socket + same-origin handshake, and its OWN kill switch |
+| List datasources, read run and query history | authenticated Gateway session |
+| **Query Browser**: list tables and columns, run or cancel SQL | session + **Administrator** + `X-CSRF-Token`; the run is also audited and honours `execution.enabled` |
+| **Tags**: browse and export | session + **Administrator** |
+| **Tags**: create, edit, rename, move, delete, import | session + **Administrator** + `X-CSRF-Token`; refused while `execution.enabled=false` |
+| Read a Web Dev endpoint's settings | authenticated Gateway session |
+| **Write** a Web Dev endpoint's settings | session + **Administrator** + `X-CSRF-Token` + `If-Match` signature |
+| **Import** a resource zip | session + **Administrator** + `X-CSRF-Token`; each resource goes through the same signature-checked write as a save |
 
 Specifics that matter:
 
@@ -43,6 +50,46 @@ Specifics that matter:
   changed nothing here: the chunks go to the one socket that submitted the run and
   are never retained by the module. An audit table is not a code store, and
   a credential typed into the console must not be copied into one.
+
+### What an Administrator can change here that outlives the session
+
+Three things this module lets an Administrator write are worth naming, because their effect is on
+people who never opened the IDE:
+
+- **A Web Dev endpoint's access settings.** Each HTTP method has `require-auth`, `require-https`,
+  required roles and a user source. Saving them with `require-auth` off makes the endpoint run its
+  handler for anyone who can reach the gateway's address. This is the same switch the Designer
+  offers; the IDE shows it and writes it, and does not second-guess it.
+- **A resource zip import.** It creates or replaces project resources in the open project, after the
+  dialog has listed which ones replace an existing resource. Nothing is written before that
+  confirmation.
+- **Tag writes.** Tag edits, moves, deletes and imports act on the live tag provider.
+
+**Changes are audited.** Every successful save, delete, rename, Web Dev settings write and import
+is recorded in the project's audit profile (or the gateway's) under the action `script-ide-write`:
+who, from which address, which resource and the kind of change. As with executions it never
+records source text, and a missing or failing audit profile is logged and does not undo the write.
+The platform also stamps each resource with the actor that last changed it.
+
+## What the module keeps on disk
+
+All under the gateway's data directory, per user (the folder name is a hash of the username), and
+bounded:
+
+| Folder | Holds | Bound |
+| --- | --- | --- |
+| `script-ide-runs/` | **the full source and the output** of each console run, and how it ended | 50 runs per user; source up to 64 KB, output up to 16 KB (truncated, and the record says so) |
+| `script-ide-queries/` | the SQL text of each Query Browser run | 50 per user; up to 64 KB each |
+| `script-ide-history/` | earlier saved versions of each script | 25 versions and 2 MB per document |
+
+The audit trail stores a hash and a size, never source, **but run history does keep the source and
+the output in clear text** so that "what did I run twenty minutes ago" has an answer. Anything a
+script printed or a query contained, a credential included, is in that folder until it ages out. Treat
+the data directory as you treat the gateway's own configuration: readable by the gateway's account
+and by nobody else, and included in backups only if you mean it to be.
+
+In the browser, unsaved edits are kept as drafts in `localStorage` for that viewer only. They are not
+sent to the gateway, and a private window cannot keep them.
 
 ## The terminal (1.3.0)
 
@@ -212,6 +259,12 @@ execution and the terminal alike:
 | `com.gaskony.scriptide.execution.timeoutSeconds` | `60` | per-execution budget, capped at 600 |
 | `com.gaskony.scriptide.execution.maxConcurrent` | `4` | size of the module's own thread pool |
 | `com.gaskony.scriptide.audit.includeSource` | `false` | `true` also writes full source to the module log |
+| `com.gaskony.scriptide.environment.label` | empty | a name for this gateway ("Staging", "Plant 2 line test"), up to 40 characters, shown in the header, the status bar, Run button titles and the terminal tab |
+| `com.gaskony.scriptide.environment.production` | `false` | `true` makes the browser ask once per session, before the first run, query or shell, whether you mean to act on this gateway |
+
+`environment.production` is a prompt for the person at the keyboard, not a gate: it enforces nothing on
+the server, and a script or API client is not asked. Use `execution.enabled` and the role checks to
+refuse things.
 
 `execution.requireAdmin=false` exists but is **ignored unless
 `execution.acknowledgeRisk=true` is also set**, and then warns on every execution.
@@ -283,4 +336,8 @@ killed.
 
 ## Reporting
 
-Report anything you find through the repository's Issues tab.
+**Do not report a vulnerability in a public Issue.** An Issue is visible to everyone before a fix
+exists. Private vulnerability reporting (the Security tab, "Report a vulnerability") is **not yet
+enabled** on this repository; the owner has to switch it on in Settings under Code security. Until it
+is, open an Issue that says only that you have a security report and asks for a private way to send
+it, with no details of the problem, and expect a reply there.

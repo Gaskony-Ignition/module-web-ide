@@ -1255,28 +1255,18 @@ def dnd_checks():
         if os.environ.get("E2E_DEBUG_DND"):
             print("      dnd events:", page.evaluate("window.__dnd"), "box", s, d)
 
-    def synthetic(src, dst, ctrl=False):
-        page.evaluate("""([src, dst, ctrl]) => {
-          const find = (p) => Array.from(document.querySelectorAll('.tag-tree-row')).find((e) => e.dataset.path === p);
-          const dt = new DataTransfer();
-          const fire = (el, type) => el.dispatchEvent(new DragEvent(type, {bubbles: true, cancelable: true, dataTransfer: dt, ctrlKey: ctrl}));
-          fire(find(src), 'dragstart'); fire(find(dst), 'dragenter'); fire(find(dst), 'dragover');
-          fire(find(dst), 'drop'); fire(find(src), 'dragend');
-        }""", [src, dst, ctrl])
-
     used = set()
 
     def dnd(src, dst, done, ctrl=False):
-        """Native mouse drag (retried once), then synthetic events if it still did not land."""
+        """Native mouse drag, retried once. There is no synthetic fallback: a drag that only lands when
+        the test fires the events itself says nothing about a person dragging with a mouse."""
         for attempt in range(2):
             page.wait_for_timeout(700)  # let an in-flight tree refresh finish: it re-renders the dragged row
             drag(src, dst, ctrl)
             if until(done, 5):
                 used.add("native mouse (real HTML5 drag events)")
                 return True
-        synthetic(src, dst, ctrl)
-        used.add("synthetic dragstart/dragover/drop with a DataTransfer")
-        return bool(until(done, 5))
+        return False
 
     moved = dnd(FP + "/dnd1", FP + "/dnd_dest", lambda: exists(FP + "/dnd_dest/dnd1") and not exists(FP + "/dnd1"))
     record("drag-and-drop onto a folder moves the tag", moved, names(FP))
@@ -1292,7 +1282,7 @@ def dnd_checks():
     until(lambda: row(FP + "/dnd3").count() == 1, 6)
     copied = dnd(FP + "/dnd3", FP + "/dnd_dest", lambda: exists(FP + "/dnd_dest/dnd3") and exists(FP + "/dnd3"), ctrl=True)
     record("Ctrl-drag onto a folder copies (the source stays)", copied, names(FP))
-    print("      drag and drop method(s) that landed:", sorted(used))
+    print("      drag and drop: native mouse only")
     # a folder cannot be dropped into itself
     if row(FP + "/dnd_dest/dnd1").count():
         drag(FP + "/dnd_dest", FP + "/dnd_dest/dnd1")

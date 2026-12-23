@@ -2,6 +2,37 @@
 
 All notable changes to this module (Script IDE until 1.28.0). Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [2.1.0] — 2026-12-23
+
+The UI review's fixes (GAS-455), done on an unattended run. Items that were not finished are listed at the end.
+
+**Which gateway, before anything runs**
+- The header names the gateway (its system name) and an optional site label. Two new policy keys: `com.gaskony.scriptide.environment.label` and `com.gaskony.scriptide.environment.production`. A gateway marked production asks once per browser session, before the first run, query or shell, whether you mean to act on it. The Run buttons name the gateway in their titles, and the terminal tab shows the shell's user and how it was elevated. The session route returns `gatewayName`, `environment` and `production`; the terminal `opened` frame returns `shellUser` and `elevation`.
+
+**Messages**
+- A result or an error is a message strip under the toolbar that wraps. Errors stay until dismissed; successes go after 8 seconds. It was one ellipsised span with no way to read the rest.
+
+**Layout**
+- A full-width status bar (gateway, project, user, language server, caret, problem count) replaces the side bar footer. The problem count opens Problems.
+- A start page replaces the empty editor: the activity icons, the shortcuts, and what Run does to this gateway.
+- Ctrl+B toggles the side bar, Ctrl+J the panel, Ctrl+` opens the terminal.
+- Closing the browser tab with unsaved edits asks first.
+- The Problems, Terminal and Tests icons are gone from the activity bar (the panel has the same tabs); Query has its own icon. All ten themes and the pop-out Console and Query tabs are unchanged.
+
+**Wording and consistency**
+- The Web Dev dialog is "New web dev endpoint" and says what the name is; tag import collision choices are sentences; the search box names what it searches; Tag Change settings are no longer called uneditable; the call-site warning no longer says "do not trust the count"; × closes and ● marks unsaved in every place; the tab strip is "Open documents"; the one tool is "Query Browser" everywhere. The unused `PresenceList` is deleted.
+- The nine dialog shells are one `Dialog` component with the focus trap, Escape and focus return that only some had.
+
+**Audit and docs**
+- Saves, deletes, renames, Web Dev settings writes and resource zip imports are now audited under the action `script-ide-write` (who, from where, which resource, the kind of change; no source).
+- SECURITY.md covers the Query Browser, tag routes, Web Dev access settings, imports, what run history keeps on disk, the new policy keys, and no longer sends vulnerability reports to public Issues. README has a Named Queries row.
+
+**Tests**
+- `scripts/testing/docker_rig.py` brings up a throwaway gateway and Postgres from Docker alone and writes `config.local.json`; every suite runs at 1366x640. New live suite `validate_shell.py`. `check_inventory.py` fails when a control in `web/src` is missing from docs/TESTING.md, when a credited suite no longer mentions it, or when a suite's checks change without `checks.lock`.
+- Fixed weak rows: the tag drag no longer falls back to synthetic events; Copy as TSV reads the real clipboard; Refresh tables runs on Postgres; the theme picker is asserted by what it does. The Query Browser suite no longer lets a not-applicable or missing-environment row pass.
+
+**Not done in this release:** one shared tree keyboard/menu model for the script, named query and Web Dev trees, folder rename, and Import/Export on the side bar header (item 3); one Save and the document menu (item 4); the console and Query Browser toolbar overflow menus (item 5); doubled tree headings (item 7); the missing live tests for Tests "Re-run N failed", panel Maximise and Close, both "Save anyway" bars, "Show the call sites", named-query folder rename, "Open in editor" after Save as Named Query, result column resize and traceback frames (item 8); a11y.json still scans three URLs.
+
 ## [2.0.8] — 2026-12-12
 
 - **Console and tests:** a Stop that lands in the first few milliseconds of a run no longer leaves its pool thread cancelling every later run. The run builds its private interpreter state before the script starts, and on a thread's first run that imports `encodings` and `codecs`; a Stop on those frames left the thread's frame pointing at the dead import with the stop trace attached, and the run took its restore point after that, so it restored the dead frame every time. The restore point is now taken before any Jython runs, and the setup is inside the same try as the script. 2.0.7 moved the restore after the flush, which was not where the Stop landed.

@@ -30,12 +30,24 @@ in the jar and that both Jython test-harness resources are.
 
 ## Live suites
 
-Each script logs in to a real gateway with Playwright and drives it. Setup, once: copy
-`scripts/testing/config.local.json.template` to `scripts/testing/config.local.json` and fill in the gateway
-URL, container name and an Administrator login; create a venv at `scripts/testing/.venv` with `playwright`
-installed and its Chromium downloaded to `~/.cache/ms-playwright`; install the built `.modl` with
-`scripts/testing/install_via_webui.py` and confirm `scripts/testing/deploy_gate.py` prints PASS. The suites
-create the fixtures they destroy and clear their own first.
+Each script logs in to a real gateway with Playwright at a 1366x640 viewport and drives it (every suite at 1366x640; only `capture_readme_shots.py`, which takes the README screenshots, and the login helpers use a larger window). **One command**, with
+only Docker and Python (the module must be built first: `./gradlew zipModule`, which needs a JDK and Node):
+
+```bash
+python scripts/testing/run_live.py                 # every suite, then check_inventory.py, then clean up
+python scripts/testing/run_live.py shell console   # chosen suites only
+python scripts/testing/run_live.py --keep          # leave the gateway running to look at it
+```
+
+It makes `scripts/testing/.venv` with Playwright and Chromium on first use, runs `docker_rig.py up` (below),
+requires `deploy_gate.py` to print PASS before it goes on, runs the suites, and removes the containers. Its exit
+status is 0 only if every suite and the inventory check passed. The suites create the fixtures they destroy and
+clear their own first.
+
+To use a gateway you already have instead, copy `scripts/testing/config.local.json.template` to
+`scripts/testing/config.local.json` and fill in the gateway URL, container name and an Administrator login, install
+the module (`install_via_webui.py` for a signed one) and confirm `deploy_gate.py` prints PASS. The rest of this
+section says what each suite needs of that gateway; `docker_rig.py` provides all of it.
 
 Beyond that:
 
@@ -62,7 +74,12 @@ Beyond that:
   repository from a copy of `EdChild` and streams the `.git` folder in). It records every WebSocket frame the page sends and
   receives and asserts on them, opens a second logged-in browser for the presence checks and a third, with its cookies cleared,
   for the session-ended banner. Its scripts live in the package `edbuf`. `SI_ONLY=t_sync,t_navigation` runs chosen sections.
-  `SI_BREAK=<check>|all` (both editor suites) corrupts the expected side of the named checks to show they can fail.
+  `SI_BREAK=<check>|all` (both editor suites) corrupts the expected side of the named checks. That proves only that the
+  comparison is evaluated, not that the behaviour is: it cannot show a check that would still pass with the feature broken.
+  `validate_shell.py` breaks the action instead; the editor suites have not been converted.
+- `live-shell` needs `Template` and `docker exec` access. It writes `policy.properties` (environment label and production
+  on) and removes it again, and creates only `shellx/` library scripts. `SI_BREAK=<id>` skips the user action of one check
+  (ids are in the script's docstring), which is how each of its action checks was shown to fail.
 - `live-tag-editor` needs the `default` tag provider with a writable `[default]` and `[default]_types_`, and
   edits `policy.properties` then restores it. It creates only `ZZ_e2e_*` tags.
 
@@ -322,6 +339,29 @@ the result.
 | Tag editor: event scripts | Web page | `scripts/testing/validate_tag_editor.py`, saving a valueChanged script: the gateway holds its body, tab-indented | live-tag-editor |
 | Tag editor: UDT parameters (add and remove) | Web page | `scripts/testing/validate_tag_editor.py`, adding a parameter and saving: name, type and value are on the gateway | live-tag-editor |
 | Tag editor: JSON tab edit and save | Web page | `scripts/testing/validate_tag_editor.py`, saving from the JSON tab writes it | live-tag-editor |
+| Header: names the gateway and its site label (production style when marked production) | Web page | `scripts/testing/validate_shell.py`, header: names the gateway the gateway itself reports, with no label while none is set | live-shell |
+| Header: environment label and production style from policy.properties | Web page | `scripts/testing/validate_shell.py`, header: shows the site's environment label, in the production style when marked production | live-shell |
+| Run, Run selection, Run file: button titles name the gateway | Web page | `scripts/testing/validate_shell.py`, Run button: its title names the gateway and its label | live-shell |
+| Production gateway: first run asks, Escape refuses and sends nothing | Web page | `scripts/testing/validate_shell.py`, production: the first run asks which gateway, and nothing is sent while it is open | live-shell |
+| Production gateway: Continue runs on the gateway, the second run is not asked | Web page | `scripts/testing/validate_shell.py`, production: Continue runs it on the gateway (output 42), and the second run is not asked again | live-shell |
+| Production gateway: a shell asks before opening, Cancel opens none | Web page | `scripts/testing/validate_shell.py`, production: a shell asks before opening, and Cancel opens none | live-shell |
+| Production gateway: Query Browser run asks | Web page | uncovered | |
+| Terminal tab: shows the shell's user and elevation | Web page | `scripts/testing/validate_shell.py`, terminal tab: shows the shell's user and elevation, and the shell really runs as that user | live-shell |
+| Message strip: an error stays and wraps; Dismiss clears it | Web page | `scripts/testing/validate_shell.py`, messages: an import error is shown in full, wraps, and is still there after the success timeout | live-shell |
+| Message strip: a success times out by itself | Web page | `scripts/testing/validate_shell.py`, messages: a success message times out by itself | live-shell |
+| Ctrl+B (side bar) | Keyboard | `scripts/testing/validate_shell.py`, shortcut: Ctrl+B hides and shows the side bar | live-shell |
+| Ctrl+J (panel) and Ctrl+` (terminal) | Keyboard | `scripts/testing/validate_shell.py`, shortcut: Ctrl+J toggles the panel and Ctrl+` opens the terminal tab | live-shell |
+| Status bar: gateway, project, user, language server | Web page | `scripts/testing/validate_shell.py`, status bar: gateway, project, user and the language-server state in one full-width bar | live-shell |
+| Status bar: caret position | Web page | `scripts/testing/validate_shell.py`, status bar: the caret shows the editor's line and column | live-shell |
+| Status bar: problem count, and a click opens Problems | Web page | `scripts/testing/validate_shell.py`, status bar: the problem count opens Problems | live-shell |
+| Start page | Web page | `scripts/testing/validate_shell.py`, start page: an empty editor explains Run, the shortcuts and the activity icons | live-shell |
+| Closing the browser tab with unsaved edits | Browser | `scripts/testing/validate_shell.py`, beforeunload: closing the tab with an unsaved edit asks first | live-shell |
+| Dialogs: Escape closes, focus returns to the opener | Web page | `scripts/testing/validate_shell.py`, dialog: Escape closes it and focus returns to the button that opened it | live-shell |
+| New library script (dialog, Create) | Web page | `scripts/testing/validate_shell.py`, create: New library script writes code.py on the gateway and says Created | live-shell |
+| New Web Dev endpoint dialog wording | Web page | `scripts/testing/validate_shell.py`, Web Dev: the new-endpoint dialog says endpoint and names the handler it starts with | live-shell |
+| Theme picker: each theme applies, is stored, survives a reload | Web page | `scripts/testing/validate_shell.py`, theme picker: each theme sets data-theme, changes the palette, is stored, and survives a reload | live-shell |
+| Activity bar has no Problems, Terminal or Tests icons | Web page | `scripts/testing/validate_shell.py`, activity bar: no Problems, Terminal or Tests icons, and Query's glyph is not Named Queries' | live-shell |
+| Audit of a save, delete, rename, Web Dev settings write or import (`script-ide-write`) | Gateway audit log | uncovered | |
 
 ## Suites
 
@@ -330,6 +370,7 @@ Run from the repo root. Each needs the gateway setup above. `modules/test-mark.s
 | Suite | Command |
 | --- | --- |
 | live-deploy-gate | `SI_GATEWAY_CONFIG=$PWD/scripts/testing/config.local.json PLAYWRIGHT_BROWSERS_PATH=$HOME/.cache/ms-playwright scripts/testing/.venv/bin/python scripts/testing/deploy_gate.py` |
+| live-shell | `SI_GATEWAY_CONFIG=$PWD/scripts/testing/config.local.json PLAYWRIGHT_BROWSERS_PATH=$HOME/.cache/ms-playwright scripts/testing/.venv/bin/python scripts/testing/validate_shell.py` |
 | live-p1-p2 | `SI_GATEWAY_CONFIG=$PWD/scripts/testing/config.local.json PLAYWRIGHT_BROWSERS_PATH=$HOME/.cache/ms-playwright scripts/testing/.venv/bin/python scripts/testing/validate_p1_p2.py` |
 | live-lsp | `SI_GATEWAY_CONFIG=$PWD/scripts/testing/config.local.json PLAYWRIGHT_BROWSERS_PATH=$HOME/.cache/ms-playwright scripts/testing/.venv/bin/python scripts/testing/validate_lsp.py` |
 | live-query-browser | `SI_GATEWAY_CONFIG=$PWD/scripts/testing/config.local.json PLAYWRIGHT_BROWSERS_PATH=$HOME/.cache/ms-playwright scripts/testing/.venv/bin/python scripts/testing/validate_query_browser.py` |
@@ -391,7 +432,19 @@ Every static `aria-label` and `title` in `web/src`, by the name a person or a te
 | What this override changes, compared with the project it inherits from | uncovered |
 | unsaved changes | uncovered |
 
-### Rig setup
+### Docker rig
+
+`scripts/testing/docker_rig.py up <WebIDE-x.y.z.unsigned.modl>` starts `inductiveautomation/ignition:8.3.10` with
+`-Dignition.allowunsignedmodules=true`, puts the module in `user-lib/modules` and `data/modules.json`, restarts, clicks
+through the commissioning page (Trust Unsigned Module; Web IDE is a free module, so there is no licence step) with
+Playwright, adds the stub projects `Template` and `Other` and the policy folder, starts a throwaway Postgres
+(`qb-postgres-scriptide`, with `oi_customer`), runs `rig_setup_gateway.py` (datasources `Postgres_Test` and
+`Postgres_Faulted`, the `temp` user source and an Administrator `admin`), and writes `scripts/testing/config.local.json`
+with generated passwords (it is gitignored, mode 600, and nothing prints a password). `docker_rig.py down` removes both
+containers and the network. No signing key is involved: the unsigned build is the only module it loads. One gateway at
+a time; `DOCKER_RIG_NAME` and `DOCKER_RIG_PORT` change the names and the port.
+
+### Rig setup on the owner's win-host rig
 
 `scripts/testing/rig_setup.sh <rig-name> <signed WebIDE.modl>` takes a fresh rig gateway to the state the five suites assume, and writes `scripts/testing/config.local.json`. `scripts/testing/rig_teardown.sh <rig-name>` removes it. The win rig only: the suites call `docker exec` on the container, so export `DOCKER_HOST=ssh://win-host` before running them.
 

@@ -64,7 +64,7 @@ print(f"Cleaning `_si_` fixtures from {PROJECT} on {GATEWAY_URL}"
 
 with sync_playwright() as p:
     browser = p.chromium.launch()
-    page = browser.new_context(viewport={"width": 1400, "height": 900}).new_page()
+    page = browser.new_context(viewport={"width": 1366, "height": 640}).new_page()
     login(page)
     page.goto(GATEWAY_URL + SPA, wait_until="load", timeout=30000)
     page.wait_for_selector(".file-tree-header", timeout=20000)

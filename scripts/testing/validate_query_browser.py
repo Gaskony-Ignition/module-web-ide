@@ -526,7 +526,19 @@ def main():
                 wait_for_run_to_finish(page)
                 record("A: the quoted mixed-case insert actually RUNS (a result table, not an error)",
                        page.locator(".qb-table").count() > 0 and page.locator(".qb-error").count() == 0, "")
+
+                # Refresh tables on Postgres too (it used to run only on MySQL and MSSQL): a table made
+                # through the API after the tree loaded must appear when the button is clicked, because
+                # the gateway caches the list and the browser's own post-run refresh was skipped.
+                LATE_TABLE = f"{PREFIX}scratch_late_{RUN_TOKEN}"
+                run_sql(page, csrf, f"DROP TABLE IF EXISTS {LATE_TABLE}")
+                run_sql(page, csrf, f"CREATE TABLE {LATE_TABLE} (id int)")
+                shown_before = page.locator(".qb-table-name", has_text=LATE_TABLE).count()
+                record("A: Refresh tables shows a table created since the tree loaded (Postgres)",
+                       shown_before == 0 and refresh_tree(page, LATE_TABLE),
+                       f"visible before the click: {shown_before}")
             finally:
+                run_sql(page, csrf, f"DROP TABLE IF EXISTS {PREFIX}scratch_late_{RUN_TOKEN}")
                 run_sql(page, csrf, f"DROP SCHEMA IF EXISTS {NEW_SCHEMA} CASCADE")
         elif DIALECT == "mysql":
             # MySQL has no second "schema" to qualify against within one
@@ -1394,33 +1406,17 @@ def main():
         record("that numeric cell is right-aligned even though it travelled as a string",
                "qb-col-numeric" in (cell.get_attribute("class") or ""), cell.get_attribute("class"))
 
-        # `navigator.clipboard` does not exist here at all (confirmed: even
-        # with clipboard-read/write granted, window.isSecureContext is false
-        # on plain HTTP, so the object itself is undefined, not merely
-        # permission-denied) — the same gap clipboard.ts's own Javadoc-style
-        # comment documents, and exactly why copyText() falls back to
-        # document.execCommand('copy'). Reading the OS clipboard back through
-        # execCommand('paste') is ALSO blocked by Chromium unconditionally.
-        # So this intercepts execCommand('copy') itself and captures the
-        # selected textarea's value at the moment of the call — the exact
-        # text the legacy fallback path (the one real users on this gateway
-        # actually exercise) hands to the browser, which is a more faithful
-        # check here than forcing the modern API through a flag would be.
-        page.evaluate("""() => {
-            window.__qbCopiedText = null;
-            const real = document.execCommand.bind(document);
-            document.execCommand = (cmd, ...rest) => {
-                if (cmd === 'copy' && document.activeElement && 'value' in document.activeElement) {
-                    window.__qbCopiedText = document.activeElement.value;
-                }
-                return real(cmd, ...rest);
-            };
-        }""")
+        # The REAL clipboard, read back through the page. This needs a secure context: http://localhost is
+        # one (the Docker rig), a plain-HTTP gateway address is not, and there `navigator.clipboard` is
+        # undefined and this check FAILS rather than reading a patched execCommand, which proved only what
+        # the page passed to the call and not that anything reached the clipboard.
+        page.evaluate("() => navigator.clipboard && navigator.clipboard.writeText('')")
         page.click(".qb-copy")
         page.wait_for_timeout(300)
-        clip = page.evaluate("() => window.__qbCopiedText")
-        record("Copy as TSV puts the exact digits into the legacy copy call's selected text",
-               clip is not None and "9007199254740993" in clip, clip)
+        clip = page.evaluate("async () => navigator.clipboard ? await navigator.clipboard.readText() : null")
+        record("Copy as TSV puts the exact digits on the real clipboard",
+               clip is not None and "9007199254740993" in clip,
+               clip if clip is not None else "navigator.clipboard is unavailable: run against http://localhost or https")
 
         if DIALECT == "mssql":
             # Same rendered-grid/TSV proof, for a DECIMAL(38,9) value instead
@@ -1434,7 +1430,7 @@ def main():
                    cell.inner_text() == "123456789012345.678901234", cell.inner_text())
             page.click(".qb-copy")
             page.wait_for_timeout(300)
-            clip = page.evaluate("() => window.__qbCopiedText")
+            clip = page.evaluate("async () => navigator.clipboard ? await navigator.clipboard.readText() : null")
             record("DECIMAL(38,9) keeps its exact digits in the TSV copy",
                    clip is not None and "123456789012345.678901234" in clip, clip)
 

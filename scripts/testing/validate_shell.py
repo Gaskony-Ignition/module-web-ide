@@ -9,7 +9,7 @@ This suite creates the fixtures it destroys and clears its own first (`shellx/` 
 the policy keys it sets are removed again whatever happens).
 
 `SI_BREAK=<id>[,<id>]` (ids: ctrl-b, ctrl-j, prod-run-asks, prod-continue, prod-shell, error-stays, dismiss,
-escape-dialog, problems-click, beforeunload) skips the USER ACTION the named check performs (the click, the
+escape-dialog, problems-click, beforeunload, theme, maximise, close-panel) skips the USER ACTION the named check performs (the click, the
 keystroke, the file written), leaving the assertion as it was, so a check that cannot fail shows itself
 by still passing. It never edits the expected value.
 
@@ -138,7 +138,27 @@ def checks(browser, context, page, session, frames, csrf, project):
            and opened[-1].get("elevation") == "none"
            and page.locator(".xterm-rows").inner_text().count(user) >= 2 and user == ps_user,
            f"frame user={user!r}, strip={strip.inner_text() if strip.count() else ''!r}, pid1={ps_user!r}")
-    page.keyboard.press("Control+j")  # panel shut again
+
+    # ---- the panel's own Maximise, Restore and Close (no suite clicked these before) ------------------------------
+    editor_area = page.locator("section.workspace-editor")
+    normal_h = page.locator("section.panel").bounding_box()["height"]
+    if act("maximise"):
+        page.get_by_role("button", name="Maximise panel").click()
+    page.wait_for_timeout(300)
+    maxed_h = page.locator("section.panel").bounding_box()["height"]
+    record("panel: Maximise hides the editor and the panel takes its height",
+           editor_area.is_hidden() and maxed_h > normal_h + 100
+           and page.get_by_role("button", name="Restore panel size").count() == 1, f"{normal_h} -> {maxed_h}")
+    page.get_by_role("button", name="Restore panel size").click() if page.get_by_role("button", name="Restore panel size").count() else None
+    page.wait_for_timeout(300)
+    record("panel: Restore brings the editor back at the old panel height",
+           editor_area.is_visible() and abs(page.locator("section.panel").bounding_box()["height"] - normal_h) < 4)
+    if act("close-panel"):
+        page.get_by_role("button", name="Close panel").click()
+    page.wait_for_timeout(300)
+    record("panel: Close removes the panel and un-presses the layout toggle",
+           page.locator("section.panel").count() == 0
+           and page.get_by_role("button", name="Toggle panel").get_attribute("aria-pressed") == "false")
 
     # ---- a gateway marked production asks once ------------------------------------------------------
     set_policy(["com.gaskony.scriptide.environment.label=Staging",
@@ -299,6 +319,32 @@ def checks(browser, context, page, session, frames, csrf, project):
     pagec.get_by_role("button", name="Search", exact=True).click()
     record("Search: the box names what it searches (scripts, Web Dev, named queries)",
            pagec.get_by_label("Search scripts, Web Dev and named queries").count() == 1)
+    # ---- the theme picker really themes the page (it used to be asserted only by a contrast sweep) --------------
+    sel = pagec.locator('select[aria-label="Theme"]')
+    original = sel.input_value()
+    ids = sel.locator("option").evaluate_all("e => e.map(x => x.value)")
+    seen, problems, previous_bg = [], [], None
+    for tid in ids:
+        if act("theme"):
+            sel.select_option(tid)
+        state = pagec.evaluate("""() => [document.documentElement.getAttribute('data-theme'),
+            ['--bg-primary', '--bg-secondary', '--accent-primary', '--text-primary', '--border-light']
+              .map((n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim()).join('|'),
+            getComputedStyle(document.body).backgroundColor, localStorage.getItem('scriptide.theme')]""")
+        seen.append(state)
+        if state[0] != tid or state[3] != tid:
+            problems.append((tid, "data-theme/stored", state[0], state[3]))
+        if previous_bg is not None and state[1] == previous_bg:
+            problems.append((tid, "palette did not change from the previous pick", state[1]))
+        previous_bg = state[1]
+    last = ids[-1]
+    pagec.reload(wait_until="load")
+    pagec.wait_for_selector(".activity-bar", timeout=20000)
+    kept = pagec.evaluate("() => document.documentElement.getAttribute('data-theme')")
+    record("theme picker: each theme sets data-theme, changes the palette, is stored, and survives a reload",
+           len(ids) == 10 and not problems and kept == last,
+           f"{len(ids)} themes, problems={problems[:3]}, after reload={kept!r}")
+    pagec.locator('select[aria-label="Theme"]').select_option(original)
     pagec.close()
 
 

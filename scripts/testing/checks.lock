@@ -275,6 +275,7 @@ validate_query_browser.py	A: MSSQL does not quote a mixed-case dbo table (case-i
 validate_query_browser.py	A: MSSQL double-quotes a reserved-word table name on insert
 validate_query_browser.py	A: MySQL backtick-quotes a reserved-word table name on insert
 validate_query_browser.py	A: MySQL does not quote an ordinary mixed-case table name (no schema to qualify either)
+validate_query_browser.py	A: Refresh tables shows a table created since the tree loaded (Postgres)
 validate_query_browser.py	A: Refresh tables shows tables created since the tree loaded
 validate_query_browser.py	A: a mixed-case name is quoted only where it needs to be
 validate_query_browser.py	A: a table outside dbo (qb.qb_tab) is inserted schema-qualified
@@ -305,7 +306,7 @@ validate_query_browser.py	Console: a reload keeps the picker's project selection
 validate_query_browser.py	Console: the picker's SELECTED project (not the IDE's) is what a run actually uses
 validate_query_browser.py	Console: the project picker actually switches which project a run uses
 validate_query_browser.py	Console: the script survives a reload (shared buffer autosave)
-validate_query_browser.py	Copy as TSV puts the exact digits into the legacy copy call's selected text
+validate_query_browser.py	Copy as TSV puts the exact digits on the real clipboard
 validate_query_browser.py	Ctrl+Enter with a selection runs only the selected line, recorded verbatim in history
 validate_query_browser.py	D: a third click turns sorting off (aria-sort cleared)
 validate_query_browser.py	D: clicking a column header sorts ascending
@@ -435,6 +436,9 @@ validate_shell.py	header: shows the site's environment label, in the production 
 validate_shell.py	messages: Dismiss clears it
 validate_shell.py	messages: a success message times out by itself
 validate_shell.py	messages: an import error is shown in full, wraps, and is still there after the success timeout
+validate_shell.py	panel: Close removes the panel and un-presses the layout toggle
+validate_shell.py	panel: Maximise hides the editor and the panel takes its height
+validate_shell.py	panel: Restore brings the editor back at the old panel height
 validate_shell.py	production: Continue runs it on the gateway (output 42), and the second run is not asked again
 validate_shell.py	production: Escape refuses, the dialog goes and no run is sent
 validate_shell.py	production: a shell asks before opening, and Cancel opens none
@@ -448,6 +452,7 @@ validate_shell.py	status bar: the caret shows the editor's line and column
 validate_shell.py	status bar: the problem count opens Problems
 validate_shell.py	status bar: the problem count reflects the language server's answer
 validate_shell.py	terminal tab: shows the shell's user and elevation, and the shell really runs as that user
+validate_shell.py	theme picker: each theme sets data-theme, changes the palette, is stored, and survives a reload
 validate_tag_editor.py	'Keep mine' overwrites: the gateway now holds my Documentation
 validate_tag_editor.py	'Reload theirs' discards mine and shows the gateway's copy
 validate_tag_editor.py	...Data Type and Value Source show the definition's values

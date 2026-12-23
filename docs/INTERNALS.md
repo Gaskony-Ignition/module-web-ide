@@ -146,3 +146,23 @@ Never set `-webkit-font-smoothing` — it is macOS advice; on Linux it forces
 greyscale over the platform's subpixel default. `ui-monospace` must never
 lead `--font-mono` — Chrome on Linux does not recognise it and can resolve it
 to a proportional face.
+
+### Dialogs, messages and the gateway's identity (2.1.0)
+
+Every dialog is `components/Dialog.tsx`: backdrop, `role="dialog"` (or `alertdialog`), the Tab trap and Escape
+from `dialogA11y.ts`, and focus returned to the opener. The opener is read during the first render, not in an
+effect, because an `autoFocus` input has already taken focus by the time effects run. It takes each dialog's own
+class names rather than owning a look, because a class name is a shared claim and the live suites select on them.
+
+A result or an error is `Notice` state in the workspace, drawn as a strip under the toolbar. Errors have no timer;
+anything else is cleared after `NOTICE_TIMEOUT_MS` (8 s). Live suites read `.workspace-notice` within that window.
+
+`lib/environment.ts` holds the gateway name, the site's environment label and the production flag the session route
+returns, and the once-per-session confirmation: `confirmProduction()` is awaited by the console's three run paths,
+the Query Browser's manual runs and the terminal's open, never by an auto-refresh tick. The answer is remembered in
+`sessionStorage` per gateway name (a pop-out tab inherits it from its opener). It is a prompt for the person at the
+keyboard and the server enforces nothing extra.
+
+Writes through the IDE (`push` in the script, named query and Web Dev handlers, the rename, and the import) call
+`HandlerSupport.auditChange`, which records action `script-ide-write` with the actor, address, resource and kind of
+change through the same `ExecAudit` profile lookup as an execution. It never carries source and never undoes a write.
