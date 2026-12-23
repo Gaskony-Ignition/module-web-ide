@@ -227,3 +227,19 @@ describe('layout shortcuts', () => {
     }
   });
 });
+
+describe('start page and unsaved-changes prompt', () => {
+  it('shows the start page, with what Run does, when nothing is open', async () => {
+    await renderWorkspace();
+    const page = screen.getByRole('region', { name: 'Get started' });
+    expect(page.textContent).toContain('What Run does');
+    expect(page.textContent).toContain('Ctrl+B');
+  });
+
+  it('does not stop the tab closing when nothing is unsaved', async () => {
+    await renderWorkspace();
+    const event = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(false);
+  });
+});

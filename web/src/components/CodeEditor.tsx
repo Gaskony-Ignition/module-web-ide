@@ -71,6 +71,8 @@ export interface CodeEditorProps {
    * and, where the workspace can, reveal it in the Problems panel too.
    */
   onRevealProblem?: (line: number, character: number) => void;
+  /** The caret moved, in 1-based line and column — what the status bar shows. */
+  onCaret?: (uri: string, line: number, column: number) => void;
   /**
    * Hide the buffer without unmounting a single view.
    *
@@ -108,7 +110,7 @@ interface MountedView {
 }
 
 export default function CodeEditor({
-  docs, activeUri, readOnly, onChange, onSave, lsp, onRevealProblem, hidden = false,
+  docs, activeUri, readOnly, onChange, onSave, lsp, onRevealProblem, onCaret, hidden = false,
 }: CodeEditorProps) {
   const rootRef = useRef<HTMLDivElement | null>(null);
   const viewsRef = useRef(new Map<string, MountedView>());
@@ -125,6 +127,8 @@ export default function CodeEditor({
   // reconfigure resets things a reconfigure has no business resetting.
   const onChangeRef = useRef(onChange);
   const onSaveRef = useRef(onSave);
+  const onCaretRef = useRef(onCaret);
+  onCaretRef.current = onCaret;
   const lspRef = useRef(lsp);
   onChangeRef.current = onChange;
   onSaveRef.current = onSave;
@@ -161,6 +165,7 @@ export default function CodeEditor({
             doc,
             onChangeRef,
             onSaveRef,
+            onCaretRef,
             readOnlySwitch,
             readOnly || isReadOnlyDoc(doc),
             lspRef.current
@@ -455,6 +460,7 @@ function baseExtensions(
   doc: OpenDoc,
   onChangeRef: React.MutableRefObject<CodeEditorProps['onChange']>,
   onSaveRef: React.MutableRefObject<CodeEditorProps['onSave']>,
+  onCaretRef: React.MutableRefObject<CodeEditorProps['onCaret']>,
   readOnlySwitch: Compartment,
   readOnly: boolean,
   lsp: LspClient | null | undefined
@@ -548,6 +554,11 @@ function baseExtensions(
       : []),
 
     EditorView.updateListener.of((update) => {
+      if (update.selectionSet || update.docChanged) {
+        const head = update.state.selection.main.head;
+        const line = update.state.doc.lineAt(head);
+        onCaretRef.current?.(uri, line.number, head - line.from + 1);
+      }
       if (!update.docChanged) return;
       // toString() returns the document verbatim: no trimming, no appended
       // trailing newline. That string is what gets POSTed.

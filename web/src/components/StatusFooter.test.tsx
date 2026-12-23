@@ -1,5 +1,5 @@
-import { act, render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
 import StatusFooter, { connectionState, describeCounts, type ConnectionSource } from './StatusFooter';
 import type { ScriptEntry } from '../api/scripts';
 import type { TransportStatus } from '../api/lspTransport';
@@ -173,5 +173,40 @@ describe('counts', () => {
     // The rail is 260px wide, so the line ellipsises; the title is what makes
     // the truncated half recoverable.
     expect(counts).toHaveAttribute('title', '2 scripts · 1 timer');
+  });
+});
+
+describe('StatusFooter as the full-width status bar', () => {
+  it('shows the gateway, project, user, caret and problem count, and the count opens Problems', () => {
+    const onShowProblems = vi.fn();
+    render(
+      <StatusFooter
+        scripts={[]}
+        transport={fakeTransport('open')}
+        gateway="Plant2 · Production"
+        production
+        project="Template"
+        user="admin"
+        caret={{ line: 12, column: 4 }}
+        problems={{ errors: 2, warnings: 1 }}
+        onShowProblems={onShowProblems}
+      />
+    );
+    const bar = screen.getByRole('contentinfo', { name: 'Status' });
+    expect(bar.textContent).toContain('Plant2 · Production');
+    expect(bar.textContent).toContain('Template');
+    expect(bar.textContent).toContain('admin');
+    expect(bar.textContent).toContain('Ln 12, Col 4');
+    expect(bar.textContent).toContain('Language server connected');
+    const problems = screen.getByRole('button', { name: '3 problems' });
+    expect(problems.getAttribute('title')).toBe('2 errors, 1 warning in the open scripts');
+    fireEvent.click(problems);
+    expect(onShowProblems).toHaveBeenCalledTimes(1);
+  });
+
+  it('says No problems when the count is zero and omits the caret for a non-text document', () => {
+    render(<StatusFooter scripts={[]} transport={fakeTransport()} problems={{ errors: 0, warnings: 0 }} />);
+    expect(screen.getByRole('button', { name: 'No problems' })).toBeInTheDocument();
+    expect(screen.queryByText(/^Ln /)).toBeNull();
   });
 });

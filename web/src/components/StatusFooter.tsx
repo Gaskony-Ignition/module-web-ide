@@ -1,6 +1,7 @@
 /**
- * The bottom of the left rail: language-server connection, and what the open
- * project contains.
+ * The full-width status bar: which gateway, project and user, the
+ * language-server connection, the caret, the problem count, and what the open
+ * project contains. (It lived at the foot of the left rail until 2.1.0.)
  *
  * The connection line is the reason this component exists. When the socket is
  * down, completions and diagnostics stop arriving and nothing else in the UI
@@ -37,6 +38,17 @@ export interface StatusFooterProps {
   /** The loaded script list. Empty while the tree is still loading, or on error. */
   scripts: ScriptEntry[];
   transport: ConnectionSource;
+  /** The gateway, with its environment label, as the header shows it. */
+  gateway?: string;
+  production?: boolean;
+  project?: string;
+  user?: string;
+  /** 1-based, for the document in front; absent when it is not a text editor. */
+  caret?: { line: number; column: number } | null;
+  /** Problems across the open documents. */
+  problems?: { errors: number; warnings: number };
+  /** The problem count was clicked: show the Problems panel. */
+  onShowProblems?: () => void;
 }
 
 const STATE_LABELS: Record<ConnectionState, string> = {
@@ -111,7 +123,9 @@ export function describeCounts(scripts: ScriptEntry[]): string {
   return parts.join(' · ');
 }
 
-export default function StatusFooter({ scripts, transport }: StatusFooterProps) {
+export default function StatusFooter({
+  scripts, transport, gateway, production, project, user, caret, problems, onShowProblems,
+}: StatusFooterProps) {
   const [status, setStatus] = useState<TransportStatus>(() => transport.getStatus());
 
   useEffect(() => {
@@ -124,17 +138,43 @@ export default function StatusFooter({ scripts, transport }: StatusFooterProps) 
 
   const state = connectionState(status);
   const counts = useMemo(() => describeCounts(scripts), [scripts]);
+  const total = (problems?.errors ?? 0) + (problems?.warnings ?? 0);
 
   return (
-    <footer className="rail-footer">
+    <footer className="status-bar" aria-label="Status">
+      {gateway && (
+        <span className={`status-item status-gateway${production ? ' is-production' : ''}`}
+              title="The gateway this tab is on">
+          {gateway}
+        </span>
+      )}
+      {project && <span className="status-item" title="The project">{project}</span>}
+      {user && <span className="status-item" title="Signed in as">{user}</span>}
       {/* A live region: losing the language server mid-session is exactly the
           kind of change a screen-reader user would otherwise never learn of. */}
       <p className={`rail-status is-${state}`} role="status">
         <span className="rail-status-dot" aria-hidden="true" />
         <span className="rail-status-label">{STATE_LABELS[state]}</span>
       </p>
-      {/* The title carries the full string: the rail is 260px and a project with
-          several event-script types will ellipsise. */}
+      <span className="status-gap" />
+      {problems && (
+        <button
+          type="button"
+          className={`status-item status-problems${problems.errors > 0 ? ' has-errors' : ''}`}
+          title={`${problems.errors} error${problems.errors === 1 ? '' : 's'}, `
+            + `${problems.warnings} warning${problems.warnings === 1 ? '' : 's'} in the open scripts`}
+          onClick={onShowProblems}
+        >
+          {total === 0 ? 'No problems' : `${total} problem${total === 1 ? '' : 's'}`}
+        </button>
+      )}
+      {caret && (
+        <span className="status-item status-caret" title="Line and column">
+          Ln {caret.line}, Col {caret.column}
+        </span>
+      )}
+      {/* The title carries the full string: a project with several event-script
+          types will ellipsise. */}
       <p className="rail-counts" title={counts}>
         {counts}
       </p>

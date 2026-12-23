@@ -88,7 +88,9 @@ import QueryBrowser from '../components/QueryBrowser';
 import TagTree, { type TagClipboard } from '../components/TagTree';
 import TagEditor from '../components/TagEditor';
 import { fetchTagEdit, saveTagConfig } from '../api/tags';
+import StartPage from '../components/StartPage';
 import StatusFooter from '../components/StatusFooter';
+import { environmentText, useEnvironment } from '../lib/environment';
 import TabStrip from '../components/TabStrip';
 import { PresenceBar } from '../components/Presence';
 import { allDrafts, dropDraft, putDraft, type Draft } from './drafts';
@@ -387,6 +389,46 @@ export default function Workspace({ session }: WorkspaceProps) {
   /** Bumped to make the Tags view re-browse — after a save, which can rename a tag. */
   const [tagTreeNonce, setTagTreeNonce] = useState(0);
   const [notice, setNotice] = useState<Notice>(null);
+  const environment = useEnvironment();
+  // Closing or reloading the browser tab with unsaved edits asks first. The
+  // browser shows its own wording; all the page can do is ask it to.
+  const hasUnsavedRef = useRef(false);
+  hasUnsavedRef.current = docs.some((doc) => isDirty(doc));
+  useEffect(() => {
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      if (hasUnsavedRef.current) {
+        event.preventDefault();
+        event.returnValue = '';
+      }
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, []);
+  const recordCaret = useCallback((uri: string, line: number, column: number) => {
+    setCarets((current) => (
+      current[uri]?.line === line && current[uri]?.column === column
+        ? current
+        : { ...current, [uri]: { line, column } }
+    ));
+  }, []);
+  // Per open document: where the caret is, and how many problems the server
+  // reported. Both feed the status bar only.
+  const [carets, setCarets] = useState<Record<string, { line: number; column: number }>>({});
+  const [diagCounts, setDiagCounts] = useState<Record<string, { errors: number; warnings: number }>>({});
+  const problemTotals = useMemo(() => {
+    let errors = 0;
+    let warnings = 0;
+    // Only documents still open: a closed tab's last answer is not a problem
+    // anyone can see or fix.
+    for (const doc of docs) {
+      const counts = diagCounts[doc.uri];
+      if (counts) {
+        errors += counts.errors;
+        warnings += counts.warnings;
+      }
+    }
+    return { errors, warnings };
+  }, [diagCounts, docs]);
   // A success or a note times out; an error stays until it is dismissed or the
   // next action replaces it. The timer restarts for each new message.
   useEffect(() => {
@@ -856,6 +898,12 @@ export default function Workspace({ session }: WorkspaceProps) {
         // deprecated call — must never block a save: those are advisory by
         // design, and a guard that fired on them would be trained away.
         const fatal = diagnostics.find((d) => (d.severity ?? 1) === 1);
+        const errors = diagnostics.filter((d) => (d.severity ?? 1) === 1).length;
+        setDiagCounts((current) => (
+          current[uri]?.errors === errors && current[uri]?.warnings === diagnostics.length - errors
+            ? current
+            : { ...current, [uri]: { errors, warnings: diagnostics.length - errors } }
+        ));
         setSyntaxErrors((current) => {
           const next = { ...current };
           if (fatal) {
@@ -3560,7 +3608,6 @@ export default function Workspace({ session }: WorkspaceProps) {
                   {gitSummary}
                 </p>
               )}
-              <StatusFooter scripts={tree?.scripts ?? []} transport={transport} />
             </div>
             <Resizer
               value={railWidth}
@@ -3614,11 +3661,7 @@ export default function Workspace({ session }: WorkspaceProps) {
                 {!focusedPaneIsRight && paneChrome}
                 {tagEditorFor(leftActive)}
                 {toolSlotFor(leftActive)}
-                {docs.length === 0 && (
-                  <p className="code-editor-empty">
-                    Choose a script, a named query or a tag on the left to start editing.
-                  </p>
-                )}
+                {docs.length === 0 && <StartPage />}
                 <CodeEditor
                   // Never a tag: CodeEditor builds a Jython view, language
                   // server and all, for every document it is handed.
@@ -3627,6 +3670,7 @@ export default function Workspace({ session }: WorkspaceProps) {
                   readOnly={readOnly}
                   onChange={handleChange}
                   onSave={(uri) => void saveDoc(uri)}
+                  onCaret={recordCaret}
                   lsp={lsp}
                   // A ruler mark: put the caret on the problem AND open Problems
                   // on it, so the message is readable and copyable in one click —
@@ -3684,6 +3728,7 @@ export default function Workspace({ session }: WorkspaceProps) {
                     readOnly={readOnly}
                     onChange={handleChange}
                     onSave={(uri) => void saveDoc(uri)}
+                    onCaret={recordCaret}
                     lsp={lsp}
                     onRevealProblem={(line, character) => {
                       jumpToLine(line, character);
@@ -4202,6 +4247,18 @@ export default function Workspace({ session }: WorkspaceProps) {
           onCancel={() => setConflict(null)}
         />
       )}
+
+      <StatusFooter
+        scripts={tree?.scripts ?? []}
+        transport={transport}
+        gateway={environmentText(environment)}
+        production={environment.production}
+        project={project}
+        user={session.username}
+        caret={activeDoc && isPythonDoc(activeDoc) ? carets[activeDoc.uri] ?? null : null}
+        problems={problemTotals}
+        onShowProblems={() => showPanel('problems')}
+      />
     </main>
   );
 }
