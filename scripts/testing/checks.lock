@@ -192,10 +192,11 @@ validate_editor_library.py	save: the tab shows no unsaved dot
 validate_editor_library.py	save: the toolbar says Saved
 validate_editor_library.py	settings: GET /api/scripts/attributes reports the editable hintScope
 validate_editor_library.py	settings: POST /api/scripts/attributes accepts the change
-validate_editor_library.py	settings: Save settings disables again once saved
+validate_editor_library.py	settings: Save disables again once the settings are saved
 validate_editor_library.py	settings: resource.json on disk carries the new hint scope
-validate_editor_library.py	settings: the Save settings button enables on an edit
 validate_editor_library.py	settings: the gateway now holds the new hint scope
+validate_editor_library.py	settings: the one Save button enables on a settings edit alone
+validate_editor_library.py	settings: the strip has no Save button of its own
 validate_editor_library.py	tree: DELETE /api/scripts/content/:path answers ok and names the path
 validate_editor_library.py	tree: Export from the menu downloads a zip holding the package's scripts
 validate_editor_library.py	tree: GET /api/scripts lists the new script as a local library script
@@ -425,12 +426,15 @@ validate_query_browser.py	truncation at a small maxRows reports truncatedAt and 
 validate_query_browser.py	two statements in one run produce two results, SELECT then UPDATE
 validate_shell.py	Run button: its title names the gateway and its label
 validate_shell.py	Search: the box names what it searches (scripts, Web Dev, named queries)
+validate_shell.py	Web Dev tree: Delete on an endpoint asks, and confirming removes it from the gateway
+validate_shell.py	Web Dev tree: right-click lists New, Rename (greyed, with the reason) and Delete
 validate_shell.py	Web Dev: the new-endpoint dialog says endpoint and names the handler it starts with
 validate_shell.py	activity bar: no Problems, Terminal or Tests icons, and Query's glyph is not Named Queries'
 validate_shell.py	beforeunload: a page with nothing unsaved closes without asking
 validate_shell.py	beforeunload: closing the tab with an unsaved edit asks first
 validate_shell.py	create: New library script writes code.py on the gateway and says Created
 validate_shell.py	dialog: Escape closes it and focus returns to the button that opened it
+validate_shell.py	document menu: History, Organise imports, Compare with parent and Rename live behind one …
 validate_shell.py	export: Export all… on the side bar header downloads a zip holding the new script's code.py
 validate_shell.py	header: names the gateway the gateway itself reports, with no label while none is set
 validate_shell.py	header: shows the site's environment label, in the production style when marked production
@@ -438,6 +442,11 @@ validate_shell.py	import: Import… on the side bar header opens the file choose
 validate_shell.py	messages: Dismiss clears it
 validate_shell.py	messages: a success message times out by itself
 validate_shell.py	messages: an import error is shown in full, wraps, and is still there after the success timeout
+validate_shell.py	named queries tree: F2 on a folder renames it, and the query's files move on the gateway
+validate_shell.py	named queries tree: right-click lists New, Rename, Delete in the same order as scripts
+validate_shell.py	named queries: New named query writes query.sql on the gateway
+validate_shell.py	one Save: Ctrl+S writes the script's text and its settings, each on the gateway's disk
+validate_shell.py	one Save: the toolbar Save is clean afterwards and the strip has no Save button
 validate_shell.py	panel: Close removes the panel and un-presses the layout toggle
 validate_shell.py	panel: Maximise hides the editor and the panel takes its height
 validate_shell.py	panel: Restore brings the editor back at the old panel height
@@ -445,6 +454,10 @@ validate_shell.py	production: Continue runs it on the gateway (output 42), and t
 validate_shell.py	production: Escape refuses, the dialog goes and no run is sent
 validate_shell.py	production: a shell asks before opening, and Cancel opens none
 validate_shell.py	production: the first run asks which gateway, and nothing is sent while it is open
+validate_shell.py	scripts tree: ArrowDown moves from the package to its first script
+validate_shell.py	scripts tree: Delete on a script asks first, and nothing is deleted yet
+validate_shell.py	scripts tree: F2 on a script opens its Rename dialog
+validate_shell.py	scripts tree: right-click lists New, Rename, Delete, then Export and Import
 validate_shell.py	shortcut: Ctrl+B hides and shows the side bar
 validate_shell.py	shortcut: Ctrl+J toggles the panel and Ctrl+` opens the terminal tab
 validate_shell.py	start page: an empty editor explains Run, the shortcuts and the activity icons
@@ -511,7 +524,7 @@ validate_tag_editor.py	Ctrl+C then Ctrl+V on a folder also copies
 validate_tag_editor.py	Ctrl+S in the left pane saves the left tag (verified through the API)
 validate_tag_editor.py	Ctrl+S in the right pane saves the right tag (documentation and value 11, via the API)
 validate_tag_editor.py	Ctrl+S saves: the gateway's local config has value 20
-validate_tag_editor.py	Ctrl+S with invalid JSON writes nothing
+validate_tag_editor.py	Ctrl+S with invalid JSON writes nothing, and says why in the message strip
 validate_tag_editor.py	Ctrl-click adds a row to the selection (and does not move to the middle one)
 validate_tag_editor.py	Ctrl-drag onto a folder copies (the source stays)
 validate_tag_editor.py	Cut marks the row cut
@@ -651,7 +664,7 @@ validate_tag_editor.py	import with a bad format is a 400
 validate_tag_editor.py	import with blank content is a 400
 validate_tag_editor.py	importing again with Abort reports ok:false
 validate_tag_editor.py	importing the same file again with Abort is reported as refused
-validate_tag_editor.py	invalid JSON shows an alert and disables Save tag
+validate_tag_editor.py	invalid JSON shows an alert in the editor
 validate_tag_editor.py	model for a memory tag has no OPC properties
 validate_tag_editor.py	model for an expression tag adds expression and executionMode
 validate_tag_editor.py	model for an opc tag adds opcServer and opcItemPath

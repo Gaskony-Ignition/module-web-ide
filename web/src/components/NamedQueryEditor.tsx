@@ -71,11 +71,8 @@ export interface NamedQueryEditorProps {
   tab: QueryTab;
   onTabChange: (tab: QueryTab) => void;
   onChange: (settings: NamedQuerySettings) => void;
-  onSave: () => void;
-  dirty: boolean;
   /** Session/project read-only, OR this document locked by inheritance. */
   readOnly: boolean;
-  saving?: boolean;
   csrfToken?: string;
   /** Rendered first, on the tab row — the inheritance notice. */
   leading?: ReactNode;
@@ -106,10 +103,7 @@ export default function NamedQueryEditor({
   tab,
   onTabChange,
   onChange,
-  onSave,
-  dirty,
   readOnly,
-  saving = false,
   csrfToken,
   leading,
   onTestRun,
@@ -157,17 +151,6 @@ export default function NamedQueryEditor({
             </button>
           ))}
         </div>
-        <button
-          type="button"
-          className="button nq-save"
-          onClick={onSave}
-          // One button for both halves: the contract saves SQL and settings
-          // against the same signature, so there is one write to make and one
-          // thing to call it.
-          disabled={readOnly || saving || !dirty}
-        >
-          {saving ? 'Saving…' : 'Save query'}
-        </button>
       </div>
 
       {legacy && (

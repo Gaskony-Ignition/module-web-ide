@@ -21,8 +21,6 @@ function renderEditor(
     tab: 'settings',
     onTabChange: vi.fn(),
     onChange: vi.fn(),
-    onSave: vi.fn(),
-    dirty: false,
     readOnly: false,
     ...overrides,
   };
@@ -52,15 +50,9 @@ describe('the tab row', () => {
     expect(showsBuffer('testing')).toBe(false);
   });
 
-  it('saves both halves with one button, against one signature', () => {
-    const props = renderEditor({ dirty: true });
-    fireEvent.click(screen.getByRole('button', { name: 'Save query' }));
-    expect(props.onSave).toHaveBeenCalled();
-  });
-
-  it('disables the save button when nothing has changed', () => {
-    renderEditor({ dirty: false });
-    expect(screen.getByRole('button', { name: 'Save query' })).toBeDisabled();
+  it('has no Save button of its own: the toolbar Save and Ctrl+S write both halves', () => {
+    renderEditor();
+    expect(screen.queryByRole('button', { name: 'Save query' })).toBeNull();
   });
 });
 
@@ -373,8 +365,8 @@ describe('a legacy query', () => {
   });
 
   it('still lets it be saved — that is what converts it', () => {
-    renderEditor({ legacy: true, dirty: true });
-    expect(screen.getByRole('button', { name: 'Save query' })).toBeEnabled();
+    renderEditor({ legacy: true });
+    expect(screen.getByText(/legacy format/)).toBeInTheDocument();
   });
 });
 
@@ -388,10 +380,8 @@ describe('read-only', () => {
     renderEditor({
       tab,
       readOnly: true,
-      dirty: true,
       settings: settings({ parameters: [{ type: 'Parameter', identifier: 'id', sqlType: 'String' }] }),
     });
-    expect(screen.getByRole('button', { name: 'Save query' })).toBeDisabled();
     for (const control of screen.queryAllByRole('combobox')) {
       expect(control).toBeDisabled();
     }

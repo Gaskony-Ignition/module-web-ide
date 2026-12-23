@@ -450,7 +450,7 @@ def t_sync(page, wire):
     messy = "import os\nimport sys\nimport os\n\ndef f():\n\treturn compute_total([1]) + Widget()"
     set_buffer(page, messy)
     with page.expect_response(lambda r: "/api/scripts/organise-imports" in r.url and r.request.method == "POST") as info:
-        page.get_by_role("button", name="Organise imports").click()
+        doc_menu(page, "Organise imports")
     org = info.value
     body = org.json()
     print("    organise reply:", json.dumps({k: body[k] for k in ("source", "removed", "notes")}))
@@ -471,7 +471,7 @@ def t_sync(page, wire):
            [bar.count(), "import Widget" in editor(page).inner_text()], [0, False])
     expect("suggestions: nothing was written to the gateway", read_disk(PROJECT, f"{PKG}/scratch"), "x = 'changed in the Designer'")
     set_buffer(page, messy)
-    page.get_by_role("button", name="Organise imports").click()
+    doc_menu(page, "Organise imports")
     page.locator(".import-suggestions-bar").wait_for()
     page.get_by_label("Dismiss all suggestions").click()
     expect("suggestions: Dismiss all closes the bar", page.locator(".import-suggestions-bar").count(), 0)

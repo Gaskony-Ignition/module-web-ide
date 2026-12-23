@@ -22,10 +22,7 @@ export interface ConfigStripProps {
   editable: string[];
   attributes: Record<string, AttributeValue>;
   onChange: (name: string, value: AttributeValue) => void;
-  onSave: () => void;
-  dirty: boolean;
   readOnly: boolean;
-  saving?: boolean;
   /** Resource type, so the strip can show that type's Designer documentation. */
   typeId?: string;
   /**
@@ -162,10 +159,7 @@ export default function ConfigStrip({
   editable,
   attributes,
   onChange,
-  onSave,
-  dirty,
   readOnly,
-  saving = false,
   typeId,
   unconfigurableReason,
   leading,
@@ -203,17 +197,6 @@ export default function ConfigStrip({
           {renderField(name, attributes[name], onChange, readOnly)}
         </label>
       ))}
-      <button
-        type="button"
-        className="button config-save"
-        onClick={onSave}
-        // Attributes are a separate resource write from the body, so they get
-        // their own button — saving the script must not silently push settings
-        // the user only clicked through.
-        disabled={readOnly || saving || !dirty}
-      >
-        {saving ? 'Saving settings…' : 'Save settings'}
-      </button>
     </div>
   );
 }

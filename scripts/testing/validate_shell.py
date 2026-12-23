@@ -9,7 +9,7 @@ This suite creates the fixtures it destroys and clears its own first (`shellx/` 
 the policy keys it sets are removed again whatever happens).
 
 `SI_BREAK=<id>[,<id>]` (ids: ctrl-b, ctrl-j, prod-run-asks, prod-continue, prod-shell, error-stays, dismiss,
-escape-dialog, problems-click, beforeunload, theme, maximise, close-panel, export-all, import-open) skips the USER ACTION the named check performs (the click, the
+escape-dialog, problems-click, beforeunload, theme, maximise, close-panel, export-all, import-open, one-save, doc-menu, tree-menu, tree-f2, tree-delete, tree-arrows, nq-menu, nq-folder-rename, wd-menu, wd-delete) skips the USER ACTION the named check performs (the click, the
 keystroke, the file written), leaving the assertion as it was, so a check that cannot fail shows itself
 by still passing. It never edits the expected value.
 
@@ -21,7 +21,7 @@ import os
 import sys
 import time
 
-from run_suite_common import (CONTAINER, docker, finish, first_mutable_project, gateway_exec, open_ide,
+from run_suite_common import (GATEWAY_URL, SPA, CONTAINER, docker, finish, first_mutable_project, gateway_exec, open_ide,
                               open_panel_tab, record, sync_playwright, until, delete_script, api)
 
 POLICY = "/usr/local/bin/ignition/data/modules/scriptide/policy.properties"
@@ -302,6 +302,42 @@ def checks(browser, context, page, session, frames, csrf, project):
     record("status bar: the problem count opens Problems",
            until(page, lambda: page.get_by_role("tab", name="Problems").get_attribute("aria-selected") == "true", 5))
 
+    # ---- one Save: Ctrl+S writes the document AND its settings --------------------------------------------------------
+    page.keyboard.press("Escape")
+    page.locator(".cm-content").first.click()
+    page.keyboard.press("Control+a")
+    page.keyboard.type("z = 3")
+    scope = page.locator(".config-strip select").first
+    old_scope = scope.input_value()
+    new_scope = next(o for o in scope.locator("option").evaluate_all("e => e.map(x => x.value)") if o != old_scope)
+    scope.select_option(new_scope)
+    if act("one-save"):
+        page.locator(".cm-content").first.click()
+        page.keyboard.press("Control+s")
+    code_path = f"{PROJECTS}/{project}/ignition/script-python/{PKG}/alpha/code.py"
+    res_path = f"{PROJECTS}/{project}/ignition/script-python/{PKG}/alpha/resource.json"
+    until(page, lambda: docker("exec", CONTAINER, "cat", code_path).stdout == "z = 3", 15)
+    until(page, lambda: f'"hintScope": {new_scope}' in docker("exec", CONTAINER, "cat", res_path).stdout.replace('":', '": ').replace(':  ', ': '), 5)
+    code_now = docker("exec", CONTAINER, "cat", code_path).stdout
+    res_now = docker("exec", CONTAINER, "cat", res_path).stdout
+    import re as _re
+    scope_now = _re.search(r'"hintScope"\s*:\s*(\d+)', res_now)
+    record("one Save: Ctrl+S writes the script's text and its settings, each on the gateway's disk",
+           code_now == "z = 3" and scope_now is not None and scope_now.group(1) == new_scope,
+           f"code={code_now!r} hintScope={scope_now.group(1) if scope_now else None} wanted={new_scope}")
+    record("one Save: the toolbar Save is clean afterwards and the strip has no Save button",
+           page.get_by_role("button", name="Save script").is_disabled()
+           and page.locator(".config-strip").get_by_role("button", name="Save settings").count() == 0)
+    if act("doc-menu"):
+        page.get_by_role("button", name="Document actions").click()
+    menu_names = [i.inner_text() for i in page.get_by_role("menuitem").all()]
+    record("document menu: History, Organise imports, Compare with parent and Rename live behind one …",
+           menu_names[:4] == ["History", "Organise imports", "Compare with parent", "Rename"], menu_names)
+    page.keyboard.press("Escape")
+    page.locator(".cm-content").first.click()
+    page.keyboard.press("Control+End")
+    page.keyboard.type("\n# unsaved")
+
     # ---- closing the browser tab with unsaved edits asks first ---------------------------------------------------
     types = []
     page.on("dialog", lambda d: types.append(d.type))
@@ -324,6 +360,140 @@ def checks(browser, context, page, session, frames, csrf, project):
     anchor.wait_for_timeout(1500)
     record("beforeunload: a page with nothing unsaved closes without asking",
            typesb == [] and pageb.is_closed(), typesb)
+
+    # ---- the three trees share one keyboard and menu model ------------------------------------------------------------
+    import urllib.parse as up
+    NQ = "ShellNQ"
+    nq_dir = f"{PROJECTS}/{project}/ignition/named-query"
+
+    def clear_nq(pg):
+        for _ in range(3):
+            listing = api(pg, "GET", f"api/named-queries?project={project}")["json"]["queries"]
+            for q in sorted((q for q in listing if q["path"] == NQ or q["path"].startswith(NQ + "/")
+                             or q["path"].startswith(NQ + "2")), key=lambda e: -e["path"].count("/")):
+                if q["origin"] != "inherited":
+                    api(pg, "DELETE", f"api/named-queries/content/{up.quote(q['path'], safe='')}?project={project}",
+                        None, csrf, {"If-Match": q["signature"]})
+
+    paget = context.new_page()
+    paget.goto(GATEWAY_URL + SPA, wait_until="load")
+    paget.wait_for_selector(".activity-bar", timeout=20000)
+    clear_nq(paget)
+    paget.reload(wait_until="load")
+    paget.wait_for_selector(".activity-bar", timeout=20000)
+
+    def menu_items():
+        return [i.inner_text() for i in paget.get_by_role("menuitem").all()]
+
+    # scripts
+    lib = paget.get_by_role("button", name="Project Library")
+    if lib.get_attribute("aria-expanded") != "true":
+        lib.click()
+    pkg_row = paget.locator('[data-tree-key="p:shellx"]')
+    if pkg_row.get_attribute("aria-expanded") != "true":
+        pkg_row.click()
+    script_row = paget.locator('[data-tree-key="s:ignition/script-python/shellx/alpha"]')
+    script_row.wait_for(timeout=10000)
+    if act("tree-menu"):
+        script_row.click(button="right")
+    items = menu_items()
+    record("scripts tree: right-click lists New, Rename, Delete, then Export and Import",
+           items[:3] == ["New…", "Rename…", "Delete…"] and "Export…" in items and "Import…" in items, items)
+    paget.keyboard.press("Escape")
+    script_row.focus()
+    if act("tree-f2"):
+        paget.keyboard.press("F2")
+    rename_dlg = paget.get_by_role("dialog", name="Rename alpha")
+    record("scripts tree: F2 on a script opens its Rename dialog",
+           until(paget, lambda: rename_dlg.count() == 1, 5) is True)
+    paget.keyboard.press("Escape")
+    script_row.focus()
+    if act("tree-delete"):
+        paget.keyboard.press("Delete")
+    confirm = paget.get_by_role("alertdialog")
+    asked = until(paget, lambda: confirm.count() == 1, 5)
+    still = docker("exec", CONTAINER, "test", "-f",
+                   f"{PROJECTS}/{project}/ignition/script-python/{PKG}/alpha/code.py").returncode == 0
+    record("scripts tree: Delete on a script asks first, and nothing is deleted yet",
+           bool(asked) and still, f"asked={asked} on_disk={still}")
+    if asked:
+        paget.keyboard.press("Escape")
+    if act("tree-arrows"):
+        pkg_row.focus()
+        paget.keyboard.press("ArrowDown")
+    focused = paget.evaluate("document.activeElement && document.activeElement.getAttribute('data-tree-key')")
+    record("scripts tree: ArrowDown moves from the package to its first script",
+           focused == "s:ignition/script-python/shellx/alpha", focused)
+
+    # named queries: create, menu, folder rename (the move on disk), delete
+    paget.get_by_role("button", name="Named Queries", exact=True).click()
+    paget.get_by_role("button", name="New named query").click()
+    nqd = paget.get_by_role("dialog")
+    nqd.get_by_label("Name").fill(f"{NQ}/Sub/q1")
+    nqd.get_by_role("button", name="Create").click()
+    paget.wait_for_selector(".nq-editor", timeout=15000)
+    q_sql = f"{nq_dir}/{NQ}/Sub/q1/query.sql"
+    record("named queries: New named query writes query.sql on the gateway",
+           docker("exec", CONTAINER, "test", "-f", q_sql).returncode == 0, q_sql)
+    for key in (f"f:{NQ}", f"f:{NQ}/Sub"):
+        row = paget.locator(f'[data-tree-key="{key}"]')
+        row.wait_for(timeout=10000)
+        if row.get_attribute("aria-expanded") != "true":
+            row.click()
+    qrow = paget.locator(f'[data-tree-key="q:ignition/named-query/{NQ}/Sub/q1"], [data-tree-key="q:{NQ}/Sub/q1"]')
+    qrow.first.wait_for(timeout=10000)
+    if act("nq-menu"):
+        qrow.first.click(button="right")
+    items = menu_items()
+    record("named queries tree: right-click lists New, Rename, Delete in the same order as scripts",
+           items[:3] == ["New…", "Rename…", "Delete…"], items)
+    paget.keyboard.press("Escape")
+    folder = paget.locator(f'[data-tree-key="f:{NQ}"]')
+    folder.focus()
+    if act("nq-folder-rename"):
+        paget.keyboard.press("F2")
+    fdlg = paget.get_by_role("dialog")
+    until(paget, lambda: fdlg.count() == 1, 5)
+    if fdlg.count():
+        fdlg.get_by_label("Name").fill(f"{NQ}2")
+        fdlg.get_by_role("button", name="Move folder").click()
+    moved_sql = f"{nq_dir}/{NQ}2/Sub/q1/query.sql"
+    ok_moved = until(paget, lambda: docker("exec", CONTAINER, "test", "-f", moved_sql).returncode == 0, 15)
+    old_gone = docker("exec", CONTAINER, "test", "-e", f"{nq_dir}/{NQ}/Sub/q1").returncode != 0
+    record("named queries tree: F2 on a folder renames it, and the query's files move on the gateway",
+           bool(ok_moved) and old_gone, f"new={ok_moved} old_gone={old_gone}")
+    clear_nq(paget)
+
+    # Web Dev
+    paget.get_by_role("button", name="Web Dev", exact=True).click()
+    paget.get_by_label("New Web Dev endpoint").click()
+    wd = paget.locator("[role=dialog][aria-labelledby=newscript-title]")
+    wd.wait_for(timeout=5000)
+    paget.fill("#newscript-name", "shellx_wd")
+    paget.keyboard.press("Enter")
+    wd_row = paget.locator('[data-tree-key$="/shellx_wd"]')
+    wd_row.wait_for(timeout=15000)
+    wd_row.focus()
+    if act("wd-menu"):
+        wd_row.click(button="right")
+    items = menu_items()
+    renamed_why = paget.get_by_role("menuitem", name="Rename…").get_attribute("title") if items else None
+    record("Web Dev tree: right-click lists New, Rename (greyed, with the reason) and Delete",
+           items[:3] == ["New…", "Rename…", "Delete…"]
+           and paget.get_by_role("menuitem", name="Rename…").is_disabled()
+           and "cannot be renamed" in (renamed_why or ""), [items, renamed_why])
+    paget.keyboard.press("Escape")
+    wd_row.focus()
+    if act("wd-delete"):
+        paget.keyboard.press("Delete")
+    wd_confirm = paget.get_by_role("alertdialog")
+    until(paget, lambda: wd_confirm.count() == 1, 5)
+    if wd_confirm.count():
+        wd_confirm.get_by_role("button", name="Delete").click()
+    gone = until(paget, lambda: docker("exec", CONTAINER, "sh", "-c",
+                 f"ls {PROJECTS}/{project}/com.inductiveautomation.webdev/resources 2>/dev/null | grep -c shellx_wd").stdout.strip() == "0", 15)
+    record("Web Dev tree: Delete on an endpoint asks, and confirming removes it from the gateway", bool(gone))
+    paget.close()
 
     # ---- Web Dev and Search wording -----------------------------------------------------------------------------------
     anchor.close()

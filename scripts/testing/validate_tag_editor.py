@@ -1335,7 +1335,7 @@ def ui_execution_off():
         row(FP + "/n_mem2").click()
         page.wait_for_selector('section.tag-doc', timeout=8000)
         record("an open tag is read-only with a note and Save disabled",
-               until(lambda: page.locator(".tag-doc-note").count() == 1 and page.locator(".tag-doc-save").is_disabled()
+               until(lambda: page.locator(".tag-doc-note").count() == 1 and page.locator(".workspace-save").is_disabled()
                      and page.locator(".tag-form-section-body[disabled]").count() >= 1, 6) is True,
                {"note": page.locator(".tag-doc-note").count(), "sections": page.locator(".tag-form-section-body[disabled]").count()})
         row(FP + "/n_mem2").click()
@@ -1404,16 +1404,16 @@ def editor_checks():
 
     # ---- edit, dirty, Ctrl+S, Save tag, Reset
     open_tag(FP + "/e1")
-    record("a freshly opened tag is clean", not dirty_tab() and page.locator(".tag-doc-save").is_disabled())
+    record("a freshly opened tag is clean", not dirty_tab() and page.locator(".workspace-save").is_disabled())
     field("Value", "Value").fill("20")
     record("editing a field marks the tab and the header dirty and enables Save tag",
-           dirty_tab() and page.locator(".tag-doc-dirty").count() == 1 and page.locator(".tag-doc-save").is_enabled())
+           dirty_tab() and page.locator(".tag-doc-dirty").count() == 1 and page.locator(".workspace-save").is_enabled())
     field("Value", "Value").press("Control+s")
     ok = wait_saved(FP + "/e1", lambda e: e["local_obj"].get("value") == 20)
     record("Ctrl+S saves: the gateway's local config has value 20", bool(ok), ok and ok["local_obj"])
     record("...the tab is clean again and the notice says Saved", until(lambda: not dirty_tab(), 5) is True and "Saved" in notice(), notice())
     field("Documentation", "Metadata").fill("typed by e2e")
-    page.locator(".tag-doc-save").click()
+    page.locator(".workspace-save").click()
     ok = wait_saved(FP + "/e1", lambda e: e["local_obj"].get("documentation") == "typed by e2e")
     record("the Save tag button saves too (Documentation)", bool(ok), ok and ok["local_obj"])
     record("an overridden field has a Reset button; the Name has none",
@@ -1464,7 +1464,7 @@ def editor_checks():
            and page.get_by_role("button", name="Reset Value to inherited/default", exact=True).count() == 1)
     page.get_by_role("button", name="Reset Value to inherited/default", exact=True).click()
     page.keyboard.press("Control+s") if False else None
-    page.locator(".tag-doc-save").click()
+    page.locator(".workspace-save").click()
     ok = wait_saved(FP + "/m1/Run", lambda e: "value" not in e["local_obj"])
     record("Reset + save puts the member back to inherited on the gateway (value false again)",
            bool(ok) and ok["resolved_obj"].get("value") is False, ok and ok["resolved_obj"])
@@ -1476,7 +1476,7 @@ def editor_checks():
     page.get_by_role("button", name="Reset Value to inherited/default", exact=True).click()
     record("after Reset the form shows the definition's 3.5 dimmed",
            until(lambda: field("Value", "Value").input_value() == "3.5", 6) is True, field("Value", "Value").input_value())
-    page.locator(".tag-doc-save").click()
+    page.locator(".workspace-save").click()
     ok = wait_saved(FP + "/m1/Speed", lambda e: "value" not in e["local_obj"])
     record("...and saving makes the gateway agree", bool(ok) and ok["resolved_obj"]["value"] == 3.5, ok and ok["resolved_obj"])
     close_all_tabs()
@@ -1503,7 +1503,7 @@ def editor_checks():
     ag.get_by_label("Mode", exact=True).select_option("BetweenValues")
     record("a mode that needs a second setpoint shows High Setpoint", ag.get_by_label("High Setpoint", exact=True).count() == 1)
     ag.get_by_label("High Setpoint", exact=True).fill("90")
-    page.locator(".tag-doc-save").click()
+    page.locator(".workspace-save").click()
     ok = wait_saved(FP + "/e1", lambda e: e["local_obj"].get("alarms", [{}])[0].get("priority") == "Critical")
     al = (ok or {"local_obj": {}})["local_obj"].get("alarms", [{}])[0]
     record("editing an alarm saves the changes", bool(ok) and al.get("setpointA") == 60 and al.get("setpointB") == 90 and al.get("mode") == "BetweenValues", al)
@@ -1512,7 +1512,7 @@ def editor_checks():
     section("Alarms").get_by_role("button", name="Delete", exact=True).click()
     section("Alarms").get_by_role("button", name="Delete", exact=True).click()
     record("Delete removes the selected alarm (twice -> none left)", section("Alarms").locator(".tag-form-alarm-item").count() == 0)
-    page.locator(".tag-doc-save").click()
+    page.locator(".workspace-save").click()
     ok = wait_saved(FP + "/e1", lambda e: not e["local_obj"].get("alarms"))
     record("saving with all alarms deleted leaves none on the gateway", bool(ok), ok and ok["local_obj"].get("alarms"))
 
@@ -1530,7 +1530,7 @@ def editor_checks():
         field("Storage Provider", "History").select_option(label=prov)
     if mode:
         field("Sample Mode", "History").select_option(label=mode)
-    page.locator(".tag-doc-save").click()
+    page.locator(".workspace-save").click()
     ok = wait_saved(FP + "/e1", lambda e: e["local_obj"].get("historyEnabled") is True)
     record("saving history: historyEnabled true with the chosen provider and sample mode on the gateway",
            bool(ok) and (not prov or ok["local_obj"].get("historyProvider") == prov) and (not mode or ok["local_obj"].get("sampleMode") == mode),
@@ -1547,13 +1547,13 @@ def editor_checks():
     page.keyboard.insert_text("\tsystem.util.getLogger('e2e').info('changed')")
     record("an event script gets a CodeMirror editor with its def signature shown",
            "valueChanged(tag, tagPath" in section("Scripting").locator(".tag-form-script-sig").inner_text() and dirty_tab())
-    page.locator(".tag-doc-save").click()
+    page.locator(".workspace-save").click()
     ok = wait_saved(FP + "/e1", lambda e: any(s.get("eventid") == "valueChanged" for s in e["local_obj"].get("eventScripts", [])))
     sc = next((s for s in (ok or {"local_obj": {}})["local_obj"].get("eventScripts", []) if s.get("eventid") == "valueChanged"), {})
     record("saving a valueChanged script: the gateway holds its body, tab-indented",
            bool(ok) and sc.get("script", "").startswith("\t") and "getLogger('e2e')" in sc.get("script", ""), sc)
     section("Scripting").get_by_role("button", name="Remove Value Changed script", exact=True).click()
-    page.locator(".tag-doc-save").click()
+    page.locator(".workspace-save").click()
     ok = wait_saved(FP + "/e1", lambda e: not e["local_obj"].get("eventScripts"))
     record("removing the script and saving drops it", bool(ok), ok and ok["local_obj"].get("eventScripts"))
     close_all_tabs()
@@ -1568,13 +1568,13 @@ def editor_checks():
     section("Parameters").get_by_role("button", name="Add parameter", exact=True).click()
     section("Parameters").get_by_label("e2eparam value", exact=True).fill("42")
     section("Parameters").get_by_label("e2eparam data type", exact=True).select_option("Integer")
-    page.locator(".tag-doc-save").click()
+    page.locator(".workspace-save").click()
     ok = wait_saved(UDT_PATH, lambda e: "e2eparam" in e["local_obj"].get("parameters", {}))
     pr = (ok or {"local_obj": {"parameters": {}}})["local_obj"]["parameters"].get("e2eparam", {})
     record("adding a parameter and saving: name, type and value are on the gateway", bool(ok) and pr.get("dataType") == "Integer" and str(pr.get("value")) == "42", pr)
     record("...and the definition's members survived the save", {"Speed", "Run"} <= set(names(UDT_PATH)), names(UDT_PATH))
     section("Parameters").get_by_role("button", name="Remove parameter e2eparam", exact=True).click()
-    page.locator(".tag-doc-save").click()
+    page.locator(".workspace-save").click()
     ok = wait_saved(UDT_PATH, lambda e: "e2eparam" not in e["local_obj"].get("parameters", {}))
     record("removing the parameter and saving drops it", bool(ok))
     close_all_tabs()
@@ -1594,16 +1594,19 @@ def editor_checks():
     json_tab()
     set_json('{"name": "e1", "tagType": "AtomicTag", "valueSource": ')
     err = page.locator(".tag-doc-error")
-    record("invalid JSON shows an alert and disables Save tag",
-           err.count() == 1 and "does not parse" in err.inner_text() and page.locator(".tag-doc-save").is_disabled(), err.count())
+    record("invalid JSON shows an alert in the editor",
+           err.count() == 1 and "does not parse" in err.inner_text(), err.count())
     page.keyboard.press("Control+s")
     page.wait_for_timeout(800)
-    record("Ctrl+S with invalid JSON writes nothing", edit(FP + "/e1")["local_obj"].get("documentation") is None)
+    record("Ctrl+S with invalid JSON writes nothing, and says why in the message strip",
+           edit(FP + "/e1")["local_obj"].get("documentation") is None
+           and "not valid JSON" in (page.locator(".workspace-notice").inner_text() if page.locator(".workspace-notice").count() else ""),
+           page.locator(".workspace-notice").all_inner_texts())
     props_tab()
     record("the Properties tab explains it cannot show unparseable JSON", "does not parse" in page.locator(".tag-form-message").inner_text())
     set_json(json.dumps(cur, indent=2))
-    record("fixing the JSON clears the alert and re-enables Save", page.locator(".tag-doc-error").count() == 0 and page.locator(".tag-doc-save").is_enabled())
-    page.locator(".tag-doc-save").click()
+    record("fixing the JSON clears the alert and re-enables Save", page.locator(".tag-doc-error").count() == 0 and page.locator(".workspace-save").is_enabled())
+    page.locator(".workspace-save").click()
     ok = wait_saved(FP + "/e1", lambda e: e["local_obj"].get("documentation") == "from the JSON tab")
     record("saving from the JSON tab writes it", bool(ok))
     # cleanup doc override
@@ -1687,7 +1690,7 @@ def editor_checks():
            until(lambda: pg().locator(f'section.tag-doc[aria-label="Tag {FP}/rt1c"]').count() == 1, 8) is True and dirty_tab()
            and json.loads(json_buffer()).get("name") == "rt1c" if (json_tab() or True) else False, json_buffer()[:150])
     props_tab()
-    page.locator(".tag-doc-save").click()
+    page.locator(".workspace-save").click()
     page.locator(".conflict-dialog").wait_for(state="visible", timeout=8000)
     record("the first save after a rename under unsaved edits goes through the conflict dialog (by design: the signature covers the name)",
            "rt1c" in page.locator(".conflict-dialog h2").inner_text())

@@ -372,6 +372,11 @@ the result.
 | Side bar header: Import… (file chooser, then the import dialog) | Web page | `scripts/testing/validate_shell.py`, import: Import… on the side bar header opens the file chooser, and the zip lists alpha as replacing it | live-shell |
 | Panel: Maximise, Restore panel size | Web page | `scripts/testing/validate_shell.py`, panel: Maximise hides the editor and the panel takes its height | live-shell |
 | Panel: Close panel | Web page | `scripts/testing/validate_shell.py`, panel: Close removes the panel and un-presses the layout toggle | live-shell |
+| One Save: Ctrl+S writes the script and its settings | Keyboard | `scripts/testing/validate_shell.py`, one Save: Ctrl+S writes the script's text and its settings, each on the gateway's disk | live-shell |
+| Document "…" menu: History, Organise imports, Compare with parent, Rename | Web page | `scripts/testing/validate_shell.py`, document menu: History, Organise imports, Compare with parent and Rename live behind one … | live-shell |
+| Scripts tree: right-click menu, F2, Delete, arrow keys | Web page | `scripts/testing/validate_shell.py`, scripts tree: right-click lists New, Rename, Delete, then Export and Import | live-shell |
+| Named Queries tree: right-click menu, F2 on a folder renames it | Web page | `scripts/testing/validate_shell.py`, named queries tree: F2 on a folder renames it, and the query's files move on the gateway | live-shell |
+| Web Dev tree: right-click menu, Delete asks then removes the endpoint | Web page | `scripts/testing/validate_shell.py`, Web Dev tree: Delete on an endpoint asks, and confirming removes it from the gateway | live-shell |
 | Audit of a save, delete, rename, Web Dev settings write or import (`script-ide-write`) | Gateway audit log | uncovered | |
 
 ## Suites
@@ -401,6 +406,8 @@ Every static `aria-label` and `title` in `web/src`, by the name a person or a te
 
 | Label | Suite |
 | --- | --- |
+| Document actions | validate_shell.py |
+| History, Organise imports, Compare with parent, Rename | uncovered |
 | Download every script in this project as a Designer-compatible resource zip | validate_shell.py |
 | Choose a resource zip to import | validate_shell.py |
 | Choose a tag export to import | uncovered |
@@ -431,7 +438,6 @@ Every static `aria-label` and `title` in `web/src`, by the name a person or a te
 | Search the run history | uncovered |
 | Show the time each block of output arrived | uncovered |
 | Signed in as | uncovered |
-| Sort and de-duplicate the leading import block, and suggest imports for unknown names | uncovered |
 | Start again from an empty script. Ctrl+Z undoes it. | uncovered |
 | Tag providers | uncovered |
 | The export/copy only ever covers what was returned, not the full result | uncovered |
@@ -439,9 +445,7 @@ Every static `aria-label` and `title` in `web/src`, by the name a person or a te
 | These open documents changed on the gateway — most likely edited in the Designer. | uncovered |
 | Toggle panel | validate_tag_editor.py |
 | Unsaved changes | uncovered |
-| Versions this IDE has saved of this file | uncovered |
 | Views | validate_editor_library.py |
-| What this override changes, compared with the project it inherits from | uncovered |
 | unsaved changes | uncovered |
 
 ### Docker rig

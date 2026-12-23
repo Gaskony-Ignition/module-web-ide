@@ -4,18 +4,15 @@ import ConfigStrip from './ConfigStrip';
 
 function renderStrip(editable: string[], attributes: Record<string, string | number | boolean> = {}) {
   const onChange = vi.fn();
-  const onSave = vi.fn();
   const view = render(
     <ConfigStrip
       editable={editable}
       attributes={attributes}
       onChange={onChange}
-      onSave={onSave}
-      dirty
       readOnly={false}
     />
   );
-  return { ...view, onChange, onSave };
+  return { ...view, onChange };
 }
 
 describe('ConfigStrip', () => {
@@ -108,37 +105,30 @@ describe('ConfigStrip', () => {
     expect(onChange).toHaveBeenCalledWith('hintScope', 1);
   });
 
-  it('saves attributes through their own button, not the script save', () => {
-    const { onSave } = renderStrip(['enabled'], { enabled: true });
-    fireEvent.click(screen.getByRole('button', { name: 'Save settings' }));
-    expect(onSave).toHaveBeenCalledTimes(1);
+  it('has no Save button of its own: the toolbar Save and Ctrl+S write the settings with the script', () => {
+    renderStrip(['enabled'], { enabled: true });
+    expect(screen.queryByRole('button', { name: /Save/ })).toBeNull();
   });
 
-  it('disables saving when nothing changed, and every control when read-only', () => {
+  it('disables every control when read-only', () => {
     const { rerender } = render(
       <ConfigStrip
         editable={['enabled', 'delay']}
         attributes={{ enabled: true, delay: 1000 }}
         onChange={vi.fn()}
-        onSave={vi.fn()}
-        dirty={false}
         readOnly={false}
       />
     );
-    expect(screen.getByRole('button', { name: 'Save settings' })).toBeDisabled();
 
     rerender(
       <ConfigStrip
         editable={['enabled', 'delay']}
         attributes={{ enabled: true, delay: 1000 }}
         onChange={vi.fn()}
-        onSave={vi.fn()}
-        dirty
         readOnly
       />
     );
     expect(screen.getByLabelText('Enabled')).toBeDisabled();
     expect(screen.getByLabelText('Delay (ms)')).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Save settings' })).toBeDisabled();
   });
 });

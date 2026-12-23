@@ -58,7 +58,6 @@ describe('TagEditor', () => {
     expect(screen.getByRole('tab', { name: 'JSON' })).toHaveAttribute('aria-selected', 'true');
     expect(editorView(container).state.doc.toString()).toContain('"valueSource": "memory"');
     expect(screen.queryByLabelText('Unsaved changes')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Save tag' })).toBeDisabled();
   });
 
   it('reports every edit, and a dirty document shows its marker and enables Save', () => {
@@ -71,7 +70,6 @@ describe('TagEditor', () => {
     const edited = { ...p.doc, text: '{"name":"Motor2"}' };
     rerender(<TagEditor {...p} doc={edited} dirty={isDirty(edited)} />);
     expect(screen.getByLabelText('Unsaved changes')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Save tag' })).toBeEnabled();
   });
 
   it('saves on Ctrl+S from inside the buffer', () => {
@@ -88,7 +86,6 @@ describe('TagEditor', () => {
     const p = props({ doc, dirty: true });
     const { container } = render(<TagEditor {...p} />);
     expect(screen.getByRole('alert')).toHaveTextContent('does not parse');
-    expect(screen.getByRole('button', { name: 'Save tag' })).toBeDisabled();
     fireEvent.keyDown(container.querySelector('.cm-content') as HTMLElement, { key: 's', ctrlKey: true });
     expect(p.onSave).not.toHaveBeenCalled();
   });
@@ -106,7 +103,6 @@ describe('TagEditor', () => {
     const doc = { ...tagDoc(), text: '{"name":"Motor2"}' };
     render(<TagEditor {...props({ doc, dirty: true, readOnly: true })} />);
     expect(screen.getByText(/Read-only/)).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Save tag' })).toBeDisabled();
   });
 
   it('switches between the tabs', () => {

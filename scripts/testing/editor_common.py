@@ -354,3 +354,10 @@ def commit_project_in_container(project):
         push = subprocess.run(["tar", "cf", "-", "-C", str(work), ".git"], capture_output=True, check=True)
         subprocess.run(["docker", "exec", "-i", CONTAINER, "tar", "xf", "-", "-C", f"{PROJECTS_DIR}/{project}"],
                        input=push.stdout, check=True)
+
+
+def doc_menu(page, item):
+    """Open the toolbar's "…" document menu and choose `item` (History, Organise imports,
+    Compare with parent, Rename). Those four left the toolbar in 2.1.0."""
+    page.get_by_role("button", name="Document actions").click()
+    page.get_by_role("menuitem", name=item, exact=True).click()

@@ -48,6 +48,7 @@ import { sharedTransport } from '../api/lspTransport';
 import type { SessionInfo } from '../api/session';
 import CodeEditor from '../components/CodeEditor';
 import ConfigStrip from '../components/ConfigStrip';
+import Dialog from '../components/Dialog';
 import ConflictDialog from '../components/ConflictDialog';
 import TestsPanel from '../components/TestsPanel';
 import ActivityBar, { type ViewId } from '../components/ActivityBar';
@@ -56,7 +57,7 @@ import { IconAlert, IconPlus } from '../components/Icons';
 import LayoutControls, { type LayoutState } from '../components/LayoutControls';
 import Panel from '../components/Panel';
 import Resizer from '../components/Resizer';
-import type { ContextMenuItem } from '../components/ContextMenu';
+import ContextMenu, { type ContextMenuItem } from '../components/ContextMenu';
 import ImportDialog from '../components/ImportDialog';
 import {
   applyImport,
@@ -385,6 +386,7 @@ export default function Workspace({ session }: WorkspaceProps) {
   /** Bumped to make the Tags view re-browse — after a save, which can rename a tag. */
   const [tagTreeNonce, setTagTreeNonce] = useState(0);
   const [notice, setNotice] = useState<Notice>(null);
+  const [docMenu, setDocMenu] = useState<{ x: number; y: number } | null>(null);
   const environment = useEnvironment();
   // Closing or reloading the browser tab with unsaved edits asks first. The
   // browser shows its own wording; all the page can do is ask it to.
@@ -1473,12 +1475,16 @@ export default function Workspace({ session }: WorkspaceProps) {
    * become the version the gateway agreed to or the document reads as clean
    * over an unsaved change.
    */
+  // The signature the last body write returned, per document: a settings write straight after it
+  // must use that one, and the document in state has not re-rendered with it yet.
+  const latestSig = useRef<Record<string, string | undefined>>({});
   const commitSaved = useCallback((
     uri: string,
     saved: string,
     signature: string | undefined,
     savedSettings?: NamedQuerySettings
   ) => {
+    latestSig.current[uri] = signature;
     setDocs((current) =>
       current.map((d) =>
         d.uri === uri
@@ -2084,7 +2090,7 @@ export default function Workspace({ session }: WorkspaceProps) {
   }, []);
 
   const saveAttributes = useCallback(
-    async (uri: string) => {
+    async (uri: string, signatureOverride?: string) => {
       const doc = docsRef.current.find((d) => d.uri === uri);
       const state = attrs[uri];
       // Same rule as the body. The attributes route refuses an inherited
@@ -2101,7 +2107,7 @@ export default function Workspace({ session }: WorkspaceProps) {
           attributes: state.attributes,
           // The resource signature is one value covering body AND attributes, so
           // an attribute write uses the document's ETag and updates it in turn.
-          baseSignature: doc.etag,
+          baseSignature: signatureOverride ?? doc.etag,
           csrfToken: session.csrfToken,
         });
         setDocs((current) =>
@@ -2246,6 +2252,34 @@ export default function Workspace({ session }: WorkspaceProps) {
       // sound equality test here.
       JSON.stringify(activeAttrs.attributes) !== JSON.stringify(activeAttrs.base)
     : false;
+
+  /**
+   * The one Save: the document, then its settings, in that order, as Ctrl+S, the toolbar button and
+   * the "…" menu all mean it. The settings go against the signature the body write returned (one
+   * signature covers both), and are not sent at all if the body write did not land: a conflict, a
+   * parse-error question or a call-site warning has stopped it, and the settings must not outrun it.
+   */
+  const saveAll = useCallback(async (uri: string) => {
+    const doc = docsRef.current.find((d) => d.uri === uri);
+    if (!doc) return;
+    const state = attrs[uri];
+    const settingsDirty = Boolean(state)
+      && JSON.stringify(state.attributes) !== JSON.stringify(state.base);
+    if (!settingsDirty) {
+      await saveDoc(uri);
+      return;
+    }
+    let signature: string | undefined;
+    if (isDirty(doc)) {
+      latestSig.current[uri] = undefined;
+      await saveDoc(uri);
+      signature = latestSig.current[uri];
+      if (signature === undefined) return;
+    }
+    await saveAttributes(uri, signature);
+  }, [attrs, saveAttributes, saveDoc]);
+  const saveAllRef = useRef(saveAll);
+  saveAllRef.current = saveAll;
 
   // ---- create ----------------------------------------------------------
 
@@ -2796,6 +2830,12 @@ export default function Workspace({ session }: WorkspaceProps) {
         event.preventDefault();
         setView('search');
         setRailOpen(true);
+      } else if (key === 's' && !event.shiftKey) {
+        // Where no editor took it (a tag's form, a query's settings): the browser's own "save page"
+        // must not open, and this saves the document in front instead.
+        event.preventDefault();
+        const uri = paneStateRef.current.activeUri;
+        if (uri && !event.defaultPrevented) void saveAllRef.current(uri);
       } else if (key === 'b' && !event.shiftKey) {
         // VS Code's side bar toggle.
         event.preventDefault();
@@ -3274,10 +3314,7 @@ export default function Workspace({ session }: WorkspaceProps) {
                   tab={queryTab}
                   onTabChange={setQueryTab}
                   onChange={(next) => changeQuerySettings(activeUri, next)}
-                  onSave={() => void saveDoc(activeUri)}
-                  dirty={isDirty(activeQueryDoc)}
                   readOnly={!activeWritable}
-                  saving={saving}
                   csrfToken={session.csrfToken}
                   leading={inheritanceNotice}
                 />
@@ -3292,10 +3329,7 @@ export default function Workspace({ session }: WorkspaceProps) {
                   editable={activeAttrs.editable}
                   attributes={activeAttrs.attributes}
                   onChange={(name, value) => changeAttribute(activeUri, name, value)}
-                  onSave={() => void saveAttributes(activeUri)}
-                  dirty={attrsDirty}
                   readOnly={!activeWritable}
-                  saving={savingAttrs}
                   typeId={activeEntry?.typeId}
                 />
               )}
@@ -3339,6 +3373,56 @@ export default function Workspace({ session }: WorkspaceProps) {
         />
       )}
 
+      {docMenu && activeDoc && (
+        <ContextMenu
+          x={docMenu.x}
+          y={docMenu.y}
+          heading={activeDoc.label}
+          onClose={() => setDocMenu(null)}
+          items={[
+            {
+              label: 'History',
+              // Only for a script document. A named query is two halves against one signature and the
+              // history store keeps one body per document, so offering it there would restore the SQL and
+              // silently leave the settings.
+              enabled: activeDoc.kind === 'script',
+              title: activeDoc.kind === 'script'
+                ? 'Versions this IDE has saved of this file'
+                : 'History is kept for scripts only',
+              onSelect: () => setHistoryOpen(true),
+            },
+            {
+              label: 'Organise imports',
+              // Python documents only: a named query is SQL and a Web Dev text resource is HTML.
+              enabled: isPythonDoc(activeDoc),
+              title: isPythonDoc(activeDoc)
+                ? 'Sort and de-duplicate the leading import block, and suggest imports for unknown names'
+                : 'Only for Python scripts',
+              onSelect: () => void organiseImportsDoc(),
+            },
+            {
+              label: 'Compare with parent',
+              // `override` means this project owns a copy of a resource a parent also has.
+              enabled: activeDoc.kind === 'script' && activeDoc.origin === 'override',
+              title: activeDoc.kind === 'script' && activeDoc.origin === 'override'
+                ? 'What this override changes, compared with the project it inherits from'
+                : 'This document does not override a parent project\'s',
+              onSelect: () => setParentDiffOpen(true),
+            },
+            {
+              label: 'Rename',
+              // Not a singleton (the platform names those) and not inherited: the two the server refuses.
+              enabled: Boolean(activeEntry) && !readOnly && !activeEntry?.singleton
+                && activeEntry?.origin !== 'inherited',
+              title: activeEntry && !readOnly && !activeEntry.singleton && activeEntry.origin !== 'inherited'
+                ? `Rename ${activeEntry.name}`
+                : 'This document cannot be renamed here',
+              onSelect: () => activeEntry && setRenaming(activeEntry),
+            },
+          ]}
+        />
+      )}
+
       <div className="workspace-toolbar">
         <label className="workspace-project">
           <span className="config-label">Project</span>
@@ -3361,69 +3445,29 @@ export default function Workspace({ session }: WorkspaceProps) {
         {!activeTool && (
           <button
             type="button"
-            className="button"
-            onClick={() => activeUri && void saveDoc(activeUri)}
-            disabled={!activeDoc || !activeWritable || saving || !isDirty(activeDoc)}
+            className="button workspace-save"
+            onClick={() => activeUri && void saveAll(activeUri)}
+            disabled={!activeDoc || !activeWritable || saving || savingAttrs || (!isDirty(activeDoc) && !attrsDirty)}
           >
             {saving ? 'Saving…' : activeQueryDoc ? 'Save query' : activeTagDoc ? 'Save tag' : 'Save script'}
           </button>
         )}
 
-        {/* Only for a script document. A named query is two halves against one
-            signature and the history store keeps one body per document, so
-            offering it there would restore the SQL and silently leave the
-            settings — the same lost-update shape validate_v17_nq found. */}
-        {activeDoc && activeDoc.kind === 'script' && (
+        {/* Everything else a document can do lives behind one "…", the way the Designer keeps them
+            off the toolbar: History, Organise imports, Compare with parent and Rename. */}
+        {activeDoc && !activeTool && (
           <button
             type="button"
-            className="button"
-            onClick={() => setHistoryOpen(true)}
-            title="Versions this IDE has saved of this file"
+            className="button workspace-doc-menu"
+            aria-label="Document actions"
+            aria-haspopup="menu"
+            title="History, Organise imports, Compare with parent, Rename"
+            onClick={(event) => {
+              const box = event.currentTarget.getBoundingClientRect();
+              setDocMenu({ x: box.left, y: box.bottom + 2 });
+            }}
           >
-            History
-          </button>
-        )}
-
-        {/* Python documents only — a named query is SQL and a Web Dev text
-            resource is HTML, and organising either as Jython imports would be
-            nonsense. See isPythonDoc. */}
-        {activeDoc && isPythonDoc(activeDoc) && (
-          <button
-            type="button"
-            className="button"
-            onClick={() => void organiseImportsDoc()}
-            title="Sort and de-duplicate the leading import block, and suggest imports for unknown names"
-          >
-            Organise imports
-          </button>
-        )}
-
-        {/* Only where there is something to compare against. `override` means
-            this project owns a copy of a resource a parent also has; anything
-            else has no parent copy and the dialog would only ever say so. */}
-        {activeDoc && activeDoc.kind === 'script' && activeDoc.origin === 'override' && (
-          <button
-            type="button"
-            className="button"
-            onClick={() => setParentDiffOpen(true)}
-            title="What this override changes, compared with the project it inherits from"
-          >
-            Compare with parent
-          </button>
-        )}
-
-        {/* Not a singleton (the platform names those) and not inherited (not this
-            project's to move) — the same two the server refuses, so the button is
-            absent rather than present and failing. */}
-        {activeEntry && !readOnly && !activeEntry.singleton
-          && activeEntry.origin !== 'inherited' && (
-          <button
-            type="button"
-            className="button"
-            onClick={() => setRenaming(activeEntry)}
-            title={`Rename ${activeEntry.name}`}
-          >
-            Rename
+            …
           </button>
         )}
 
@@ -3720,7 +3764,7 @@ export default function Workspace({ session }: WorkspaceProps) {
                   activeUri={leftActive}
                   readOnly={readOnly}
                   onChange={handleChange}
-                  onSave={(uri) => void saveDoc(uri)}
+                  onSave={(uri) => void saveAllRef.current(uri)}
                   onCaret={recordCaret}
                   lsp={lsp}
                   // A ruler mark: put the caret on the problem AND open Problems
@@ -3778,7 +3822,7 @@ export default function Workspace({ session }: WorkspaceProps) {
                     activeUri={rightActive}
                     readOnly={readOnly}
                     onChange={handleChange}
-                    onSave={(uri) => void saveDoc(uri)}
+                    onSave={(uri) => void saveAllRef.current(uri)}
                     onCaret={recordCaret}
                     lsp={lsp}
                     onRevealProblem={(line, character) => {
@@ -4043,13 +4087,9 @@ export default function Workspace({ session }: WorkspaceProps) {
       )}
 
       {pendingDelete && (
-        <div className="newscript-backdrop" role="presentation">
-          <div
-            className="newscript-dialog"
-            role="alertdialog"
-            aria-modal="true"
-            aria-labelledby="delete-title"
-          >
+        <Dialog backdropClass="newscript-backdrop" dialogClass="newscript-dialog" role="alertdialog"
+                label="Delete script" labelledBy="delete-title" closeOnBackdrop={false}
+                onClose={() => { if (!deleteBusy) setPendingDelete(null); }}>
             {/* Two different actions behind one route.
                 DELETE on an overridden resource removes only THIS project's
                 copy, and the script keeps working — inherited from the parent
@@ -4088,18 +4128,13 @@ export default function Workspace({ session }: WorkspaceProps) {
                   : deleteBusy ? 'Deleting…' : 'Delete'}
               </button>
             </div>
-          </div>
-        </div>
+          </Dialog>
       )}
 
       {pendingClose && (
-        <div className="newscript-backdrop" role="presentation">
-          <div
-            className="newscript-dialog"
-            role="alertdialog"
-            aria-modal="true"
-            aria-labelledby="close-title"
-          >
+        <Dialog backdropClass="newscript-backdrop" dialogClass="newscript-dialog" role="alertdialog"
+                label="Save before closing" labelledBy="close-title" closeOnBackdrop={false}
+                onClose={() => setPendingClose(null)}>
             <h2 id="close-title">
               Save {pendingClose.label} before closing?
             </h2>
@@ -4151,8 +4186,7 @@ export default function Workspace({ session }: WorkspaceProps) {
                 Save and close
               </button>
             </div>
-          </div>
-        </div>
+          </Dialog>
       )}
 
       {configEntry && (
@@ -4196,13 +4230,9 @@ export default function Workspace({ session }: WorkspaceProps) {
       )}
 
       {pendingQueryDelete && (
-        <div className="newscript-backdrop" role="presentation">
-          <div
-            className="newscript-dialog"
-            role="alertdialog"
-            aria-modal="true"
-            aria-labelledby="delete-query-title"
-          >
+        <Dialog backdropClass="newscript-backdrop" dialogClass="newscript-dialog" role="alertdialog"
+                label="Delete named query" labelledBy="delete-query-title" closeOnBackdrop={false}
+                onClose={() => setPendingQueryDelete(null)}>
             {/* The same two-actions-one-route distinction the script tree draws:
                 deleting an OVERRIDE removes only this project's copy and the
                 query keeps working, inherited from the parent. */}
@@ -4247,8 +4277,7 @@ export default function Workspace({ session }: WorkspaceProps) {
                   : deleteBusy ? 'Deleting…' : 'Delete'}
               </button>
             </div>
-          </div>
-        </div>
+          </Dialog>
       )}
 
       {conflict && (

@@ -106,9 +106,6 @@ export default function TagEditor({
         <button type="button" className="tag-doc-reload" onClick={onReload} disabled={saving}>
           Reload
         </button>
-        <button type="button" className="primary tag-doc-save" onClick={onSave} disabled={!canSave}>
-          {saving ? 'Saving…' : 'Save tag'}
-        </button>
       </header>
       {readOnly && (
         <p className="tag-doc-note" role="status">

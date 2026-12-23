@@ -200,11 +200,11 @@ def run(page, csrf):
            and page.get_by_label("Security row 1 zone").input_value() == "zone-keep")
 
     # ---- Save query: the real files --------------------------------------
-    save = page.locator("button.nq-save")
+    save = page.locator("button.workspace-save")
     with page.expect_response(lambda r: r.request.method == "POST"
                               and "/api/named-queries/settings/" in r.url) as saved_settings:
         save.click()
-    page.wait_for_function("() => { const b = [...document.querySelectorAll('.nq-save')][0]; return b && b.disabled; }",
+    page.wait_for_function("() => { const b = [...document.querySelectorAll('.workspace-save')][0]; return b && b.disabled; }",
                            timeout=15000)
     meta = disk_json(f"{base}/resource.json")
     attrs = meta["attributes"]
@@ -327,8 +327,8 @@ def run(page, csrf):
     page.wait_for_selector(".nq-editor")
     page.get_by_role("button", name=f"Override in {PROJECT}").click()
     set_sql(page, "SELECT 'child' AS who")
-    page.locator("button.nq-save").click()
-    page.wait_for_function("() => { const b = document.querySelector('.nq-save'); return b && b.disabled; }",
+    page.locator("button.workspace-save").click()
+    page.wait_for_function("() => { const b = document.querySelector('.workspace-save'); return b && b.disabled; }",
                            timeout=15000)
     local = f"{NQ_DIR}/{ROOT}/Base/query.sql"
     record("Override: saving writes Template's own copy and leaves the parent's alone",

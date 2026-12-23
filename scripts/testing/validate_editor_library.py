@@ -193,7 +193,7 @@ def t_edit(page):
     expect("save: the second save reached the gateway", read_disk(PROJECT, f"{PKG}/gamma"), "def gamma():\n\treturn 3")
 
     # ---- History ----
-    hist = clicked_response(page, "/api/history?", "GET", page.get_by_role("button", name="History").click)
+    hist = clicked_response(page, "/api/history?", "GET", lambda: doc_menu(page, "History"))
     versions = hist.json()
     expect("history: GET /api/history lists the versions this IDE saved, newest first",
            [v["size"] for v in versions["versions"]], [len("def gamma():\n\treturn 3"), len("def gamma():\n\treturn 2"), len("x = 1")])
@@ -218,7 +218,7 @@ def t_edit(page):
            read_disk(PROJECT, f"{PKG}/gamma"), "x = 1")
 
     # ---- Rename ----
-    page.get_by_role("button", name="Rename", exact=True).click()
+    doc_menu(page, "Rename")
     rd = page.get_by_role("dialog", name="Rename gamma")
     expect("rename: the dialog opens named for the script", rd.count(), 1)
     rd.get_by_label("New name").fill("delta")
@@ -250,17 +250,18 @@ def t_edit(page):
     before = cur["json"]["attributes"]["hintScope"]
     wanted = next(o for o in field.locator("option").evaluate_all("els => els.map(e => e.value)") if o != str(before))
     field.select_option(wanted)
-    expect("settings: the Save settings button enables on an edit",
-           strip.get_by_role("button", name="Save settings").is_enabled(), True)
-    resp = clicked_response(page, "/api/scripts/attributes/", "POST", strip.get_by_role("button", name="Save settings").click)
+    save = page.get_by_role("button", name="Save script")
+    expect("settings: the one Save button enables on a settings edit alone",
+           save.is_enabled(), True)
+    expect("settings: the strip has no Save button of its own", strip.get_by_role("button", name="Save settings").count(), 0)
+    resp = clicked_response(page, "/api/scripts/attributes/", "POST", save.click)
     expect("settings: POST /api/scripts/attributes accepts the change", resp.status, 200)
     after = api(page, "GET", f"api/scripts/attributes/{enc(LIB + f'{PKG}/delta')}?project={PROJECT}")["json"]["attributes"]["hintScope"]
     expect("settings: the gateway now holds the new hint scope", str(after), wanted)
     _, resource = sh(f"cat {PROJECTS_DIR}/{PROJECT}/{LIB}{PKG}/delta/resource.json")
     expect("settings: resource.json on disk carries the new hint scope",
            json.loads(resource)["attributes"]["hintScope"], after)
-    expect("settings: Save settings disables again once saved",
-           strip.get_by_role("button", name="Save settings").is_disabled(), True)
+    expect("settings: Save disables again once the settings are saved", save.is_disabled(), True)
 
 
 def t_inherit(page):
@@ -282,7 +283,9 @@ def t_inherit(page):
     expect("inherit: the tab says it is read-only and inherited from the parent",
            note.inner_text().startswith(f"Read-only \u2014 inherited from {PARENT}"), True)
     expect("inherit: Compare with parent is not offered before overriding",
-           page.get_by_role("button", name="Compare with parent").count(), 0)
+           (page.get_by_role("button", name="Document actions").click(),
+            page.get_by_role("menuitem", name="Compare with parent").is_disabled(),
+            page.keyboard.press("Escape"))[1], True)
     editor(page).click()
     page.keyboard.insert_text("zzz")
     expect("inherit: typing into an inherited script changes nothing", editor(page).inner_text(),
@@ -304,7 +307,7 @@ def t_inherit(page):
            row(page, "shared").locator(".badge-override").count(), 1)
 
     inh = clicked_response(page, "/api/scripts/inherited/", "GET",
-                           page.get_by_role("button", name="Compare with parent").click)
+                           lambda: doc_menu(page, "Compare with parent"))
     expect("compare: GET /api/scripts/inherited returns the parent's source and names the parent",
            [inh.status, inh.text(), inh.headers.get("x-parent-project")],
            [200, "def shared():\n\treturn 'parent'", PARENT])
