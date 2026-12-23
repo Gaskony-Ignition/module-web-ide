@@ -275,9 +275,15 @@ def checks(context, page, frames, csrf, project):
         # newest verdict the page has is for an earlier text.
         page.evaluate("window.__siLag = {match: 'shellflow/lag', ms: 1500}")
         parse_bar = page.locator(".workspace-savewarn", has_text="does not parse")
+        notice = page.locator(".workspace-notice")
         edit(page, "x = 1 +", "lag")
         page.keyboard.press("Control+s")
+        # While the verdict is held, the save says what it is waiting for.
+        checking = until(page, lambda: "Checking that lag parses before saving" in " ".join(notice.all_inner_texts()), 1.2,
+                         step=0.05)
         asked = until(page, lambda: parse_bar.count() == 1, 20)
+        record("save: while the verdict on the saved text is still on its way, the page says it is checking that it parses",
+               bool(checking) and bool(asked), [bool(checking), bool(asked)])
         record("save: code that stopped parsing on the last keystroke still raises the does-not-parse bar, and writes nothing",
                bool(asked) and disk(project, lag_rel) == "x = 1\n", [bool(asked), disk(project, lag_rel)])
         if asked:
@@ -287,7 +293,16 @@ def checks(context, page, frames, csrf, project):
         written = until(page, lambda: disk(project, lag_rel) == "x = 2", 20)
         record("save: code that parses again on the last keystroke is written, with no does-not-parse bar",
                bool(written) and parse_bar.count() == 0, [disk(project, lag_rel), parse_bar.count()])
+        # A verdict held past the save's 10 s wait: the save goes ahead, and says it had no parse check.
+        page.evaluate("window.__siLag = {match: 'shellflow/lag', ms: 13000}")
+        edit(page, "x = 3", "lag")
+        page.keyboard.press("Control+s")
+        unchecked = until(page, lambda: disk(project, lag_rel) == "x = 3"
+                          and "without a parse check" in " ".join(notice.all_inner_texts()), 20)
+        record("save: a verdict that does not come in time still lets the save through, and the notice says it was saved without a parse check",
+               bool(unchecked), [disk(project, lag_rel), notice.all_inner_texts()])
         page.evaluate("window.__siLag = null")
+        page.wait_for_timeout(3500)     # the held verdict lands before the next section types
         if parse_bar.count():
             parse_bar.get_by_role("button", name="Keep editing").click()
 
@@ -550,6 +565,33 @@ def race_checks(context, page, csrf, project):
                    [made["status"], theirs, dialog.count(), body])
             if dialog.count():
                 page.keyboard.press("Escape")
+            # The same race on a save of the script and its settings together: the settings are not sent after a
+            # body save whose answer has no signature, and the page must say so.
+            timer_rel = f"ignition/timer/{TIMER}"
+            events = page.get_by_role("button", name="Gateway Events")
+            if events.get_attribute("aria-expanded") != "true":
+                events.click()
+            timers = page.locator('[data-tree-key="g:timer"]')
+            if timers.get_attribute("aria-expanded") != "true":
+                timers.click()
+            page.locator(f'[data-tree-key="s:{timer_rel}"]').click()
+            delay = page.locator(".config-strip").get_by_label("Delay (ms)")
+            until(page, lambda: delay.count() == 1 and delay.is_enabled(), 15)
+            delay.fill("2345")
+            editor = page.locator(".cm-content:visible").first
+            editor.click()
+            page.keyboard.press("Control+a")
+            page.keyboard.type("pass  # mine2")
+            page.keyboard.press("Control+s")
+            until(page, lambda: "# mine2" in disk(project, f"{timer_rel}/handleTimerEvent.py"), 10)
+            theirs2 = other_writes(project, timer_rel, "pass  # theirs2")
+            notice = page.locator(".workspace-notice")
+            said = until(page, lambda: "not its settings" in " ".join(notice.all_inner_texts()), 20)
+            page.wait_for_timeout(1000)
+            record("save: when another user's save lands while my script and its settings are saving, the settings are not written and the notice says so",
+                   theirs2 == 200 and bool(said) and "2345" not in disk(project, f"{timer_rel}/resource.json")
+                   and "# theirs2" in disk(project, f"{timer_rel}/handleTimerEvent.py"),
+                   [theirs2, notice.all_inner_texts(), disk(project, f"{timer_rel}/resource.json")[-120:]])
     finally:
         listed = api(page, "GET", f"api/scripts?project={up.quote(project)}")["json"]["scripts"]
         for sc in listed:

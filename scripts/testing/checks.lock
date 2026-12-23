@@ -246,10 +246,13 @@ validate_flows.py	audit: a resource zip import through the IDE reaches the audit
 validate_flows.py	results: dragging a column's resize handle widens that column by about the drag distance
 validate_flows.py	save: a script that does not parse raises its own bar, and writes nothing yet
 validate_flows.py	save: a second Ctrl+S while the first is on the wire waits for it: no conflict, the second text on disk, a clean tab
+validate_flows.py	save: a verdict that does not come in time still lets the save through, and the notice says it was saved without a parse check
 validate_flows.py	save: another user's save that lands while mine is on the gateway is not overwritten by my next save (the conflict dialog, their text kept)
 validate_flows.py	save: changing a function other files call raises the bar naming the call sites, and writes nothing
 validate_flows.py	save: code that parses again on the last keystroke is written, with no does-not-parse bar
 validate_flows.py	save: code that stopped parsing on the last keystroke still raises the does-not-parse bar, and writes nothing
+validate_flows.py	save: when another user's save lands while my script and its settings are saving, the settings are not written and the notice says so
+validate_flows.py	save: while the verdict on the saved text is still on its way, the page says it is checking that it parses
 validate_flows.py	the save above reached the gateway's audit table as script-ide-write, by the signed-in admin
 validate_flows.py	{name}: the step did not complete
 validate_lsp.py	P3 completion carries a real signature

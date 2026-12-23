@@ -2372,9 +2372,18 @@ export default function Workspace({ session }: WorkspaceProps) {
     let signature: string | undefined;
     if (isDirty(doc)) {
       latestSig.current[uri] = undefined;
+      const landedBefore = commitCount.current[uri] ?? 0;
       await saveDoc(uri);
       signature = latestSig.current[uri];
-      if (signature === undefined) return;
+      if (signature === undefined) {
+        // The body landed, but its answer carried no signature: another user's save reached the gateway
+        // while this one was there. The settings are not sent, and stay dirty in the form; say so.
+        if ((commitCount.current[uri] ?? 0) > landedBefore) {
+          setNotice({ kind: 'error', text: `Saved ${doc.label}, but not its settings: the script changed `
+            + 'on the gateway while it was saving, so the settings were not saved.' });
+        }
+        return;
+      }
     }
     await saveAttributes(uri, signature);
   }, [saveAttributes, saveDoc]);
