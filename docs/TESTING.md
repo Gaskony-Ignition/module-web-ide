@@ -25,7 +25,7 @@ moves the mtime on, as a real later edit does), and `ExecutionServiceTest` "subm
 and Stop then lands" read the running count before the worker had removed its entry (it now waits for it, which is the design:
 the entry stays while the thread can still be stopped). The test heap needs no setting: the suite passes at the default.
 
-`:web:frontendTest` runs Vitest under jsdom (1203 pass, 2 skipped at 2.1.0): components, the API clients against fakes,
+`:web:frontendTest` runs Vitest under jsdom (1204 pass, 2 skipped at 2.1.0): components, the API clients against fakes,
 the workspace state and the SQL and CSV helpers. `npm ci` runs first whenever `web/package.json` or
 `web/package-lock.json` change.
 
