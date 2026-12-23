@@ -137,10 +137,15 @@ class TransferRouteHandlerTest {
         // Highly compressible: ~130 MB of zeroes in a few kilobytes of zip. The
         // per-entry and upload caps both pass; the TOTAL cap is the one that has
         // to catch this, which is the whole reason it exists.
+        // One array for every entry: the archive is byte-for-byte the same, and the
+        // fixture holds 7 MB rather than 140 MB. Twenty separate arrays, deflated and
+        // then read back, took the test worker's old generation from ~50 MB to ~350 MB
+        // of Gradle's 512 MB default (GAS-456).
+        byte[] zeroes = new byte[7 * 1024 * 1024];
         Map<String, byte[]> entries = new LinkedHashMap<>();
         entries.put("a/resource.json", bytes("{}"));
         for (int i = 0; i < 20; i++) {
-            entries.put("a/big" + i + ".py", new byte[7 * 1024 * 1024]);
+            entries.put("a/big" + i + ".py", zeroes);
         }
         byte[] archive = zip(entries);
         assertThat(archive.length).isLessThan(TransferRouteHandler.MAX_UPLOAD_BYTES);
