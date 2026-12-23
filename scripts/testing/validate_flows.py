@@ -45,8 +45,43 @@ AUDIT_ROWS = ("SELECT count(*), coalesce(max(actor), ''), coalesce(max(action_va
               "WHERE action = 'script-ide-write' AND action_target LIKE '%shellflow%callee%'")
 
 
+# Latency the page can be given, off until a check turns it on. A save's HTTP answer comes back seconds after
+# the file is on disk (about 4 s on review 3's rig), and a diagnostics publish can trail the last keystroke:
+# both windows depend on how busy the gateway is, so a check that needs one open holds it open itself rather
+# than hoping the rig is slow. Only the matching save's answer, and only diagnostics for the matching script,
+# are held back; nothing is dropped or changed.
+LATENCY_JS = """(() => {
+  window.__siSlowSave = null;   // {match, ms}: hold back the answer to a script save whose URL contains match
+  window.__siLag = null;        // {match, ms}: hold back publishDiagnostics frames that mention match
+  const nativeFetch = window.fetch.bind(window);
+  window.fetch = async (input, init) => {
+    const res = await nativeFetch(input, init);
+    const slow = window.__siSlowSave;
+    const url = decodeURIComponent(typeof input === 'string' ? input : input.url);
+    if (slow && (init?.method || 'GET') === 'POST' && url.includes('/api/scripts/content') && url.includes(slow.match)) {
+      await new Promise((r) => setTimeout(r, slow.ms));
+    }
+    return res;
+  };
+  const Native = window.WebSocket;
+  window.WebSocket = class extends Native {
+    set onmessage(fn) {
+      super.onmessage = fn && ((ev) => {
+        const lag = window.__siLag;
+        if (lag && typeof ev.data === 'string' && ev.data.includes('publishDiagnostics') && ev.data.includes(lag.match)) {
+          setTimeout(() => fn.call(this, ev), lag.ms);
+        } else {
+          fn.call(this, ev);
+        }
+      });
+    }
+    get onmessage() { return super.onmessage; }
+  };
+})();"""
+
+
 def clear(page, csrf, project):
-    for mod in ("callee", "caller", "test_flow", "boom"):
+    for mod in ("callee", "caller", "test_flow", "boom", "twice"):
         delete_script(page, csrf, project, f"{PKG}.{mod}")
     listing = api(page, "GET", f"api/named-queries?project={project}")["json"]["queries"]
     for q in sorted((q for q in listing if q["path"].startswith(NQ)), key=lambda e: -e["path"].count("/")):
@@ -71,11 +106,13 @@ def main():
             write_script(page, csrf, project, f"{PKG}.callee", "def f(a):\n\treturn a\n")
             write_script(page, csrf, project, f"{PKG}.caller", "import shellflow.callee\nshellflow.callee.f(1)\n")
             write_script(page, csrf, project, f"{PKG}.boom", "def go():\n\traise ValueError('boom')\n")
+            write_script(page, csrf, project, f"{PKG}.twice", "a = 0\n")
             write_script(page, csrf, project, f"{PKG}.test_flow",
                          "from scriptide import test, assertEquals\n\n@test\ndef test_ok():\n\tassertEquals(1, 1)\n\n"
                          "@test\ndef test_bad():\n\tassertEquals(1, 2)\n")
             # No fixed wait: the project index behind the call-site lookup is built asynchronously, and the
             # Find References readiness gate in the impact check polls it until it sees the caller.
+            context.add_init_script(LATENCY_JS)
             page.reload(wait_until="load")
             page.wait_for_selector(".activity-bar", timeout=20000)
             checks(context, page, frames, csrf, project)
@@ -189,6 +226,30 @@ def checks(context, page, frames, csrf, project):
         page.keyboard.press("Control+s")
         if page.locator(".workspace-savewarn").count() or until(page, lambda: page.locator(".workspace-savewarn").count() == 1, 5):
             page.locator(".workspace-savewarn").get_by_role("button", name="Save anyway").click()
+
+    # ---- two saves in quick succession: the second waits for the first, never a conflict the user did not cause -------
+    with section("two saves in quick succession"):
+        twice_rel = f"ignition/script-python/{PKG}/twice/code.py"
+        refused = []
+        page.on("response", lambda r: refused.append(r.status) if "twice" in up.unquote(r.url)
+                and "/api/scripts/content" in r.url and r.request.method == "POST" and r.status >= 400 else None)
+        open_library(page, "twice")
+        # The answer to the first save is held 1.5 s, as a busy gateway answers; the file is on disk before that.
+        page.evaluate("window.__siSlowSave = {match: 'shellflow/twice', ms: 1500}")
+        edit(page, "a = 1", "twice")
+        page.keyboard.press("Control+s")
+        page.wait_for_timeout(150)
+        edit(page, "a = 2", "twice")
+        page.keyboard.press("Control+s")
+        tab = page.locator(".tab-label", has_text="twice")
+        landed = until(page, lambda: disk(project, twice_rel) == "a = 2" and tab.locator(".tab-dirty").count() == 0, 30)
+        page.evaluate("window.__siSlowSave = null")
+        dialog = page.locator(".conflict-dialog").count()
+        record("save: a second Ctrl+S while the first is on the wire waits for it: no conflict, the second text on disk, a clean tab",
+               bool(landed) and not refused and dialog == 0,
+               [disk(project, twice_rel), refused, dialog, tab.locator(".tab-dirty").count()])
+        if dialog:
+            page.keyboard.press("Escape")
 
     # ---- Tests: Re-run N failed posts only the failed ids ---------------------------------------------------------------------
     with section("Tests"):

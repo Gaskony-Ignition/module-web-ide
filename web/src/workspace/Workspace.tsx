@@ -1489,7 +1489,7 @@ export default function Workspace({ session }: WorkspaceProps) {
   ) => {
     latestSig.current[uri] = signature;
     commitCount.current[uri] = (commitCount.current[uri] ?? 0) + 1;
-    setDocs((current) =>
+    const committed = (current: OpenDoc[]) =>
       current.map((d) =>
         d.uri === uri
           ? {
@@ -1509,8 +1509,11 @@ export default function Workspace({ session }: WorkspaceProps) {
               origin: d.origin === 'inherited' ? 'override' : d.origin === 'new' ? 'local' : d.origin,
             }
           : d
-      )
-    );
+      );
+    // Synchronously for the ref too: a save queued behind this one reads its signature and base text
+    // from the ref before the documents in state have re-rendered.
+    docsRef.current = committed(docsRef.current);
+    setDocs(committed);
   }, []);
 
   /**
@@ -1817,7 +1820,7 @@ export default function Workspace({ session }: WorkspaceProps) {
     [commitSaved, refreshQueries, session.csrfToken]
   );
 
-  const saveDoc = useCallback(
+  const saveDocNow = useCallback(
     async (uri: string, baseSignature?: string, force = false) => {
       const doc = docsRef.current.find((d) => d.uri === uri);
       // A tool tab has nothing to save; without this a Ctrl+S or a stray
@@ -1952,6 +1955,24 @@ export default function Workspace({ session }: WorkspaceProps) {
     },
     [beginSaving, commitSaved, endSaving, lsp, project, raiseConflict, readOnly,
       saveQueryDoc, saveTagDoc, session.csrfToken]
+  );
+
+  // The body save in flight per document. A second Ctrl+S while one is on the wire used to send the
+  // signature from before it, and the gateway refused it as a conflict the user had not caused: the only
+  // change on the gateway was their own save. It now waits for that one, then reads the moved signature.
+  const bodySaving = useRef<Record<string, Promise<void>>>({});
+  const saveDoc = useCallback(
+    (uri: string, baseSignature?: string, force = false): Promise<void> => {
+      const run = (bodySaving.current[uri] ?? Promise.resolve())
+        .catch(() => undefined)
+        .then(() => saveDocNow(uri, baseSignature, force));
+      bodySaving.current[uri] = run;
+      void run.finally(() => {
+        if (bodySaving.current[uri] === run) delete bodySaving.current[uri];
+      }).catch(() => undefined);
+      return run;
+    },
+    [saveDocNow]
   );
 
   /**
