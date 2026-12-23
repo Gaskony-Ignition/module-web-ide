@@ -29,6 +29,12 @@ import { createNamedQuery, fetchNamedQueries, saveNamedQuerySettings } from '../
 import { ApiError } from '../api/scripts';
 import QueryBrowser from './QueryBrowser';
 
+/** Choose an item from the toolbar's More menu. */
+function fromMore(name: string) {
+  fireEvent.click(screen.getByRole('button', { name: 'More Query Browser actions' }));
+  fireEvent.click(screen.getByRole('menuitem', { name }));
+}
+
 const DEFAULT_FACTS: DbConnectionFacts = {
   defaultSchema: null,
   identifierQuote: '"',
@@ -359,7 +365,7 @@ describe('QueryBrowser — save as named query (C)', () => {
     const onNamedQuerySaved = vi.fn();
     renderBrowser({ onNamedQuerySaved });
     await screen.findByRole('option', { name: 'MyDb' });
-    fireEvent.click(screen.getByRole('button', { name: 'Save as Named Query…' }));
+    fromMore('Save as Named Query…');
     const dialog = await screen.findByRole('dialog');
     fireEvent.change(within(dialog).getByLabelText('Path'), { target: { value: 'Orders/Totals' } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
@@ -377,7 +383,7 @@ describe('QueryBrowser — save as named query (C)', () => {
     const onOpenNamedQuery = vi.fn();
     renderBrowser({ onOpenNamedQuery });
     await screen.findByRole('option', { name: 'MyDb' });
-    fireEvent.click(screen.getByRole('button', { name: 'Save as Named Query…' }));
+    fromMore('Save as Named Query…');
     const dialog = await screen.findByRole('dialog');
     fireEvent.change(within(dialog).getByLabelText('Path'), { target: { value: 'Orders/Totals' } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
@@ -389,7 +395,7 @@ describe('QueryBrowser — save as named query (C)', () => {
   it('in a pop-out (no callbacks given) the confirmation has no Open button', async () => {
     renderBrowser();
     await screen.findByRole('option', { name: 'MyDb' });
-    fireEvent.click(screen.getByRole('button', { name: 'Save as Named Query…' }));
+    fromMore('Save as Named Query…');
     const dialog = await screen.findByRole('dialog');
     fireEvent.change(within(dialog).getByLabelText('Path'), { target: { value: 'Orders/Totals' } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
@@ -404,7 +410,7 @@ describe('QueryBrowser — save as named query (C)', () => {
     });
     renderBrowser();
     await screen.findByRole('option', { name: 'MyDb' });
-    fireEvent.click(screen.getByRole('button', { name: 'Save as Named Query…' }));
+    fromMore('Save as Named Query…');
     const dialog = await screen.findByRole('dialog');
     fireEvent.change(within(dialog).getByLabelText('Path'), { target: { value: 'Orders/Totals' } });
     expect(await screen.findByText(/already exists/)).toBeInTheDocument();
@@ -684,7 +690,7 @@ describe('QueryBrowser — Clear SQL', () => {
     view.dispatch({ changes: { from: 0, insert: 'SELECT 1' }, annotations: isolateHistory.of('after') });
     expect(window.localStorage.getItem('scriptide.query.sql')).toBe('SELECT 1');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Clear SQL' }));
+    fromMore('Clear SQL');
     expect(view.state.doc.toString()).toBe('');
     expect(window.localStorage.getItem('scriptide.query.sql')).toBeNull();
 

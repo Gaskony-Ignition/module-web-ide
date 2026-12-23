@@ -515,6 +515,9 @@ def main():
                        any(NEW_SCHEMA.upper() in g.upper() for g in group_names), group_names)
 
                 set_editor_text(page, "")
+                record("A: a table name says how to use it, and Refresh tables says what it reloads",
+                       page.get_by_title("Click to insert the name; double-click for SELECT *").count() >= 1
+                       and page.get_by_title("Reload tables and columns from the database").count() == 1)
                 page.locator(".qb-table-name", has_text=f"{NEW_SCHEMA}.t1").dblclick()
                 qualified_ran_ok = editor_text(page).strip() == f"SELECT * FROM {NEW_SCHEMA}.t1"
                 record("A: a table outside the default schema is shown and inserted schema-qualified",
@@ -1418,6 +1421,8 @@ def main():
         # undefined and this check FAILS rather than reading a patched execCommand, which proved only what
         # the page passed to the call and not that anything reached the clipboard.
         page.evaluate("() => navigator.clipboard && navigator.clipboard.writeText('')")
+        record("results: Copy and Export say they cover only what was returned",
+               page.get_by_title("The export/copy only ever covers what was returned, not the full result").count() >= 1)
         page.click(".qb-copy")
         page.wait_for_timeout(300)
         clip = page.evaluate("async () => navigator.clipboard ? await navigator.clipboard.readText() : null")
@@ -1554,7 +1559,8 @@ def main():
         saved_sql = f"SELECT '{saved_marker}' AS marker"
         saved_path = f"ValidateQB/Saved_{RUN_TOKEN}"
         set_editor_text(page, saved_sql)
-        page.click("button:has-text('Save as Named Query')")
+        page.get_by_role("button", name="More Query Browser actions").click()
+        page.get_by_role("menuitem", name="Save as Named Query…").click()
         page.wait_for_selector("#save-nq-path", timeout=10000)
         page.fill("#save-nq-path", saved_path)
         # A non-default type — proves the CHOSEN type reaches disk in the one
@@ -1887,7 +1893,8 @@ def main():
         record("Clear SQL: the buffer survives a reload right after typing (no debounce loses it)",
                clear_sql_marker in editor_text(page), editor_text(page))
 
-        page.click("button:has-text('Clear SQL')")
+        page.get_by_role("button", name="More Query Browser actions").click()
+        page.get_by_role("menuitem", name="Clear SQL").click()
         page.wait_for_timeout(150)
         page.reload(wait_until="load")
         page.wait_for_selector(".qb-editor .cm-content", timeout=15000)

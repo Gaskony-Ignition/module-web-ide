@@ -18,6 +18,12 @@ vi.mock('../api/scripts', async (importOriginal) => ({
 
 import { fetchProjects } from '../api/scripts';
 
+/** Choose an item from the toolbar's More menu. */
+function fromMore(name: string) {
+  fireEvent.click(screen.getByRole('button', { name: 'More console actions' }));
+  fireEvent.click(screen.getByRole('menuitem', { name }));
+}
+
 /**
  * A stand-in for the shared exec client.
  *
@@ -251,7 +257,7 @@ describe('ScriptConsole', () => {
 
   it('resets the console locals and says so', () => {
     renderConsole();
-    fireEvent.click(screen.getByRole('button', { name: 'Reset' }));
+    fromMore('Reset');
     expect(harness.sent).toContainEqual({ action: 'reset', project: 'Demo' });
 
     // The note comes from the server's acknowledgement, not from the click: a
@@ -265,7 +271,8 @@ describe('ScriptConsole', () => {
     renderConsole();
     fireEvent.click(screen.getByRole('button', { name: 'Run' }));
     deliver({ kind: 'started', executionId: 'x' });
-    expect(screen.getByRole('button', { name: 'Reset' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'More console actions' }));
+    expect(screen.getByRole('menuitem', { name: 'Reset' })).toBeDisabled();
   });
 
   it('offers Run file only when the workspace has one open', () => {
@@ -377,7 +384,7 @@ describe('the console buffer survives a reload', () => {
   it('Clear script puts the starter back and forgets the saved buffer', () => {
     window.localStorage.setItem('scriptide.console.buffer', 'print "kept"');
     renderConsole();
-    fireEvent.click(screen.getByRole('button', { name: 'Clear script' }));
+    fromMore('Clear script');
 
     expect(editorText()).not.toContain('print "kept"');
     expect(editorText()).toContain('Runs on the Gateway');
@@ -421,7 +428,7 @@ describe("the console's own project picker", () => {
         cancelled: false, ok: true },
     });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Reset' }));
+    fromMore('Reset');
     expect(harness.sent[1]).toMatchObject({ action: 'reset', project: 'Other' });
   });
 

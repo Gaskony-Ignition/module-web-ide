@@ -125,3 +125,10 @@ def open_panel_tab(page, name):
         page.get_by_role("button", name="Toggle panel").click()
         page.wait_for_selector("section.panel", timeout=10000)
     page.get_by_role("tab", name=name, exact=True).click()
+
+
+def toolbar_more(page, label, item):
+    """Open a toolbar's "More" menu (`label` is its accessible name) and choose `item`. Console and Query
+    Browser keep their occasional controls there since 2.1.0."""
+    page.get_by_role("button", name=label).click()
+    page.get_by_role("menuitem", name=item).click()

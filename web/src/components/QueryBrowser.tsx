@@ -83,6 +83,7 @@ import {
   type DbTableInfo,
 } from '../api/dbQueries';
 import { confirmProduction, productionUnconfirmed, runsOnText, useEnvironment } from '../lib/environment';
+import ToolbarMore from './ToolbarMore';
 import './QueryBrowser.css';
 
 export interface QueryBrowserProps {
@@ -1047,9 +1048,6 @@ export default function QueryBrowser({
         {stopping && (
           <span className="qb-hint muted">(waiting for the database to stop the statement)</span>
         )}
-        <button type="button" className="qb-clear-sql" onClick={doClearSql} disabled={busy}>
-          Clear SQL
-        </button>
         <label className="qb-field">
           <span className="qb-field-label">Max rows</span>
           <input
@@ -1077,12 +1075,19 @@ export default function QueryBrowser({
         )}
         <span className="visually-hidden" role="status">{autoRefreshAnnouncement}</span>
         <span className="qb-spacer" />
-        <button type="button" onClick={() => setSavingAsQuery(true)} disabled={!isAdmin}>
-          Save as Named Query…
-        </button>
-        <button type="button" onClick={() => setHistoryOpen(true)}>
-          History
-        </button>
+        {/* Used now and then, so behind one menu: the toolbar had nine controls and did not wrap. */}
+        <ToolbarMore
+          label="More Query Browser actions"
+          items={[
+            { label: 'Clear SQL', enabled: !busy, onSelect: doClearSql },
+            {
+              label: 'Save as Named Query…', enabled: isAdmin,
+              title: isAdmin ? undefined : 'Needs the Administrator role',
+              onSelect: () => setSavingAsQuery(true),
+            },
+            { label: 'History', onSelect: () => setHistoryOpen(true) },
+          ]}
+        />
       </div>
 
       {autoRefreshReason && (

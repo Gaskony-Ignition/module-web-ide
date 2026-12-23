@@ -407,46 +407,42 @@ Every static `aria-label` and `title` in `web/src`, by the name a person or a te
 | Label | Suite |
 | --- | --- |
 | Document actions | validate_shell.py |
-| History, Organise imports, Compare with parent, Rename | uncovered |
+| History, Organise imports, Compare with parent, Rename | via Document actions (validate_shell.py) |
 | Download every script in this project as a Designer-compatible resource zip | validate_shell.py |
 | Choose a resource zip to import | validate_shell.py |
-| Choose a tag export to import | uncovered |
-| Click to insert the name; double-click for SELECT * | uncovered |
-| Close panel | uncovered |
-| Console layout | uncovered |
-| Differences | uncovered |
-| Disabled — this query will not run | uncovered |
-| Disabled — this script will not run | uncovered |
+| Choose a tag export to import | validate_tag_editor.py |
+| Click to insert the name; double-click for SELECT * | validate_query_browser.py |
+| Close panel | validate_shell.py |
+| Console layout | validate_shell.py |
+| Differences | validate_editor_buffer.py |
+| Disabled — this query will not run | uncovered: no live suite disables a named query, so the badge is never on screen; it needs a step that sets enabled to false and reads the row |
+| Disabled — this script will not run | uncovered: no live suite disables a script, so the badge is never on screen; it needs a step that sets enabled to false and reads the row |
 | Dismiss all suggestions | validate_editor_buffer.py |
 | Dismiss message | validate_shell.py |
 | Filter outline | validate_editor_buffer.py |
-| Forget every variable this console has bound, like the Designer's Reset | uncovered |
 | Get started | validate_shell.py |
-| Library functions and classes nothing in the project appears to call | uncovered |
-| Line and column | uncovered |
-| Open documents | uncovered |
+| Library functions and classes nothing in the project appears to call | validate_editor_buffer.py |
+| Line and column | validate_shell.py |
+| Open documents | validate_shell.py |
 | Output below the editor | validate_console.py |
 | Output beside the editor | validate_console.py |
-| Panel views | uncovered |
-| Reload tables and columns from the database | uncovered |
-| Remove this override | uncovered |
-| Resources to import | uncovered |
-| Save the output as a text file, with times and without colour codes | uncovered |
-| Scripts run in this project's scope | uncovered |
+| Panel views | validate_shell.py |
+| Reload tables and columns from the database | validate_query_browser.py |
+| Remove this override | validate_tag_editor.py |
+| Resources to import | validate_shell.py |
+| Scripts run in this project's scope | validate_shell.py |
 | Search scripts, Web Dev and named queries | validate_editor_buffer.py |
 | Search the query history | validate_workbench.py |
-| Search the run history | uncovered |
-| Show the time each block of output arrived | uncovered |
-| Signed in as | uncovered |
-| Start again from an empty script. Ctrl+Z undoes it. | uncovered |
-| Tag providers | uncovered |
-| The export/copy only ever covers what was returned, not the full result | uncovered |
-| The gateway this tab is on | uncovered |
-| These open documents changed on the gateway — most likely edited in the Designer. | uncovered |
+| Search the run history | validate_shell.py |
+| Signed in as | validate_shell.py |
+| Tag providers | validate_tag_editor.py |
+| The export/copy only ever covers what was returned, not the full result | validate_query_browser.py |
+| The gateway this tab is on | validate_shell.py |
+| These open documents changed on the gateway — most likely edited in the Designer. | validate_shell.py |
 | Toggle panel | validate_tag_editor.py |
-| Unsaved changes | uncovered |
+| Unsaved changes | validate_tag_editor.py |
 | Views | validate_editor_library.py |
-| unsaved changes | uncovered |
+| unsaved changes | validate_shell.py |
 
 ### Docker rig
 

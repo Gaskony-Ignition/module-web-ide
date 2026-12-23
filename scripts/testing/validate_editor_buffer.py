@@ -330,6 +330,8 @@ def t_navigation(page, wire):
            or "places where" in sp.locator(".search-panel-status").inner_text(), True)
 
     mark = wire.mark()
+    expect("search: the Unused button says what it lists",
+           sp.get_by_title("Library functions and classes nothing in the project appears to call").count(), 1)
     sp.get_by_role("button", name="Unused").click()
     u_req, u_rep = wire.lsp_reply(mark, "scriptide/unusedSymbols")
     names = sorted({h["text"].strip() for h in u_rep["result"]})
@@ -396,6 +398,7 @@ def t_sync(page, wire):
     save.click()
     dialog = page.get_by_role("dialog").filter(has=page.locator("#conflict-title"))
     dialog.wait_for()
+    expect("conflict: the dialog's two copies are shown as the 'Differences'", dialog.get_by_label("Differences").count(), 1)
     expect("conflict: saving over a changed gateway copy raises the dialog and writes nothing",
            [dialog.locator("#conflict-title").inner_text(), read_disk(PROJECT, f"{PKG}/scratch")],
            ["scratch changed on the gateway", "x = 'theirs'"])

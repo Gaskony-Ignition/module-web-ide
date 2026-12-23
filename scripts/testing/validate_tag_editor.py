@@ -1119,6 +1119,8 @@ def tree_checks():
         ctx(FP + "/sub", "Import…")
     fc.value.set_files(str(tmp))
     dialog().wait_for(state="visible", timeout=8000)
+    record("the tag import file input is named, and the tree is the 'Tag providers' list",
+           page.get_by_label("Choose a tag export to import").count() == 1 and page.get_by_label("Tag providers").count() >= 1)
     record("choosing a file opens the import dialog with the collision choice",
            "imp.json" in pg().locator("#tag-dialog-title").inner_text()
            and pg().locator("#tag-dialog-choice option").evaluate_all("e => e.map(o => o.value)")
@@ -1407,7 +1409,8 @@ def editor_checks():
     record("a freshly opened tag is clean", not dirty_tab() and page.locator(".workspace-save").is_disabled())
     field("Value", "Value").fill("20")
     record("editing a field marks the tab and the header dirty and enables Save tag",
-           dirty_tab() and page.locator(".tag-doc-dirty").count() == 1 and page.locator(".workspace-save").is_enabled())
+           dirty_tab() and page.locator(".tag-doc-dirty").count() == 1 and page.locator(".workspace-save").is_enabled()
+           and page.get_by_label("Unsaved changes").count() == 1)
     field("Value", "Value").press("Control+s")
     ok = wait_saved(FP + "/e1", lambda e: e["local_obj"].get("value") == 20)
     record("Ctrl+S saves: the gateway's local config has value 20", bool(ok), ok and ok["local_obj"])
@@ -1418,7 +1421,8 @@ def editor_checks():
     record("the Save tag button saves too (Documentation)", bool(ok), ok and ok["local_obj"])
     record("an overridden field has a Reset button; the Name has none",
            page.get_by_role("button", name="Reset Documentation to inherited/default", exact=True).count() == 1
-           and page.get_by_role("button", name="Reset Name to inherited/default", exact=True).count() == 0)
+           and page.get_by_role("button", name="Reset Name to inherited/default", exact=True).count() == 0
+           and page.get_by_title("Remove this override").count() >= 1)
     page.get_by_role("button", name="Reset Documentation to inherited/default", exact=True).click()
     record("Reset removes the override from the buffer (dirty, key gone from the JSON tab)",
            dirty_tab() and "documentation" not in json.loads(json_buffer()) and field("Documentation", "Metadata").input_value() == "", json_buffer()[:200])

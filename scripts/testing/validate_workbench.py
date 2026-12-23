@@ -23,7 +23,7 @@ import zipfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-from wb_common import (open_panel_tab, PROJECT, PROJECTS_DIR, call, disk_exists, disk_read, finish, login,  # noqa: E402
+from wb_common import (toolbar_more, open_panel_tab, PROJECT, PROJECTS_DIR, call, disk_exists, disk_read, finish, login,  # noqa: E402
                        open_ide, record, run_script, session_csrf, sh, GATEWAY_URL, SPA_PATH)
 from playwright.sync_api import sync_playwright  # noqa: E402
 
@@ -249,7 +249,7 @@ def query_browser(page, csrf):
 
     # ---- history dialog: open, search, reuse -----------------------------------
     qb_text(page, "")
-    page.get_by_role("button", name="History").click()
+    toolbar_more(page, "More Query Browser actions", "History")
     dlg = page.get_by_role("dialog", name="Query history")
     dlg.wait_for(timeout=10000)
     page.wait_for_selector(".qhist-run", timeout=10000)
@@ -261,7 +261,7 @@ def query_browser(page, csrf):
     qb_text(page, other)
     page.locator(".qb-toolbar button.primary").click()
     page.wait_for_selector(".qb-toolbar button.primary:not([disabled])", timeout=20000)
-    page.get_by_role("button", name="History").click()
+    toolbar_more(page, "More Query Browser actions", "History")
     dlg = page.get_by_role("dialog", name="Query history")
     page.wait_for_selector(".qhist-run", timeout=10000)
     dlg.get_by_label("Search the query history").fill(f"{marker}_a")

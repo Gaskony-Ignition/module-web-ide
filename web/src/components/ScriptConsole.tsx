@@ -58,6 +58,7 @@ import {
 } from '../api/execClient';
 import { fetchProjects, type ProjectSummary } from '../api/scripts';
 import { hasAnsi, parseAnsi } from './ansi';
+import ToolbarMore from './ToolbarMore';
 import { confirmProduction, productionUnconfirmed, runsOnText, useEnvironment } from '../lib/environment';
 import './ScriptConsole.css';
 
@@ -928,61 +929,46 @@ export default function ScriptConsole({
             <IconColumns size={16} />
           </button>
         </div>
-        <button type="button" onClick={() => setHistoryOpen(true)}>
-          History
-        </button>
-        <button
-          type="button"
-          aria-pressed={stamps}
-          className={stamps ? 'is-on' : undefined}
-          onClick={() => {
-            const next = !stamps;
-            setStamps(next);
-            rememberChoice('console.timestamps', next ? 'on' : 'off');
-          }}
-          title="Show the time each block of output arrived"
-        >
-          Times
-        </button>
-        <button
-          type="button"
-          onClick={doExport}
-          disabled={entries.length === 0}
-          title="Save the output as a text file, with times and without colour codes"
-        >
-          Export
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            setEntries([]);
-            setFolded(new Set());
-          }}
-          disabled={entries.length === 0}
-        >
-          Clear output
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            const view = viewRef.current;
-            if (!view) return;
-            // An ordinary edit, so Ctrl+Z brings the script back.
-            view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: STARTER } });
-            view.focus();
-          }}
-          title="Start again from an empty script. Ctrl+Z undoes it."
-        >
-          Clear script
-        </button>
-        <button
-          type="button"
-          onClick={doReset}
-          disabled={busy || !canExecute}
-          title="Forget every variable this console has bound, like the Designer's Reset"
-        >
-          Reset
-        </button>
+        {/* Used now and then, so behind one menu: the toolbar had thirteen controls and did not wrap. */}
+        <ToolbarMore
+          label="More console actions"
+          items={[
+            { label: 'History', onSelect: () => setHistoryOpen(true) },
+            {
+              label: stamps ? '✓ Times' : 'Times',
+              title: 'Show the time each block of output arrived',
+              onSelect: () => {
+                const next = !stamps;
+                setStamps(next);
+                rememberChoice('console.timestamps', next ? 'on' : 'off');
+              },
+            },
+            {
+              label: 'Export', enabled: entries.length > 0,
+              title: 'Save the output as a text file, with times and without colour codes',
+              onSelect: doExport,
+            },
+            {
+              label: 'Clear output', enabled: entries.length > 0,
+              onSelect: () => { setEntries([]); setFolded(new Set()); },
+            },
+            {
+              label: 'Clear script', title: 'Start again from an empty script. Ctrl+Z undoes it.',
+              onSelect: () => {
+                const view = viewRef.current;
+                if (!view) return;
+                // An ordinary edit, so Ctrl+Z brings the script back.
+                view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: STARTER } });
+                view.focus();
+              },
+            },
+            {
+              label: 'Reset', enabled: !busy && canExecute,
+              title: "Forget every variable this console has bound, like the Designer's Reset",
+              onSelect: doReset,
+            },
+          ]}
+        />
       </div>
 
       {!canExecute && (

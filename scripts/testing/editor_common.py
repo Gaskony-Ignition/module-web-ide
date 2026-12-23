@@ -346,11 +346,15 @@ def commit_project_in_container(project):
         work.mkdir()
         pull = subprocess.run(["docker", "exec", CONTAINER, "tar", "cf", "-", "-C", f"{PROJECTS_DIR}/{project}", "."],
                               capture_output=True, check=True)
-        subprocess.run(["tar", "xf", "-", "-C", str(work)], input=pull.stdout, check=True)
+        # --no-same-owner: run as root, tar would keep the gateway user's uid on the files, and git then
+        # refuses the repository ("dubious ownership", exit 128) because it is not ours.
+        subprocess.run(["tar", "xf", "-", "--no-same-owner", "-C", str(work)], input=pull.stdout, check=True)
         for cmd in (["git", "init", "-q", "-b", "main"], ["git", "add", "-A"],
                     ["git", "-c", "user.name=live", "-c", "user.email=live@example.invalid",
                      "commit", "-q", "-m", "baseline"]):
-            subprocess.run(cmd, cwd=work, check=True, capture_output=True)
+            done = subprocess.run(cmd, cwd=work, capture_output=True, text=True)
+            if done.returncode != 0:
+                raise RuntimeError(f"{' '.join(cmd[:3])} failed ({done.returncode}): {done.stderr.strip()[:300]}")
         push = subprocess.run(["tar", "cf", "-", "-C", str(work), ".git"], capture_output=True, check=True)
         subprocess.run(["docker", "exec", "-i", CONTAINER, "tar", "xf", "-", "-C", f"{PROJECTS_DIR}/{project}"],
                        input=push.stdout, check=True)

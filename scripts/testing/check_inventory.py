@@ -9,8 +9,9 @@ Three gates, each of which fails the run:
   1. CONTROLS. Every static `aria-label` and `title` in web/src (a name a person or a test finds a control
      by) must appear in docs/TESTING.md. A new control cannot ship without a row or a line in the
      "Controls by label" table, where it is either tied to a suite or marked `uncovered`.
-  2. CLAIMS. Every "Controls by label" line that names a suite must be true: that suite's source still
-     contains the label. A renamed control leaves a line that claims coverage nothing provides.
+  2. CLAIMS. Every "Controls by label" line must be true: a suite credit means that suite's source still
+     contains the label; `via <control> (suite)` means the label is a tooltip or group name of a control that
+     suite does exercise, and still mentions it; `uncovered` must say why (`uncovered: <reason>`). A renamed control leaves a line that claims coverage nothing provides.
   3. CHECKS. scripts/testing/checks.lock lists every check each live suite records. Adding, renaming or
      removing a check changes the lock, so it cannot happen without the change being in the diff.
 
@@ -93,8 +94,17 @@ def main() -> int:
     table = controls_table(doc)
     uncovered = 0
     for label, where in table.items():
-        if where.lower() == "uncovered":
+        via = re.fullmatch(r"via (.+) \((\w+\.py)\)", where)
+        if where.lower().startswith("uncovered"):
             uncovered += 1
+            if where.lower() == "uncovered":
+                problems.append(f"CLAIMS: '{label}' is uncovered with no reason given: say why it cannot be tested")
+        elif via:
+            control, suite = via.groups()
+            if suite not in sources:
+                problems.append(f"CLAIMS: '{label}' names a suite that does not exist: {suite}")
+            elif control not in sources[suite]:
+                problems.append(f"CLAIMS: '{label}' is covered via '{control}', which {suite} never mentions")
         elif where not in sources:
             problems.append(f"CLAIMS: '{label}' names a suite that does not exist: {where}")
         elif label not in sources[where]:

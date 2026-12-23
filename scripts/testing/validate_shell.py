@@ -9,7 +9,7 @@ This suite creates the fixtures it destroys and clears its own first (`shellx/` 
 the policy keys it sets are removed again whatever happens).
 
 `SI_BREAK=<id>[,<id>]` (ids: ctrl-b, ctrl-j, prod-run-asks, prod-continue, prod-shell, error-stays, dismiss,
-escape-dialog, problems-click, beforeunload, theme, maximise, close-panel, export-all, import-open, one-save, doc-menu, tree-menu, tree-f2, tree-delete, tree-arrows, nq-menu, nq-folder-rename, wd-menu, wd-delete) skips the USER ACTION the named check performs (the click, the
+escape-dialog, problems-click, beforeunload, theme, maximise, close-panel, export-all, import-open, one-save, doc-menu, pull, more-menus, prod-query-asks, prod-query-continue, tree-menu, tree-f2, tree-delete, tree-arrows, nq-menu, nq-folder-rename, wd-menu, wd-delete) skips the USER ACTION the named check performs (the click, the
 keystroke, the file written), leaving the assertion as it was, so a check that cannot fail shows itself
 by still passing. It never edits the expected value.
 
@@ -22,7 +22,7 @@ import sys
 import time
 
 from run_suite_common import (GATEWAY_URL, SPA, CONTAINER, docker, finish, first_mutable_project, gateway_exec, open_ide,
-                              open_panel_tab, record, sync_playwright, until, delete_script, api)
+                              open_panel_tab, record, sync_playwright, until, delete_script, api, write_script, toolbar_more)
 
 POLICY = "/usr/local/bin/ignition/data/modules/scriptide/policy.properties"
 PROJECTS = "/usr/local/bin/ignition/data/projects"
@@ -217,6 +217,33 @@ def checks(browser, context, page, session, frames, csrf, project):
            bool(asked_shell) and shell_opens_before == 0 and not frames3.sent_on("term", action="open")
            and page3.locator(".terminal-host .xterm").count() >= 0
            and "not confirmed" in page3.locator(".terminal-notice.is-error").inner_text(), shell_opens_before)
+    # the Query Browser asks too (same session as the shell above, which was refused, so still unconfirmed)
+    runs = []
+    page3.on("request", lambda r: runs.append(r.url) if "/api/db-queries/run" in r.url and r.method == "POST" else None)
+    page3.locator('.activity-item[aria-label="Query"]').click()
+    page3.wait_for_selector(".qb-toolbar", timeout=15000)
+    page3.get_by_label("Datasource").select_option("Postgres_Test")
+    page3.locator(".qb-editor .cm-content").click()
+    page3.keyboard.type("SELECT 41 + 1 AS answer")
+    page3.keyboard.press("Escape")
+    qb_run = page3.locator(".qb-toolbar button.primary")
+    if act("prod-query-asks"):
+        qb_run.click()
+    q_dialog = page3.get_by_role("alertdialog", name="This is a production gateway")
+    q_asked = until(page3, lambda: q_dialog.count() == 1, 5)
+    sent_while_open = len(runs)
+    if q_asked:
+        page3.keyboard.press("Escape")
+    page3.wait_for_timeout(500)
+    record("production: a Query Browser run asks first, and Escape sends no query",
+           bool(q_asked) and sent_while_open == 0 and len(runs) == 0, [q_asked, sent_while_open, runs])
+    if act("prod-query-continue"):
+        qb_run.click()
+        page3.get_by_role("button", name="Continue on production").click()
+    until(page3, lambda: len(runs) == 1 and "42" in page3.locator(".qb-table").inner_text(), 20)
+    record("production: Continue runs the query on the gateway and the result is the database's answer",
+           len(runs) == 1 and page3.locator(".qb-table").count() == 1 and "42" in page3.locator(".qb-table").inner_text(),
+           [runs, page3.locator(".qb-table").all_inner_texts()])
     context2.close()
     clear_policy()
 
@@ -284,6 +311,8 @@ def checks(browser, context, page, session, frames, csrf, project):
     record("import: Import… on the side bar header opens the file chooser, and the zip lists alpha as replacing it",
            import_dialog.count() == 1 and "alpha" in import_dialog.inner_text()
            and "replaces" in import_dialog.inner_text().lower(), import_dialog.inner_text() if import_dialog.count() else "")
+    record("import: the dialog's list is the 'Resources to import' group",
+           import_dialog.get_by_role("group", name="Resources to import").count() == 1)
     if import_dialog.count():
         page.keyboard.press("Escape")
 
@@ -334,9 +363,36 @@ def checks(browser, context, page, session, frames, csrf, project):
     record("document menu: History, Organise imports, Compare with parent and Rename live behind one …",
            menu_names[:4] == ["History", "Organise imports", "Compare with parent", "Rename"], menu_names)
     page.keyboard.press("Escape")
+
+    # ---- Pull: a change made elsewhere shows as a button, and clicking it brings the new text in -----------------------
+    write_script(page, csrf, project, f"{PKG}.alpha", "z = 99")
+    pull = page.get_by_title("These open documents changed on the gateway — most likely edited in the Designer.")
+    if act("pull"):
+        until(page, lambda: pull.count() == 1, 60)
+        if pull.count():
+            pull.click()
+    until(page, lambda: "z = 99" in page.locator(".cm-content").first.inner_text(), 10)
+    record("pull: a script changed on the gateway offers Pull, and pulling puts the new text in the editor",
+           "z = 99" in page.locator(".cm-content").first.inner_text() and pull.count() == 0,
+           page.locator(".cm-content").first.inner_text()[:60])
+
+    # ---- controls known by a label or a tooltip -------------------------------------------------------------------------
+    page.keyboard.press("Control+j")
+    panel_tabs = page.get_by_role("tablist", name="Panel views")
+    record("panel: its tab strip is the 'Panel views' list with Problems, Terminal and Tests",
+           panel_tabs.count() == 1 and [t.inner_text() for t in panel_tabs.get_by_role("tab").all()][:3]
+           == ["Problems", "Terminal", "Tests"])
+    page.keyboard.press("Control+j")
+    record("labels: the tab strip, the status bar and the header say what they are",
+           page.get_by_label("Open documents").count() == 1
+           and page.get_by_title("Signed in as").inner_text() == session["username"]
+           and page.get_by_title("Line and column").count() == 1
+           and page.get_by_title("The gateway this tab is on").first.inner_text() == gw)
     page.locator(".cm-content").first.click()
     page.keyboard.press("Control+End")
     page.keyboard.type("\n# unsaved")
+    record("labels: an edited script's tab carries the unsaved-changes marker",
+           page.get_by_label("unsaved changes").count() == 1)
 
     # ---- closing the browser tab with unsaved edits asks first ---------------------------------------------------
     types = []
@@ -463,6 +519,51 @@ def checks(browser, context, page, session, frames, csrf, project):
     record("named queries tree: F2 on a folder renames it, and the query's files move on the gateway",
            bool(ok_moved) and old_gone, f"new={ok_moved} old_gone={old_gone}")
     clear_nq(paget)
+
+    # toolbars: the occasional controls are behind More, and the toolbar stays on one row
+    one_row = """(sel) => { const t = document.querySelector(sel); const kids = [...t.children].filter(e => e.offsetParent);
+        return {rows: new Set(kids.map(e => e.offsetTop)).size, controls: kids.length}; }"""
+    paget.locator('.activity-item[aria-label="Script Console"]').click()
+    paget.wait_for_selector(".console-toolbar", timeout=15000)
+    shape = paget.evaluate(one_row, ".console-toolbar")
+    if act("more-menus"):
+        paget.get_by_role("button", name="More console actions").click()
+    more = menu_items()
+    paget.keyboard.press("Escape")
+    record("console toolbar: one row at 1366x640 with its occasional controls behind More",
+           shape["rows"] == 1 and shape["controls"] <= 9
+           and [m.replace("✓ ", "") for m in more] == ["History", "Times", "Export", "Clear output", "Clear script", "Reset"],
+           [shape, more])
+    record("console: the project picker and the layout toggle are named for what they do",
+           paget.get_by_title("Scripts run in this project's scope").count() == 1
+           and paget.get_by_role("group", name="Console layout").count() == 1)
+    direction = lambda: paget.evaluate("getComputedStyle(document.querySelector('.console-body')).flexDirection")
+    paget.get_by_title("Output beside the editor").click()
+    beside = direction()
+    paget.get_by_title("Output below the editor").click()
+    below = direction()
+    record("console: Output beside and Output below flip the console's layout", beside == "row" and below == "column", [beside, below])
+    paget.locator(".console-editor .cm-content").click()
+    paget.keyboard.press("Control+a")
+    paget.keyboard.type("print 'about to clear'")
+    toolbar_more(paget, "More console actions", "Clear script")
+    cleared = "about to clear" not in paget.locator(".console-editor .cm-content").inner_text()
+    paget.keyboard.press("Control+z")
+    undone = "about to clear" in paget.locator(".console-editor .cm-content").inner_text()
+    record("console: Clear script empties the buffer and Ctrl+Z brings it back", cleared and undone, [cleared, undone])
+    toolbar_more(paget, "More console actions", "History")
+    record("console: History opens the run history with its search box",
+           paget.get_by_label("Search the run history").count() == 1)
+    paget.keyboard.press("Escape")
+    paget.locator('.activity-item[aria-label="Query"]').click()
+    paget.wait_for_selector(".qb-toolbar", timeout=15000)
+    shape = paget.evaluate(one_row, ".qb-toolbar")
+    if act("more-menus"):
+        paget.get_by_role("button", name="More Query Browser actions").click()
+    more = menu_items()
+    paget.keyboard.press("Escape")
+    record("query browser toolbar: one row at 1366x640 with its occasional controls behind More",
+           shape["rows"] == 1 and more == ["Clear SQL", "Save as Named Query…", "History"], [shape, more])
 
     # Web Dev
     paget.get_by_role("button", name="Web Dev", exact=True).click()

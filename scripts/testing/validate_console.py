@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-from run_suite_common import (  # noqa: E402
+from run_suite_common import (toolbar_more,   # noqa: E402
     api, delete_script, finish, first_mutable_project, open_ide, record, sync_playwright, until,
     write_script,
 )
@@ -140,7 +140,7 @@ def checks(project, csrf):
     text = run_and_wait(lambda: page.locator(".console-toolbar button.primary").click())
     record("a console run sees a local bound by the previous run (42)", re.search(r"^42$", text, re.M), text[-300:])
     resets_before = len(frames.sent_on("exec", action="reset"))
-    btn("Reset").click()
+    toolbar_more(page, "More console actions", "Reset")
     until(page, lambda: "— reset —" in out(), 10)
     record("Reset sends a reset for the picked project and the gateway answers reset",
            len(frames.sent_on("exec", action="reset")) == resets_before + 1
@@ -203,13 +203,18 @@ def checks(project, csrf):
     # ---- Times toggle
     stamp = page.locator(".console-stamp")
     before_on = stamp.count()
-    pressed = btn("Times").get_attribute("aria-pressed")
-    btn("Times").click()
+    def times_label():
+        page.get_by_role("button", name="More console actions").click()
+        label = page.get_by_role("menuitem", name=re.compile(r"Times$")).inner_text()
+        page.keyboard.press("Escape")
+        return label
+    pressed = "true" if times_label().startswith("✓") else "false"
+    toolbar_more(page, "More console actions", re.compile(r"Times$"))
     after_on = stamp.count()
     first = stamp.first.inner_text() if after_on else ""
-    btn("Times").click()
+    toolbar_more(page, "More console actions", re.compile(r"Times$"))
     after_off = stamp.count()
-    flipped = btn("Times").get_attribute("aria-pressed")
+    flipped = "true" if times_label().startswith("✓") else "false"
     record("Times shows a clock time on every block and hides them again",
            before_on == 0 and pressed == "false" and after_on > 3 and re.fullmatch(r"\d\d:\d\d:\d\d(\.\d+)?", first.strip())
            and after_off == 0 and flipped == "false", (before_on, pressed, after_on, first, after_off))
@@ -233,7 +238,7 @@ def checks(project, csrf):
     set_buffer("print 'EXPORT-MARKER-1'\nprint 'EXPORT-MARKER-2'")
     run_and_wait(lambda: page.locator(".console-toolbar button.primary").click())
     with page.expect_download() as dl:
-        btn("Export").click()
+        toolbar_more(page, "More console actions", "Export")
     download = dl.value
     saved = Path(download.path()).read_text()
     record("Export saves script-console-<project>-<date>-<time>.txt",
@@ -250,7 +255,7 @@ def checks(project, csrf):
     until(page, lambda: any("HIST-OK-RUN" in r["source"] for r in api(page, "GET", "api/runs")["json"]["runs"]), 15)
     set_buffer("print 'REPLACED'")
     with page.expect_response(lambda r: r.url.split("?")[0].endswith("/api/runs")) as resp:
-        btn("History").click()
+        toolbar_more(page, "More console actions", "History")
     body = resp.value.json()
     page.wait_for_selector(".runhist-dialog", timeout=10000)
     newest = body["runs"][0] if body["runs"] else {}
@@ -278,10 +283,10 @@ def checks(project, csrf):
 
     # ---- Clear output
     count_before = page.locator(".console-run, .console-block").count()
-    btn("Clear output").click()
+    toolbar_more(page, "More console actions", "Clear output")
     record("Clear output empties the output and disables Export",
            count_before > 0 and page.locator(".console-run, .console-block").count() == 0
-           and "Nothing yet" in out() and btn("Export").is_disabled(), out())
+           and "Nothing yet" in out() and (page.get_by_role("button", name="More console actions").click(), page.get_by_role("menuitem", name="Export").is_disabled(), page.keyboard.press("Escape"))[1], out())
     set_buffer("print 'STILL-RUNS'")
     text = run_and_wait(lambda: page.locator(".console-toolbar button.primary").click())
     record("...and the console still runs afterwards", "STILL-RUNS" in text, text)
