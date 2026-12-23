@@ -141,7 +141,7 @@ export default function StatusFooter({
   const total = (problems?.errors ?? 0) + (problems?.warnings ?? 0);
 
   return (
-    <footer className="status-bar" aria-label="Status">
+    <footer className="status-bar" role="group" aria-label="Status">
       {gateway && (
         <span className={`status-item status-gateway${production ? ' is-production' : ''}`}
               title="The gateway this tab is on">

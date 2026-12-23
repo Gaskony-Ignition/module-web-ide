@@ -134,6 +134,26 @@ final class HandlerSupport {
         return value;
     }
 
+    /**
+     * Audit one successful change to a project resource. Never throws: the write
+     * has already happened, and an audit gap is logged by {@link ExecAudit}.
+     */
+    static void auditChange(RequestContext req, String project, String target, String detail) {
+        try {
+            com.gaskony.scriptide.gateway.exec.ExecAudit audit =
+                com.gaskony.scriptide.gateway.ws.ScriptIdeSocketRegistry.getExecAudit();
+            if (audit == null) {
+                return;
+            }
+            String actor = actorFor(req);
+            String prefix = ModuleConstants.MOUNT_PATH_ALIAS + ":";
+            String user = actor.startsWith(prefix) ? actor.substring(prefix.length()) : actor;
+            audit.recordChange(user, req.getRequest().getRemoteAddr(), project, target, detail);
+        } catch (RuntimeException e) {
+            logger.debug("auditChange failed: {}", e.toString());
+        }
+    }
+
     /** A resource signature as the {@code ETag} header value — quoted, per RFC 9110. */
     static String quoteEtag(String signature) {
         return "\"" + signature + "\"";

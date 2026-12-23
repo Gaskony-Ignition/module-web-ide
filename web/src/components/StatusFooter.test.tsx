@@ -192,7 +192,7 @@ describe('StatusFooter as the full-width status bar', () => {
         onShowProblems={onShowProblems}
       />
     );
-    const bar = screen.getByRole('contentinfo', { name: 'Status' });
+    const bar = screen.getByRole('group', { name: 'Status' });
     expect(bar.textContent).toContain('Plant2 · Production');
     expect(bar.textContent).toContain('Template');
     expect(bar.textContent).toContain('admin');

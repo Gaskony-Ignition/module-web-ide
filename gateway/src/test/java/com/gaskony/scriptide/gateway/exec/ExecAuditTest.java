@@ -1,7 +1,16 @@
 package com.gaskony.scriptide.gateway.exec;
 
+import com.inductiveautomation.ignition.common.audit.AuditRecord;
+import com.inductiveautomation.ignition.gateway.audit.AuditManager;
+import com.inductiveautomation.ignition.gateway.audit.AuditProfile;
+import com.inductiveautomation.ignition.gateway.model.GatewayContext;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -44,5 +53,40 @@ class ExecAuditTest {
     void handlesEmptyInput() {
         assertThat(ExecAudit.summarise(null)).contains("bytes=0").contains("lines=0");
         assertThat(ExecAudit.summarise("")).contains("bytes=0").contains("lines=0");
+    }
+
+    @Test
+    @DisplayName("a change is audited under its own action with who, where and what — and no source")
+    void changesAreAudited() throws Exception {
+        GatewayContext context = mock(GatewayContext.class);
+        AuditManager manager = mock(AuditManager.class);
+        AuditProfile profile = mock(AuditProfile.class);
+        when(context.getAuditManager()).thenReturn(manager);
+        when(manager.getProfileForProject("Template")).thenReturn(profile);
+
+        new ExecAudit(context).recordChange("alice", "10.0.0.7", "Template",
+            "ignition/script-python/util/helpers", "MODIFY");
+
+        ArgumentCaptor<AuditRecord> captured = ArgumentCaptor.forClass(AuditRecord.class);
+        verify(profile).audit(captured.capture());
+        AuditRecord record = captured.getValue();
+        assertThat(record.getAction()).isEqualTo("script-ide-write");
+        assertThat(record.getActionTarget()).isEqualTo("Template/ignition/script-python/util/helpers");
+        assertThat(record.getActionValue()).isEqualTo("MODIFY");
+        assertThat(record.getActor()).isEqualTo("alice");
+        assertThat(record.getActorHost()).isEqualTo("10.0.0.7");
+    }
+
+    @Test
+    @DisplayName("with no audit profile a change is logged and the caller is not troubled")
+    void noProfileDoesNotThrow() throws Exception {
+        GatewayContext context = mock(GatewayContext.class);
+        AuditManager manager = mock(AuditManager.class);
+        when(context.getAuditManager()).thenReturn(manager);
+
+        new ExecAudit(context).recordChange("alice", "10.0.0.7", "Template", "x", "MODIFY");
+
+        // Nothing to assert on: the point is that no exception reaches the caller.
+        assertThat(manager.getGatewayAuditProfile()).isNull();
     }
 }

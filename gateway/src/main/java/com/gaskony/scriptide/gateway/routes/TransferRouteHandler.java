@@ -501,6 +501,8 @@ public final class TransferRouteHandler {
         try {
             projectManager.push(new PushOperation(List.of(op), HandlerSupport.actorFor(req)))
                 .get(HandlerSupport.PUSH_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+            HandlerSupport.auditChange(req, project, HandlerSupport.encodePath(resourcePath),
+                "import " + op.getOperationType().name());
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new TransferFailed("interrupted");

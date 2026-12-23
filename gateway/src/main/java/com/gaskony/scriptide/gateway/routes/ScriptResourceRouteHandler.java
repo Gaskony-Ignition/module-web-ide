@@ -1003,6 +1003,7 @@ public final class ScriptResourceRouteHandler {
 
         logger.info("Script renamed: {} -> {} in {} by {}", from, to, project,
             HandlerSupport.actorFor(req));
+        HandlerSupport.auditChange(req, project, HandlerSupport.encodePath(from), "RENAME to " + to);
 
         JsonObject out = new JsonObject();
         out.addProperty("ok", true);
@@ -1042,6 +1043,8 @@ public final class ScriptResourceRouteHandler {
         try {
             projectManager.push(new PushOperation(List.of(op), HandlerSupport.actorFor(req)))
                 .get(HandlerSupport.PUSH_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+            HandlerSupport.auditChange(req, project, HandlerSupport.encodePath(path),
+                op.getOperationType().name());
             return null;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();

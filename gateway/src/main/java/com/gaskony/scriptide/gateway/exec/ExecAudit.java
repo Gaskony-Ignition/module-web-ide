@@ -103,6 +103,49 @@ public final class ExecAudit {
         }
     }
 
+    /** Appears in the audit table's action column for a write through the IDE. */
+    static final String CHANGE_ACTION = "script-ide-write";
+
+    /**
+     * Record one change made through the IDE: a script, named query or Web Dev
+     * endpoint saved, deleted or renamed, or a resource zip imported.
+     *
+     * <p>The platform stamps the resource with the actor and keeps its own
+     * modification history, but it does not write an audit-profile entry for a
+     * project change made through a module's push, and a fleet that reads the
+     * audit table for "who changed what on this gateway" would otherwise see the
+     * Designer's saves and not these. {@code detail} names the operation and
+     * never carries source text, for the reason {@link #summarise} does not.</p>
+     *
+     * <p>Same trade-off as {@link #record}: a missing or failing profile logs and
+     * the write stands. By the time this is called it has already happened.</p>
+     */
+    public void recordChange(String username, String actorHost, String project,
+                             String target, String detail) {
+        try {
+            AuditProfile profile = profileFor(project);
+            if (profile == null) {
+                logger.warn("No audit profile configured; Web IDE change NOT audited. "
+                        + "user='{}' project='{}' target='{}' {}", username, project, target, detail);
+                return;
+            }
+            profile.audit(new DefaultAuditRecord.Builder()
+                .action(CHANGE_ACTION)
+                .actionTarget(project + "/" + target)
+                .actionValue(detail)
+                .actor(username)
+                .actorHost(actorHost == null ? "" : actorHost)
+                .originatingContext(CONTEXT_GATEWAY)
+                .originatingSystem(ORIGINATING_SYSTEM)
+                .statusCode(0)
+                .timestamp(new Date())
+                .build());
+        } catch (Exception e) {
+            logger.error("Failed to audit a Web IDE change (it stands). user='{}' project='{}' "
+                    + "target='{}' {}: {}", username, project, target, detail, e.toString());
+        }
+    }
+
     /** Project profile first, falling back to the gateway's. */
     private AuditProfile profileFor(String project) {
         try {

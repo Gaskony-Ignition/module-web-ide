@@ -237,6 +237,7 @@ public final class WebDevConfigRouteHandler {
             projectManager.push(new com.inductiveautomation.ignition.gateway.resourcecollection
                 .PushOperation(java.util.List.of(op), HandlerSupport.actorFor(req)))
                 .get(HandlerSupport.PUSH_TIMEOUT_SECONDS, java.util.concurrent.TimeUnit.SECONDS);
+            HandlerSupport.auditChange(req, project, HandlerSupport.encodePath(path), "MODIFY config.json");
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return HandlerSupport.error(resp, HttpServletResponse.SC_BAD_GATEWAY,

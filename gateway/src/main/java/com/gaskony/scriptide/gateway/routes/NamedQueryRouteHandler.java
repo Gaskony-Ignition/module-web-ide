@@ -993,6 +993,9 @@ public final class NamedQueryRouteHandler {
         try {
             projectManager.push(new PushOperation(ops, HandlerSupport.actorFor(req)))
                 .get(HandlerSupport.PUSH_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+            HandlerSupport.auditChange(req, project, HandlerSupport.encodePath(path),
+                ops.stream().map(o -> o.getOperationType().name())
+                    .collect(java.util.stream.Collectors.joining(",")));
             return null;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
