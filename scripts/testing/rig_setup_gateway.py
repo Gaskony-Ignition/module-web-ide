@@ -60,10 +60,16 @@ def add_datasources(page):
         "system.db.addDatasource(jdbcDriver='PostgreSQL', name='Postgres_Faulted', description='rig: deliberately unreachable', "
         "connectUrl='jdbc:postgresql://%s:1/none', username='x', password='x', validationQuery='SELECT 1')\n"
     ) % (PG_HOST, PG_DB, PG_USER, PG_PASSWORD, PG_HOST))
-    status = run_script(page, "print(sorted((r['Name'], r['Status']) for r in system.db.getConnections()))\n"
-                              "print(system.db.runScalarQuery('SELECT count(*) FROM oi_customer', 'Postgres_Test'))\n")
-    if "Postgres_Test', u'Valid'" not in status or "Postgres_Faulted', u'Faulted'" not in status:
-        sys.exit("rig_setup_gateway: datasource states not as expected: " + status)
+    # A datasource that was just added reads "Reconnecting" for a few seconds; wait for it to settle
+    # rather than failing a good rig on a race.
+    for _ in range(12):
+        status = run_script(page, "print(sorted((r['Name'], r['Status']) for r in system.db.getConnections()))\n"
+                                  "try:\n    print(system.db.runScalarQuery('SELECT count(*) FROM oi_customer', 'Postgres_Test'))\n"
+                                  "except Exception as e:\n    print('not yet: ' + str(e)[:80])\n")
+        if "Postgres_Test', u'Valid'" in status and "Postgres_Faulted', u'Faulted'" in status:
+            return
+        page.wait_for_timeout(5000)
+    sys.exit("rig_setup_gateway: datasource states not as expected: " + status)
 
 
 def create_temp_source(page):

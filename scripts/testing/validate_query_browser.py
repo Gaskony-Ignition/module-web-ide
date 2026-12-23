@@ -390,6 +390,13 @@ def refresh_tree(page, expect_name):
         return False
 
 
+def click_run(page):
+    """Click the toolbar's Run. At 1366x640 a completion popup left open by typing sits over the toolbar
+    and intercepts the click, so close it first; Escape does nothing else in the editor."""
+    page.keyboard.press("Escape")
+    page.click(".qb-toolbar button.primary")
+
+
 def editor_text(page):
     return page.locator(".qb-editor .cm-content").inner_text()
 
@@ -512,7 +519,7 @@ def main():
                 qualified_ran_ok = editor_text(page).strip() == f"SELECT * FROM {NEW_SCHEMA}.t1"
                 record("A: a table outside the default schema is shown and inserted schema-qualified",
                        qualified_ran_ok, editor_text(page))
-                page.click(".qb-toolbar button.primary")
+                click_run(page)
                 wait_for_run_to_finish(page)
                 record("A: the qualified insert actually RUNS (a result table, not an error)",
                        page.locator(".qb-table").count() > 0 and page.locator(".qb-error").count() == 0, "")
@@ -522,7 +529,7 @@ def main():
                 expected_mixed = f'SELECT * FROM {NEW_SCHEMA}."MixedCase"'
                 record("A: a mixed-case name is quoted only where it needs to be",
                        editor_text(page).strip() == expected_mixed, editor_text(page))
-                page.click(".qb-toolbar button.primary")
+                click_run(page)
                 wait_for_run_to_finish(page)
                 record("A: the quoted mixed-case insert actually RUNS (a result table, not an error)",
                        page.locator(".qb-table").count() > 0 and page.locator(".qb-error").count() == 0, "")
@@ -566,7 +573,7 @@ def main():
                 page.locator(".qb-table-name", has_text=MIXED_A).first.dblclick()
                 record("A: MySQL does not quote an ordinary mixed-case table name (no schema to qualify either)",
                        editor_text(page).strip() == f"SELECT * FROM {MIXED_A}", editor_text(page))
-                page.click(".qb-toolbar button.primary")
+                click_run(page)
                 wait_for_run_to_finish(page)
                 record("A: the unquoted mixed-case insert actually RUNS",
                        page.locator(".qb-table").count() > 0 and page.locator(".qb-error").count() == 0, "")
@@ -576,7 +583,7 @@ def main():
                 page.locator(".qb-table-name", has_text=RESERVED_A).first.dblclick()
                 record("A: MySQL backtick-quotes a reserved-word table name on insert",
                        editor_text(page).strip() == f"SELECT * FROM `{RESERVED_A}`", editor_text(page))
-                page.click(".qb-toolbar button.primary")
+                click_run(page)
                 wait_for_run_to_finish(page)
                 record("A: the backtick-quoted reserved-word insert actually RUNS",
                        page.locator(".qb-table").count() > 0 and page.locator(".qb-error").count() == 0, "")
@@ -609,7 +616,7 @@ def main():
                 page.locator(".qb-table-name", has_text=UI_TABLE_QUALIFIED).first.dblclick()
                 record("A: a table outside dbo (qb.qb_tab) is inserted schema-qualified",
                        editor_text(page).strip() == f"SELECT * FROM {UI_TABLE_QUALIFIED}", editor_text(page))
-                page.click(".qb-toolbar button.primary")
+                click_run(page)
                 wait_for_run_to_finish(page)
                 record("A: the schema-qualified insert actually RUNS",
                        page.locator(".qb-table").count() > 0 and page.locator(".qb-error").count() == 0, "")
@@ -618,7 +625,7 @@ def main():
                 page.locator(".qb-table-name", has_text=MIXED_A).first.dblclick()
                 record("A: MSSQL does not quote a mixed-case dbo table (case-insensitive collation)",
                        editor_text(page).strip() == f"SELECT * FROM {MIXED_A}", editor_text(page))
-                page.click(".qb-toolbar button.primary")
+                click_run(page)
                 wait_for_run_to_finish(page)
                 record("A: the unquoted mixed-case insert actually RUNS",
                        page.locator(".qb-table").count() > 0 and page.locator(".qb-error").count() == 0, "")
@@ -627,7 +634,7 @@ def main():
                 page.locator(".qb-table-name", has_text=f'"{RESERVED_A}"').first.dblclick()
                 record("A: MSSQL double-quotes a reserved-word table name on insert",
                        editor_text(page).strip() == f'SELECT * FROM "{RESERVED_A}"', editor_text(page))
-                page.click(".qb-toolbar button.primary")
+                click_run(page)
                 wait_for_run_to_finish(page)
                 record("A: the quoted reserved-word insert actually RUNS",
                        page.locator(".qb-table").count() > 0 and page.locator(".qb-error").count() == 0, "")
@@ -1398,7 +1405,7 @@ def main():
         # H3 sends an unsafe-integer Long as a STRING rather than a JSON
         # number a browser's own JSON.parse would silently round.
         set_editor_text(page, "SELECT 9007199254740993 AS big")
-        page.click(".qb-toolbar button.primary")
+        click_run(page)
         page.wait_for_selector(".qb-table td", timeout=15000)
         cell = page.locator(".qb-table td").first
         record("a bigint past 2^53 renders its exact digits in the grid, not a rounded value",
@@ -1423,7 +1430,7 @@ def main():
             # of a bigint — the wire-level exactness was already proven in
             # "Results"; this is what a person actually sees.
             set_editor_text(page, "SELECT CAST(123456789012345.678901234 AS DECIMAL(38,9)) AS num")
-            page.click(".qb-toolbar button.primary")
+            click_run(page)
             page.wait_for_selector(".qb-table td", timeout=15000)
             cell = page.locator(".qb-table td").first
             record("DECIMAL(38,9) renders its exact digits in the grid",
@@ -1590,7 +1597,7 @@ def main():
         run_sql(page, csrf, f"INSERT INTO {D_TABLE} VALUES (3,'charlie'),(1,'alpha'),(2,'bravo')")
         try:
             set_editor_text(page, f"SELECT n, note FROM {D_TABLE}")
-            page.click(".qb-toolbar button.primary")
+            click_run(page)
             page.wait_for_selector(".qb-table td", timeout=15000)
 
             page.locator(".qb-table th button", has_text=re.compile(r"^n \(")).first.click()
@@ -1631,7 +1638,7 @@ def main():
         run_sql(page, csrf, f"INSERT INTO {E_TABLE} VALUES (1)")
         try:
             set_editor_text(page, now_ts_sql())
-            page.click(".qb-toolbar button.primary")
+            click_run(page)
             # NOT wait_for_selector(".qb-table td") — D's own probe table is
             # still on screen at this point, so that selector would resolve
             # against STALE content instead of waiting for this run.
@@ -1665,7 +1672,7 @@ def main():
             page.wait_for_timeout(300)
 
             set_editor_text(page, f"UPDATE {E_TABLE} SET x = x")
-            page.click(".qb-toolbar button.primary")
+            click_run(page)
             page.wait_for_timeout(600)
             page.get_by_label("Auto-refresh").select_option("5")
             page.wait_for_timeout(300)
@@ -1770,7 +1777,7 @@ def main():
         run_sql(page, csrf, f"""INSERT INTO {F_TABLE} VALUES (1, 'a,b'), (2, 'say "hi"'), (3, NULL)""")
         try:
             set_editor_text(page, f"SELECT n, note FROM {F_TABLE} ORDER BY n")
-            page.click(".qb-toolbar button.primary")
+            click_run(page)
             page.wait_for_selector(".qb-table td", timeout=15000)
             with page.expect_download() as dl_info:
                 page.click("button:has-text('Export CSV')")

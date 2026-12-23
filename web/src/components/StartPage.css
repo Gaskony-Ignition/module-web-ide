@@ -2,7 +2,7 @@
   flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
-  padding: var(--space-6);
+  padding: var(--space-4) var(--space-5);
   color: var(--text-secondary);
 }
 
@@ -17,7 +17,7 @@
 }
 
 .start-page h3 {
-  margin-top: var(--space-5);
+  margin-top: var(--space-3);
   font-size: 13px;
 }
 
@@ -29,7 +29,12 @@
 .start-columns {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-6);
+  gap: var(--space-5);
+}
+
+.start-columns > div {
+  flex: 1 1 320px;
+  min-width: 0;
 }
 
 .start-list {

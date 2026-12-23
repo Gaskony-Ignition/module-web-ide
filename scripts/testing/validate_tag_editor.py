@@ -1076,13 +1076,11 @@ def tree_checks():
     record("Write Value is disabled on a folder", st.get("Write Value…") is False, st)
     close_all_tabs()
 
-    # Copy Path
-    # The gateway is served over HTTP, so navigator.clipboard does not exist and
-    # the app uses execCommand('copy') on a textarea: capture what that copies.
-    page.evaluate("""() => { window.__copied = null; document.addEventListener('copy', () => {
-        const a = document.activeElement; window.__copied = a && 'value' in a ? a.value : String(document.getSelection()); }, true); }""")
+    # Copy Path. The REAL clipboard, read back: needs a secure context (http://localhost, as the Docker rig
+    # is, or https). On a plain-HTTP gateway address navigator.clipboard does not exist and this fails
+    # with None instead of reading what a patched copy event saw.
     ctx(FP + "/n_mem2", "Copy Path")
-    clip = until(lambda: page.evaluate("window.__copied"), 3)
+    clip = until(lambda: page.evaluate("async () => navigator.clipboard ? await navigator.clipboard.readText() : null"), 3)
     record("Copy Path copies the full path", clip == FP + "/n_mem2", clip)
 
     # Export
@@ -1123,7 +1121,11 @@ def tree_checks():
     dialog().wait_for(state="visible", timeout=8000)
     record("choosing a file opens the import dialog with the collision choice",
            "imp.json" in pg().locator("#tag-dialog-title").inner_text()
-           and pg().locator("#tag-dialog-choice option").all_inner_texts() == ["Abort", "Overwrite", "Rename", "Ignore", "MergeOverwrite"])
+           and pg().locator("#tag-dialog-choice option").evaluate_all("e => e.map(o => o.value)")
+           == ["Abort", "Overwrite", "Rename", "Ignore", "MergeOverwrite"]
+           and pg().locator("#tag-dialog-choice option").all_inner_texts()
+           == ["Stop, and change nothing", "Replace the existing tag", "Keep both (the new tag gets a new name)",
+               "Skip tags that already exist", "Merge into the existing tag (the imported values win)"])
     dialog().locator("button[type=submit]").click()
     record("Import (file chooser) creates the tag under the chosen folder", until(lambda: exists(FP + "/sub/n_imported"), 8) is True)
     with page.expect_file_chooser(timeout=8000) as fc2:

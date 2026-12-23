@@ -8,13 +8,13 @@ import { IconDatabase, IconFiles, IconGlobe, IconPlay, IconSearch, IconTable, Ic
 import './StartPage.css';
 
 const VIEWS = [
-  { icon: <IconFiles size={16} />, name: 'Scripting', text: 'Gateway event scripts and the Project Library.' },
-  { icon: <IconSearch size={16} />, name: 'Search', text: 'Find and replace across scripts, Web Dev and named-query SQL.' },
-  { icon: <IconGlobe size={16} />, name: 'Web Dev', text: 'HTTP endpoints and their handlers.' },
-  { icon: <IconDatabase size={16} />, name: 'Named Queries', text: 'Stored queries, their parameters and tests.' },
+  { icon: <IconFiles size={16} />, name: 'Scripting', text: 'Gateway events and the Project Library.' },
+  { icon: <IconSearch size={16} />, name: 'Search', text: 'Find and replace across the project.' },
+  { icon: <IconGlobe size={16} />, name: 'Web Dev', text: 'HTTP endpoints and handlers.' },
+  { icon: <IconDatabase size={16} />, name: 'Named Queries', text: 'Stored queries and their tests.' },
   { icon: <IconTag size={16} />, name: 'Tags', text: 'Browse, edit, import and export tags.' },
-  { icon: <IconPlay size={16} />, name: 'Script Console', text: 'Run Jython on the gateway, line by line.' },
-  { icon: <IconTable size={16} />, name: 'Query', text: 'Run SQL against a datasource and browse its tables.' },
+  { icon: <IconPlay size={16} />, name: 'Script Console', text: 'Run Jython on the gateway.' },
+  { icon: <IconTable size={16} />, name: 'Query', text: 'Run SQL against a datasource.' },
 ];
 
 const SHORTCUTS: Array<[string, string]> = [
