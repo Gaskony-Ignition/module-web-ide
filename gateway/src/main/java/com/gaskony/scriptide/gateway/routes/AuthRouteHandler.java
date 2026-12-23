@@ -12,6 +12,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.Optional;
+import java.util.function.Supplier;
 
 /**
  * {@code GET /api/auth/session} — the SPA's "who am I, and what may I do?" probe.
@@ -29,6 +30,27 @@ import java.util.Optional;
 public final class AuthRouteHandler {
 
     private static final Logger logger = LoggerFactory.getLogger(AuthRouteHandler.class);
+
+    /** The gateway's own system name; empty when it cannot be read. */
+    private final Supplier<String> gatewayName;
+
+    public AuthRouteHandler() {
+        this(() -> "");
+    }
+
+    public AuthRouteHandler(Supplier<String> gatewayName) {
+        this.gatewayName = gatewayName;
+    }
+
+    private String gatewayNameOrEmpty() {
+        try {
+            String name = gatewayName.get();
+            return name == null ? "" : name;
+        } catch (RuntimeException e) {
+            logger.debug("Gateway name unreadable: {}", e.getMessage());
+            return "";
+        }
+    }
 
     /**
      * Returns the caller's identity and capabilities. Never throws and never
@@ -85,6 +107,11 @@ public final class AuthRouteHandler {
         // The SPA echoes this on every mutating request (X-CSRF-Token) and in the
         // first frame on the socket's exec channel.
         body.addProperty("csrfToken", session.getCsrfToken());
+        // Which gateway this tab is talking to. Only signed-in callers get it:
+        // the anonymous answer stays minimal. Read live, like the policy.
+        body.addProperty("gatewayName", gatewayNameOrEmpty());
+        body.addProperty("environment", ExecPolicy.environmentLabel());
+        body.addProperty("production", ExecPolicy.environmentProduction());
         return body;
     }
 }

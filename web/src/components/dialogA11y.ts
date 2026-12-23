@@ -5,7 +5,7 @@
  * `QueryHistoryDialog` already hand-wrote, factored out so a new dialog does
  * not reimplement it (and inevitably drift from it) by hand.
  */
-import { useEffect, type KeyboardEvent, type RefObject } from 'react';
+import { useEffect, useState, type KeyboardEvent, type RefObject } from 'react';
 
 /** Elements Tab should cycle between while a dialog is open. */
 export function focusableElements(container: HTMLElement): HTMLElement[] {
@@ -24,9 +24,18 @@ export function useDialogOpener(
   initial: RefObject<HTMLElement | null>,
   dialog: RefObject<HTMLElement | null>
 ): void {
+  // Read during the first render, not in the effect: an `autoFocus` input moves
+  // focus during commit, before any effect runs, and the effect would then
+  // record that input as the "opener" and restore focus to a removed node.
+  const [opener] = useState<HTMLElement | null>(() =>
+    document.activeElement instanceof HTMLElement ? document.activeElement : null
+  );
   useEffect(() => {
-    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    (initial.current ?? dialog.current)?.focus();
+    const box = dialog.current;
+    // Leave focus alone when something inside already took it (autoFocus).
+    if (!(box && document.activeElement && box.contains(document.activeElement))) {
+      (initial.current ?? box)?.focus();
+    }
     return () => {
       opener?.focus();
     };

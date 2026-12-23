@@ -17,6 +17,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { validateNamedQueryName } from '../api/namedQueries';
+import Dialog from './Dialog';
 import './NewScriptDialog.css';
 
 export interface NamedQueryDialogProps {
@@ -90,20 +91,8 @@ export default function NamedQueryDialog({
       : 'Rename named query';
 
   return (
-    <div className="newscript-backdrop" role="presentation">
-      <form
-        className="newscript-dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="namedquery-title"
-        onSubmit={submit}
-        onKeyDown={(event) => {
-          if (event.key === 'Escape') {
-            event.stopPropagation();
-            onCancel();
-          }
-        }}
-      >
+    <Dialog backdropClass="newscript-backdrop" dialogClass="newscript-dialog"
+            label="Named query" onClose={onCancel} labelledBy="namedquery-title" closeOnBackdrop={false} asForm onSubmit={submit}>
         <h2 id="namedquery-title">{title}</h2>
         <label className="newscript-label" htmlFor="namedquery-name">
           Name
@@ -151,7 +140,6 @@ export default function NamedQueryDialog({
               : busy ? 'Renaming…' : mode === 'rename-folder' ? 'Move folder' : 'Rename'}
           </button>
         </div>
-      </form>
-    </div>
+    </Dialog>
   );
 }

@@ -52,7 +52,9 @@ public class ScriptIdeRouteRegistrar {
 
     public ScriptIdeRouteRegistrar(GatewayContext context) {
         this.spaAssetRouteHandler = new SpaAssetRouteHandler();
-        this.authRouteHandler = new AuthRouteHandler();
+        this.authRouteHandler = context == null
+            ? new AuthRouteHandler()
+            : new AuthRouteHandler(() -> context.getSystemPropertiesManager().getSystemName());
         // context is null only in the mount-order unit test, which never invokes a
         // handler — it just records the paths and their order.
         var projectManager = context == null ? null : context.getProjectManager();

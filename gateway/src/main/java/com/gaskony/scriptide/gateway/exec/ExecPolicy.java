@@ -54,6 +54,24 @@ public final class ExecPolicy {
     /** When true the full source is written to the module log. Off by default. */
     public static final String PROP_AUDIT_INCLUDE_SOURCE = PREFIX + "audit.includeSource";
 
+    /**
+     * A site-chosen label for this gateway ("Production", "Staging", "Line 3 test").
+     * Shown in the header and on the Run buttons so nobody has to work out which
+     * gateway a tab belongs to after the run. Blank means no label.
+     */
+    public static final String PROP_ENVIRONMENT_LABEL = PREFIX + "environment.label";
+
+    /**
+     * Marks this gateway as production. The browser then asks once per browser
+     * session, before the first run, query or shell command, whether the person
+     * means to act on this gateway. A convenience for the person at the keyboard,
+     * not a gate: the server enforces nothing extra, so it is never a substitute
+     * for {@link #PROP_ENABLED} or the role checks.
+     */
+    public static final String PROP_ENVIRONMENT_PRODUCTION = PREFIX + "environment.production";
+
+    public static final int MAX_LABEL_LENGTH = 40;
+
     public static final long DEFAULT_TIMEOUT_SECONDS = 60;
     public static final long MAX_TIMEOUT_SECONDS = 600;
     public static final int DEFAULT_MAX_CONCURRENT = 4;
@@ -122,6 +140,25 @@ public final class ExecPolicy {
     /** Whether to log the full source of each execution (not just its hash). */
     public static boolean auditIncludesSource() {
         return boolProperty(PROP_AUDIT_INCLUDE_SOURCE, false);
+    }
+
+    /**
+     * The site's environment label, trimmed and capped. Control characters are
+     * dropped: the value is shown in the header and echoed in a button title, and
+     * a policy file is one more place a stray newline can arrive from.
+     */
+    public static String environmentLabel() {
+        String raw = raw(PROP_ENVIRONMENT_LABEL);
+        if (raw == null) {
+            return "";
+        }
+        String cleaned = raw.replaceAll("\\p{Cntrl}", " ").trim();
+        return cleaned.length() > MAX_LABEL_LENGTH ? cleaned.substring(0, MAX_LABEL_LENGTH) : cleaned;
+    }
+
+    /** Whether this gateway is marked production, so the browser confirms once per session. */
+    public static boolean environmentProduction() {
+        return boolProperty(PROP_ENVIRONMENT_PRODUCTION, false);
     }
 
     private static boolean boolProperty(String key, boolean fallback) {

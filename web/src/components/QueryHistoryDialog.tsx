@@ -17,6 +17,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { fetchDbQueryHistory, type DbQueryHistoryEntry } from '../api/dbQueries';
+import Dialog from './Dialog';
 import './QueryHistoryDialog.css';
 
 export interface QueryHistoryDialogProps {
@@ -66,27 +67,12 @@ export function queryMatches(entry: DbQueryHistoryEntry, needle: string): boolea
   );
 }
 
-/** Elements Tab should cycle between while this dialog is open. */
-function focusableElements(container: HTMLElement): HTMLElement[] {
-  return Array.from(
-    container.querySelectorAll<HTMLElement>(
-      'a[href], button:not([disabled]), textarea, input:not([disabled]), select, [tabindex]:not([tabindex="-1"])'
-    )
-  );
-}
-
 export default function QueryHistoryDialog({ onClose, onLoad }: QueryHistoryDialogProps) {
   const [entries, setEntries] = useState<DbQueryHistoryEntry[] | null>(null);
   const [error, setError] = useState('');
   const [selected, setSelected] = useState<string | null>(null);
   const [filter, setFilter] = useState('');
   const filterRef = useRef<HTMLInputElement>(null);
-  const dialogRef = useRef<HTMLDivElement>(null);
-  // Whatever had focus before this dialog opened — the button that opened
-  // it, almost always — so closing puts focus back rather than dropping it
-  // onto the document body.
-  const openerRef = useRef<HTMLElement | null>(null);
-
   useEffect(() => {
     let cancelled = false;
     fetchDbQueryHistory()
@@ -100,15 +86,6 @@ export default function QueryHistoryDialog({ onClose, onLoad }: QueryHistoryDial
       });
     return () => {
       cancelled = true;
-    };
-  }, []);
-
-  useEffect(() => {
-    openerRef.current = document.activeElement instanceof HTMLElement
-      ? document.activeElement : null;
-    filterRef.current?.focus();
-    return () => {
-      openerRef.current?.focus();
     };
   }, []);
 
@@ -128,40 +105,9 @@ export default function QueryHistoryDialog({ onClose, onLoad }: QueryHistoryDial
   const current = shown.find((entry) => entry.id === selected) ?? null;
 
   return (
-    <div className="qhist-backdrop" role="presentation" onClick={onClose}>
-      <div
-        ref={dialogRef}
-        className="qhist-dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-label="Query history"
-        onClick={(event) => event.stopPropagation()}
-        onKeyDown={(event) => {
-          if (event.key === 'Escape') {
-            event.stopPropagation();
-            onClose();
-            return;
-          }
-          if (event.key !== 'Tab' || !dialogRef.current) {
-            return;
-          }
-          // A focus trap: Tab must cycle within the dialog, not escape to
-          // whatever is behind the backdrop.
-          const focusables = focusableElements(dialogRef.current);
-          if (focusables.length === 0) {
-            return;
-          }
-          const first = focusables[0];
-          const last = focusables[focusables.length - 1];
-          if (event.shiftKey && document.activeElement === first) {
-            event.preventDefault();
-            last.focus();
-          } else if (!event.shiftKey && document.activeElement === last) {
-            event.preventDefault();
-            first.focus();
-          }
-        }}
-      >
+    <Dialog backdropClass="qhist-backdrop" dialogClass="qhist-dialog"
+            label="Query history" onClose={onClose}
+            initialFocus={filterRef}>
         <header className="qhist-head">
           <h2>Query history</h2>
           <button type="button" className="qhist-close" aria-label="Close" onClick={onClose}>
@@ -268,7 +214,6 @@ export default function QueryHistoryDialog({ onClose, onLoad }: QueryHistoryDial
             </button>
           </div>
         </footer>
-      </div>
-    </div>
+    </Dialog>
   );
 }

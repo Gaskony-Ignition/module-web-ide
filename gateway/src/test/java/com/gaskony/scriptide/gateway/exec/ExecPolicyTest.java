@@ -19,6 +19,28 @@ class ExecPolicyTest {
         System.clearProperty(ExecPolicy.PROP_ACKNOWLEDGE_RISK);
         System.clearProperty(ExecPolicy.PROP_TIMEOUT_SECONDS);
         System.clearProperty(ExecPolicy.PROP_MAX_CONCURRENT);
+        System.clearProperty(ExecPolicy.PROP_ENVIRONMENT_LABEL);
+        System.clearProperty(ExecPolicy.PROP_ENVIRONMENT_PRODUCTION);
+    }
+
+    @Test
+    @DisplayName("an environment label is trimmed, stripped of control characters and capped")
+    void environmentLabelIsCleaned() {
+        assertThat(ExecPolicy.environmentLabel()).isEmpty();
+        System.setProperty(ExecPolicy.PROP_ENVIRONMENT_LABEL, "  Plant\nA  ");
+        assertThat(ExecPolicy.environmentLabel()).isEqualTo("Plant A");
+        System.setProperty(ExecPolicy.PROP_ENVIRONMENT_LABEL, "x".repeat(100));
+        assertThat(ExecPolicy.environmentLabel()).hasSize(ExecPolicy.MAX_LABEL_LENGTH);
+    }
+
+    @Test
+    @DisplayName("production is off unless the key is exactly true")
+    void productionDefaultsOff() {
+        assertThat(ExecPolicy.environmentProduction()).isFalse();
+        System.setProperty(ExecPolicy.PROP_ENVIRONMENT_PRODUCTION, "yes");
+        assertThat(ExecPolicy.environmentProduction()).isFalse();
+        System.setProperty(ExecPolicy.PROP_ENVIRONMENT_PRODUCTION, "true");
+        assertThat(ExecPolicy.environmentProduction()).isTrue();
     }
 
     @Test

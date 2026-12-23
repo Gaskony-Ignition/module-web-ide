@@ -16,6 +16,7 @@
  */
 import { useMemo, useState } from 'react';
 import type { ImportInspection, ImportOutcome } from '../api/transfer';
+import Dialog from './Dialog';
 import './ImportDialog.css';
 
 export interface ImportDialogProps {
@@ -71,9 +72,8 @@ export default function ImportDialog({
   }
 
   return (
-    <div className="import-backdrop" role="presentation">
-      <div className="import-dialog" role="dialog" aria-modal="true"
-           aria-label="Import project resources">
+    <Dialog backdropClass="import-backdrop" dialogClass="import-dialog"
+            label="Import project resources" onClose={onClose} closeOnBackdrop={false}>
         <header className="import-head">
           <h2>Import into {project}</h2>
           <p className="muted import-file">{fileName}</p>
@@ -153,8 +153,7 @@ export default function ImportDialog({
             </button>
           )}
         </footer>
-      </div>
-    </div>
+    </Dialog>
   );
 }
 

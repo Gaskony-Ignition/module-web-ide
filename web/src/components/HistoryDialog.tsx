@@ -17,6 +17,7 @@
  */
 import { useCallback, useEffect, useState } from 'react';
 import { fetchHistory, readHistoryVersion, type SavedVersion } from '../api/scripts';
+import Dialog from './Dialog';
 import './HistoryDialog.css';
 
 export interface HistoryDialogProps {
@@ -106,14 +107,8 @@ export default function HistoryDialog({
   }, [onClose, onLoad, preview]);
 
   return (
-    <div className="history-backdrop" role="presentation" onClick={onClose}>
-      <div
-        className="history-dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-label={`Local history for ${label}`}
-        onClick={(event) => event.stopPropagation()}
-      >
+    <Dialog backdropClass="history-backdrop" dialogClass="history-dialog"
+            label={`Local history for ${label}`} onClose={onClose}>
         <header className="history-head">
           <h2>Local history — {label}</h2>
           <button type="button" className="history-close" aria-label="Close" onClick={onClose}>
@@ -195,7 +190,6 @@ export default function HistoryDialog({
             </button>
           </div>
         </footer>
-      </div>
-    </div>
+    </Dialog>
   );
 }

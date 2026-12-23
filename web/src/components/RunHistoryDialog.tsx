@@ -17,6 +17,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { fetchRuns, type PastRun } from '../api/scripts';
+import Dialog from './Dialog';
 import './RunHistoryDialog.css';
 
 export interface RunHistoryDialogProps {
@@ -127,14 +128,8 @@ export default function RunHistoryDialog({ onClose, onLoad }: RunHistoryDialogPr
   const current = shown.find((run) => run.id === selected) ?? null;
 
   return (
-    <div className="runhist-backdrop" role="presentation" onClick={onClose}>
-      <div
-        className="runhist-dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-label="Run history"
-        onClick={(event) => event.stopPropagation()}
-      >
+    <Dialog backdropClass="runhist-backdrop" dialogClass="runhist-dialog"
+            label="Run history" onClose={onClose}>
         <header className="runhist-head">
           <h2>Run history</h2>
           <button type="button" className="runhist-close" aria-label="Close" onClick={onClose}>
@@ -249,7 +244,6 @@ export default function RunHistoryDialog({ onClose, onLoad }: RunHistoryDialogPr
             </button>
           </div>
         </footer>
-      </div>
-    </div>
+    </Dialog>
   );
 }

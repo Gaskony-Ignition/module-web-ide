@@ -138,6 +138,15 @@ public class TerminalSession {
         return elevation;
     }
 
+    /**
+     * The operating-system account the shell runs as, for the terminal tab.
+     * Both elevation routes land on root (a Docker exec of the container's root,
+     * or {@code sudo -H -i}); an unelevated shell runs as the gateway's own account.
+     */
+    public String shellUser() {
+        return "none".equals(elevation) ? System.getProperty("user.name", "gateway") : "root";
+    }
+
     public String id() {
         return id;
     }

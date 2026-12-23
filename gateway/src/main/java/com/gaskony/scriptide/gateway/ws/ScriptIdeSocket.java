@@ -776,6 +776,10 @@ public class ScriptIdeSocket implements Session.Listener.AutoDemanding {
             out.addProperty("event", "opened");
             out.addProperty("id", session.id());
             out.addProperty("pty", session.hasPty());
+            // Who the shell runs as and how it got there: what is typed next is
+            // typed as that user, and the tab should say so before the first key.
+            out.addProperty("elevation", session.elevation());
+            out.addProperty("shellUser", session.shellUser());
             sendOn("term", out);
         } catch (TerminalService.RejectedException e) {
             sendError("term", e.getMessage());

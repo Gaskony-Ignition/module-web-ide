@@ -16,6 +16,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { readInheritedContent } from '../api/scripts';
 import { ApiError } from '../api/scripts';
 import { diffLines } from '../workspace/lineDiff';
+import Dialog from './Dialog';
 import './ParentDiffDialog.css';
 
 export interface ParentDiffDialogProps {
@@ -69,14 +70,8 @@ export default function ParentDiffDialog({
   const changed = rows.filter((row) => row.kind !== 'same').length;
 
   return (
-    <div className="parentdiff-backdrop" role="presentation" onClick={onClose}>
-      <div
-        className="parentdiff-dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-label={`Compare ${label} with the parent project`}
-        onClick={(event) => event.stopPropagation()}
-      >
+    <Dialog backdropClass="parentdiff-backdrop" dialogClass="parentdiff-dialog"
+            label={`Compare ${label} with the parent project`} onClose={onClose}>
         <header className="parentdiff-head">
           <h2>{label} — compared with {parent || 'the parent project'}</h2>
           <button type="button" className="parentdiff-close" aria-label="Close" onClick={onClose}>
@@ -126,7 +121,6 @@ export default function ParentDiffDialog({
             Close
           </button>
         </footer>
-      </div>
-    </div>
+    </Dialog>
   );
 }

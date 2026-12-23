@@ -20,6 +20,7 @@ import {
   type MethodSettings,
   type WebDevMethod,
 } from '../api/webdev';
+import Dialog from './Dialog';
 import './NewScriptDialog.css';
 import './WebDevConfigDialog.css';
 
@@ -102,19 +103,8 @@ export default function WebDevConfigDialog({
   }
 
   return (
-    <div className="newscript-backdrop" role="presentation">
-      <div
-        className="newscript-dialog wdc-dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="wdc-title"
-        onKeyDown={(event) => {
-          if (event.key === 'Escape') {
-            event.stopPropagation();
-            onClose();
-          }
-        }}
-      >
+    <Dialog backdropClass="newscript-backdrop" dialogClass="newscript-dialog wdc-dialog"
+            label="Endpoint settings" onClose={onClose} labelledBy="wdc-title" closeOnBackdrop={false}>
         <h2 id="wdc-title">{name} — endpoint settings</h2>
 
         <label className="wdc-row">
@@ -230,7 +220,6 @@ export default function WebDevConfigDialog({
             {busy ? 'Saving…' : `Save ${method}`}
           </button>
         </div>
-      </div>
-    </div>
+    </Dialog>
   );
 }

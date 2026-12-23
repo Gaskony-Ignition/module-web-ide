@@ -23,6 +23,7 @@
  */
 import { useMemo, useState } from 'react';
 import { validateScriptName, type ScriptEntry } from '../api/scripts';
+import Dialog from './Dialog';
 import './RenameDialog.css';
 
 export interface RenameDialogProps {
@@ -60,14 +61,8 @@ export default function RenameDialog({
     : undefined;
 
   return (
-    <div className="rename-backdrop" role="presentation" onClick={onCancel}>
-      <div
-        className="rename-dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-label={`Rename ${current}`}
-        onClick={(event) => event.stopPropagation()}
-      >
+    <Dialog backdropClass="rename-backdrop" dialogClass="rename-dialog"
+            label={`Rename ${current}`} onClose={onCancel}>
         <h2>Rename {current}</h2>
 
         <label className="rename-field">
@@ -130,7 +125,6 @@ export default function RenameDialog({
             {busy ? 'Renaming…' : 'Rename'}
           </button>
         </div>
-      </div>
-    </div>
+    </Dialog>
   );
 }

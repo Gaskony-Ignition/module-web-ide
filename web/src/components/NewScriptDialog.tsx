@@ -16,6 +16,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { validateScriptName, type ScriptTypeId } from '../api/scripts';
 import { EMPTY_TEMPLATE, TEMPLATES, templateById } from '../api/templates';
+import Dialog from './Dialog';
 import './NewScriptDialog.css';
 
 export interface NewScriptDialogProps {
@@ -89,21 +90,8 @@ export default function NewScriptDialog({
   }
 
   return (
-    <div className="newscript-backdrop" role="presentation">
-      <form
-        className="newscript-dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="newscript-title"
-        onSubmit={submit}
-        // Escape closes, matching every other dialog in the app.
-        onKeyDown={(event) => {
-          if (event.key === 'Escape') {
-            event.stopPropagation();
-            onCancel();
-          }
-        }}
-      >
+    <Dialog backdropClass="newscript-backdrop" dialogClass="newscript-dialog"
+            label="New script" onClose={onCancel} labelledBy="newscript-title" closeOnBackdrop={false} asForm onSubmit={submit}>
         <h2 id="newscript-title">New {typeLabel.toLowerCase()} script</h2>
         <label className="newscript-label" htmlFor="newscript-name">
           Name
@@ -176,7 +164,6 @@ export default function NewScriptDialog({
             {busy ? 'Creating…' : 'Create'}
           </button>
         </div>
-      </form>
-    </div>
+    </Dialog>
   );
 }

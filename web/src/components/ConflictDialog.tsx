@@ -14,6 +14,7 @@
  */
 import { useEffect, useMemo, useRef } from 'react';
 import { diffLines } from '../workspace/lineDiff';
+import Dialog from './Dialog';
 import './ConflictDialog.css';
 
 export interface ConflictDialogProps {
@@ -70,20 +71,13 @@ export default function ConflictDialog({
 
   let seenChange = false;
 
-  // Escape cancels, as it does for every other modal here. Bound on the
-  // document rather than the dialog: focus may be inside the diff panes, which
-  // are scrollable regions of their own.
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !busy) onCancel();
-    };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [busy, onCancel]);
+  // Escape cancels (Dialog), unless a write is in flight.
+  const close = () => { if (!busy) onCancel(); };
 
   return (
-    <div className="conflict-backdrop" role="presentation">
-      <div className="conflict-dialog" role="dialog" aria-modal="true" aria-labelledby="conflict-title">
+    <Dialog backdropClass="conflict-backdrop" dialogClass="conflict-dialog" role="alertdialog"
+            label={`${label} changed on the gateway`} labelledBy="conflict-title"
+            onClose={close} closeOnBackdrop={false}>
         <h2 id="conflict-title">
           {identical
             ? `${label} — the gateway's copy is identical`
@@ -145,7 +139,6 @@ export default function ConflictDialog({
             Cancel
           </button>
         </div>
-      </div>
-    </div>
+    </Dialog>
   );
 }
