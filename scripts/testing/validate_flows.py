@@ -30,6 +30,7 @@ PROJECTS = "/usr/local/bin/ignition/data/projects"
 PKG = "shellflow"
 NQ = "ShellFlow"
 TIMER = "shellx_timer"
+WEBDEV_AUDIT = "com.inductiveautomation.webdev/resources/shellflow_audit"
 _BREAK = {b for b in os.environ.get("SI_BREAK", "").split(",") if b}
 
 
@@ -81,7 +82,7 @@ LATENCY_JS = """(() => {
 
 
 def clear(page, csrf, project):
-    for mod in ("callee", "caller", "test_flow", "boom", "twice", "lag"):
+    for mod in ("callee", "caller", "test_flow", "boom", "twice", "lag", "audit_a", "audit_b"):
         delete_script(page, csrf, project, f"{PKG}.{mod}")
     listing = api(page, "GET", f"api/named-queries?project={project}")["json"]["queries"]
     for q in sorted((q for q in listing if q["path"].startswith(NQ)), key=lambda e: -e["path"].count("/")):
@@ -90,7 +91,7 @@ def clear(page, csrf, project):
                 None, csrf, {"If-Match": q["signature"]})
     scripts = api(page, "GET", f"api/scripts?project={project}")["json"]["scripts"]
     for sc in scripts:
-        if sc["path"].endswith("/" + TIMER):
+        if sc["path"].endswith("/" + TIMER) or sc["path"] == WEBDEV_AUDIT:
             api(page, "DELETE", f"api/scripts/content/{up.quote(sc['path'], safe='')}?project={project}",
                 None, csrf, {"If-Match": sc["signature"]})
 
@@ -466,6 +467,67 @@ def checks(context, page, frames, csrf, project):
                until(page, lambda: tbadge.count() >= 1, 6) and tbadge.count() >= 1,
                [disk(project, f"ignition/timer/{TIMER}/resource.json")[:300],
                 page.locator(".workspace-notice").all_inner_texts(), en.is_checked()])
+
+    # ---- the audit of the other writes: rename, delete, named query, Web Dev settings, import --------------------------
+    # Each write is made the way the page makes it (the same route, CSRF token and If-Match), and the row is read
+    # back from the gateway's audit table. The script save's own row is checked above.
+    with section("the audit of the other writes"):
+        audit_checks(page, csrf, project)
+
+
+def audit_value(target_like, value_like):
+    """The action values of script-ide-write rows on a matching target, polled: the profile writes in the background."""
+    sql = ("SELECT coalesce(string_agg(action_value, ' ; '), '') FROM audit_events WHERE action = 'script-ide-write' "
+           f"AND action_target LIKE '{target_like}' AND action_value LIKE '{value_like}'")
+    return psql(sql)
+
+
+def audit_checks(page, csrf, project):
+    lib = "ignition/script-python/" + PKG
+    q = up.quote(project)
+    psql("DELETE FROM audit_events WHERE action = 'script-ide-write' AND (action_target LIKE '%shellflow%audit%' "
+         "OR action_target LIKE '%shellflow%caller%')")
+    write_script(page, csrf, project, f"{PKG}.audit_a", "a = 1\n")
+    sig = api(page, "GET", f"api/scripts/content/{up.quote(lib + '/audit_a', safe='')}?project={q}")["etag"]
+    renamed = api(page, "POST", f"api/scripts/rename?project={q}",
+                  {"path": f"{lib}/audit_a", "newPath": f"{lib}/audit_b", "baseSignature": sig}, csrf, {"If-Match": sig})
+    row = until(page, lambda: audit_value("%shellflow%audit_a%", "RENAME to %audit_b%"), 20)
+    record("audit: a rename through the IDE reaches the audit table as script-ide-write 'RENAME to <new path>'",
+           renamed["status"] == 200 and bool(row), [renamed["status"], row])
+
+    delete_script(page, csrf, project, f"{PKG}.audit_b")
+    row = until(page, lambda: audit_value("%shellflow%audit_b%", "DELETE"), 20)
+    record("audit: a delete through the IDE reaches the audit table as script-ide-write DELETE", bool(row), row)
+
+    # The named query this suite saved from the Query Browser and then disabled, both through the page above.
+    row = until(page, lambda: audit_value(f"%{NQ}%", "%"), 20)
+    record("audit: a named query write through the IDE reaches the audit table as script-ide-write",
+           bool(row) and ("CREATE" in row or "MODIFY" in row), row)
+
+    made = api(page, "POST", f"api/scripts/content/{up.quote(WEBDEV_AUDIT, safe='')}?project={q}",
+               {"source": "def doGet(request, session):\n\treturn {'json': {}}"}, csrf)
+    cfg_url = f"api/webdev/config/{up.quote(WEBDEV_AUDIT, safe='')}?project={q}"
+    cfg = api(page, "GET", cfg_url)
+    cfg_sig = (cfg["json"] or {}).get("signature") or (cfg["etag"] or "").strip('"')
+    wrote = api(page, "POST", cfg_url, {"method": "doGet", "settings": {"enabled": True}, "baseSignature": cfg_sig},
+                csrf, {"If-Match": cfg_sig})
+    row = until(page, lambda: audit_value("%shellflow_audit%", "MODIFY config.json"), 20)
+    record("audit: a Web Dev settings write through the IDE reaches the audit table as script-ide-write 'MODIFY config.json'",
+           made["status"] == 200 and wrote["status"] == 200 and bool(row), [made["status"], wrote["status"], row])
+
+    # Export one script as the Designer's zip, then import that zip back over it: the import's own write.
+    imported = page.evaluate(
+        """async ([exportUrl, importUrl, csrf]) => {
+             const zip = await (await fetch(exportUrl, {credentials: 'include'})).blob();
+             const r = await fetch(importUrl, {method: 'POST', credentials: 'include',
+               headers: {'Content-Type': 'application/zip', 'X-CSRF-Token': csrf}, body: zip});
+             return r.status;
+           }""",
+        [f"{SPA}api/scripts/export?project={q}&path={up.quote(lib + '/caller', safe='')}",
+         f"{SPA}api/scripts/import?project={q}&path={up.quote(lib + '/caller', safe='')}", csrf])
+    row = until(page, lambda: audit_value("%shellflow%caller%", "import %"), 20)
+    record("audit: a resource zip import through the IDE reaches the audit table as script-ide-write 'import …'",
+           imported == 200 and bool(row), [imported, row])
 
 
 if __name__ == "__main__":

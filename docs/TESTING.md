@@ -25,7 +25,7 @@ moves the mtime on, as a real later edit does), and `ExecutionServiceTest` "subm
 and Stop then lands" read the running count before the worker had removed its entry (it now waits for it, which is the design:
 the entry stays while the thread can still be stopped). The test heap needs no setting: the suite passes at the default.
 
-`:web:frontendTest` runs Vitest under jsdom (1200 pass, 2 skipped at 2.1.0): components, the API clients against fakes,
+`:web:frontendTest` runs Vitest under jsdom (1203 pass, 2 skipped at 2.1.0): components, the API clients against fakes,
 the workspace state and the SQL and CSV helpers. `npm ci` runs first whenever `web/package.json` or
 `web/package-lock.json` change.
 
@@ -391,10 +391,13 @@ the result.
 | Query Browser: Save as Named Query, then Open in editor | Web page | `scripts/testing/validate_flows.py`, Save as Named Query writes query.sql, and Open in editor opens that query | live-flows |
 | Named Queries tree: the Disabled badge | Web page | `scripts/testing/validate_flows.py`, a disabled named query is marked off in the tree, and the resource says enabled false | live-flows |
 | Script settings: two saves back to back (Ctrl+S while one is on the wire) | Web page | `scripts/testing/validate_flows.py`, a settings save started while another is on the wire waits for it, then writes the form as it is | live-flows |
+| Script settings: a save refused because another tab saved first | Web page | `scripts/testing/validate_flows.py`, a settings save refused because another tab saved first says this tab's change was not kept | live-flows |
+| Save: a second Ctrl+S while the first save is on the wire | Web page | `scripts/testing/validate_flows.py`, save: a second Ctrl+S while the first is on the wire waits for it: no conflict, the second text on disk, a clean tab (the first save's answer held 1.5 s in the page) | live-flows |
+| Save: Ctrl+S straight after the last keystroke (judged on the text saved) | Web page | `scripts/testing/validate_flows.py`, save: code that stopped parsing on the last keystroke still raises the does-not-parse bar, and writes nothing; save: code that parses again on the last keystroke is written, with no does-not-parse bar (diagnostics held 1.5 s in the page) | live-flows |
 | Scripting tree: the Disabled badge | Web page | `scripts/testing/validate_flows.py`, a disabled event script is marked off in the tree | live-flows |
 | Ctrl+S with the focus in the settings strip or the named query settings | Keyboard | `scripts/testing/validate_shell.py`, one Save: Ctrl+S with the focus in the script settings strip writes the setting | live-shell |
 | Audit of a script save (`script-ide-write`) | Gateway audit log | `scripts/testing/validate_flows.py`, the save above reached the gateway's audit table as script-ide-write, by the signed-in admin (reads the `audit_events` row back from the rig's database audit profile) | live-flows |
-| Audit of a delete, rename, named query write, Web Dev settings write or import (`script-ide-write`) | Gateway audit log | uncovered (unit test of the audit call only) | |
+| Audit of a delete, rename, named query write, Web Dev settings write or import (`script-ide-write`) | Gateway audit log | `scripts/testing/validate_flows.py`, audit: a rename…, a delete…, a named query write…, a Web Dev settings write…, a resource zip import through the IDE reaches the audit table as script-ide-write (each write made on the page's own route, the row read back from `audit_events`) | live-flows |
 
 ## Suites
 

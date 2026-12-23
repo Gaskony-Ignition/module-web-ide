@@ -234,11 +234,20 @@ validate_flows.py	Show the call sites opens the search view listing the caller
 validate_flows.py	Tests: Re-run 1 failed runs only the failing test, and it still fails
 validate_flows.py	a disabled event script is marked off in the tree
 validate_flows.py	a disabled named query is marked off in the tree, and the resource says enabled false
+validate_flows.py	a settings save refused because another tab saved first says this tab's change was not kept
 validate_flows.py	a settings save started while another is on the wire waits for it, then writes the form as it is
 validate_flows.py	a traceback frame in the console opens that script with the caret on the frame's line
+validate_flows.py	audit: a Web Dev settings write through the IDE reaches the audit table as script-ide-write 'MODIFY config.json'
+validate_flows.py	audit: a delete through the IDE reaches the audit table as script-ide-write DELETE
+validate_flows.py	audit: a named query write through the IDE reaches the audit table as script-ide-write
+validate_flows.py	audit: a rename through the IDE reaches the audit table as script-ide-write 'RENAME to <new path>'
+validate_flows.py	audit: a resource zip import through the IDE reaches the audit table as script-ide-write 'import …'
 validate_flows.py	results: dragging a column's resize handle widens that column by about the drag distance
 validate_flows.py	save: a script that does not parse raises its own bar, and writes nothing yet
+validate_flows.py	save: a second Ctrl+S while the first is on the wire waits for it: no conflict, the second text on disk, a clean tab
 validate_flows.py	save: changing a function other files call raises the bar naming the call sites, and writes nothing
+validate_flows.py	save: code that parses again on the last keystroke is written, with no does-not-parse bar
+validate_flows.py	save: code that stopped parsing on the last keystroke still raises the does-not-parse bar, and writes nothing
 validate_flows.py	the save above reached the gateway's audit table as script-ide-write, by the signed-in admin
 validate_flows.py	{name}: the step did not complete
 validate_lsp.py	P3 completion carries a real signature
