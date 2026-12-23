@@ -70,7 +70,13 @@ class GitStatusRegistryTest {
         AtomicInteger pushes = new AtomicInteger();
         registry.addListener(version -> pushes.incrementAndGet());
 
-        Files.writeString(project.resolve(SCRIPT).resolve("code.py"), "x = 2\n");
+        Path script = project.resolve(SCRIPT).resolve("code.py");
+        Files.writeString(script, "x = 2\n");
+        // Same length as the committed "x = 1\n", and on a filesystem with coarse timestamps the same
+        // mtime second as the commit: git's index cannot tell such a file from an unchanged one (the
+        // "racy git" case), so the test moves the mtime on, as any real edit a moment later would.
+        Files.setLastModifiedTime(script, java.nio.file.attribute.FileTime.fromMillis(
+            System.currentTimeMillis() + 10_000));
         assertTrue(registry.refresh("Demo"));
         assertEquals(1, pushes.get());
         assertEquals(GitMark.MODIFIED, registry.statusOf("Demo").marks().get(SCRIPT));

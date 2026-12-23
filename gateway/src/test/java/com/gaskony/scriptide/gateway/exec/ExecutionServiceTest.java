@@ -96,6 +96,12 @@ class ExecutionServiceTest {
             assertThat(outcome.succeeded()).isFalse();
             // Well under the 60 s default timeout and the 5 s escalation: the
             // Jython interrupt did it, not the ladder's later rungs.
+            // The outcome is reported BEFORE the entry is removed, by design (the entry must stay
+            // while the thread can still be stopped), so the count falls a moment after `done`.
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+            while (service.runningCount() != 0 && System.nanoTime() < deadline) {
+                Thread.sleep(10);
+            }
             assertThat(service.runningCount()).isZero();
         } finally {
             service.shutdown();
