@@ -28,9 +28,7 @@
  */
 import type { ReactNode } from 'react';
 import {
-  IconAlert, IconDatabase, IconFiles, IconFlask, IconGlobe, IconPlay, IconSearch,
-  IconTag,
-  IconTerminal,
+  IconDatabase, IconFiles, IconGlobe, IconPlay, IconSearch, IconTable, IconTag,
 } from './Icons';
 import type { ToolId } from '../workspace/documents';
 import './ActivityBar.css';
@@ -38,18 +36,12 @@ import './ActivityBar.css';
 /** Side-bar views. */
 export type ViewId = 'scripts' | 'search' | 'webdev' | 'named-queries' | 'tags';
 
-/** Bottom-panel views. */
-export type PanelId = 'problems' | 'terminal' | 'tests';
-
 export interface ActivityBarProps {
   /** The side-bar view, whether or not the side bar is showing. */
   active: ViewId;
   /** False when the side bar is collapsed to the strip. */
   expanded: boolean;
   onSelect: (view: ViewId) => void;
-  /** The panel tab, or null when the panel is closed. */
-  activePanel: PanelId | null;
-  onSelectPanel: (panel: PanelId) => void;
   /** The tool whose tab is the active one, or null. */
   activeTool: ToolId | null;
   /** Open the tool's tab, or focus it if it is already open. */
@@ -66,27 +58,21 @@ const VIEWS: Array<{ id: ViewId; label: string; icon: ReactNode }> = [
   { id: 'tags', label: 'Tags', icon: <IconTag size={20} /> },
 ];
 
-/** The lower group, in screen order: panel tabs and tool tabs mixed. */
-type LowerItem =
-  | { kind: 'panel'; id: PanelId; label: string; icon: ReactNode }
-  | { kind: 'tool'; id: ToolId; label: string; icon: ReactNode };
-
-const LOWER: LowerItem[] = [
-  { kind: 'panel', id: 'problems', label: 'Problems', icon: <IconAlert size={19} /> },
-  { kind: 'tool', id: 'console', label: 'Script Console', icon: <IconPlay size={18} /> },
-  // Next to the console: the same "run something on the gateway" kind of
-  // tool, just SQL instead of Jython. Reuses IconDatabase from the side-bar
-  // view list above — a different UI context, so reusing it here is not the
-  // shared-CSS-class trap; two icon lists showing the same glyph is fine.
-  { kind: 'tool', id: 'query', label: 'Query', icon: <IconDatabase size={19} /> },
-  { kind: 'panel', id: 'terminal', label: 'Terminal', icon: <IconTerminal size={22} /> },
-  // Next to the console rather than in the side bar: a test result is OUTPUT,
-  // read after asking for something, with the editor still on screen.
-  { kind: 'panel', id: 'tests', label: 'Tests', icon: <IconFlask size={20} /> },
+/**
+ * The lower group: the two tools that open as editor tabs.
+ *
+ * Problems, Terminal and Tests used to be here too, duplicating the panel's own
+ * tabs. They are reached from the panel (Ctrl+J, or the panel toggle in the
+ * layout controls), where their tabs already are, and Ctrl+` opens the terminal.
+ */
+const LOWER: Array<{ id: ToolId; label: string; icon: ReactNode }> = [
+  { id: 'console', label: 'Script Console', icon: <IconPlay size={18} /> },
+  // A grid, not the cylinder Named Queries wears.
+  { id: 'query', label: 'Query', icon: <IconTable size={19} /> },
 ];
 
 export default function ActivityBar({
-  active, expanded, onSelect, activePanel, onSelectPanel, activeTool, onSelectTool,
+  active, expanded, onSelect, activeTool, onSelectTool,
 }: ActivityBarProps) {
   return (
     <nav className="activity-bar" aria-label="Views">
@@ -114,7 +100,7 @@ export default function ActivityBar({
       <span className="activity-spacer" />
 
       {LOWER.map((item) => {
-        const isActive = item.kind === 'panel' ? item.id === activePanel : item.id === activeTool;
+        const isActive = item.id === activeTool;
         return (
           <button
             key={item.id}
@@ -123,7 +109,7 @@ export default function ActivityBar({
             aria-pressed={isActive}
             aria-label={item.label}
             title={item.label}
-            onClick={() => (item.kind === 'panel' ? onSelectPanel(item.id) : onSelectTool(item.id))}
+            onClick={() => onSelectTool(item.id)}
           >
             {item.icon}
           </button>

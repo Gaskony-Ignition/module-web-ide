@@ -23,7 +23,7 @@ import zipfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-from wb_common import (PROJECT, PROJECTS_DIR, call, disk_exists, disk_read, finish, login,  # noqa: E402
+from wb_common import (open_panel_tab, PROJECT, PROJECTS_DIR, call, disk_exists, disk_read, finish, login,  # noqa: E402
                        open_ide, record, run_script, session_csrf, sh, GATEWAY_URL, SPA_PATH)
 from playwright.sync_api import sync_playwright  # noqa: E402
 
@@ -164,12 +164,11 @@ def layout_and_activity_bar(page):
            web.get_attribute("aria-pressed") == "true" and nq.get_attribute("aria-pressed") == "false"
            and page.locator("nav[aria-label='Named Queries']").count() == 0,
            page.locator(".rail-title").inner_text())
-    page.get_by_role("button", name="Problems", exact=True).click()
+    open_panel_tab(page, "Problems")
     page.wait_for_selector("section.panel .problems", timeout=10000)
-    probs = page.get_by_role("button", name="Problems", exact=True)
-    record("Activity bar: Problems opens the Problems panel at the bottom",
-           probs.get_attribute("aria-pressed") == "true"
-           and page.get_by_role("tab", name="Problems").get_attribute("aria-selected") == "true")
+    record("Panel: the Problems tab opens the Problems panel at the bottom",
+           page.get_by_role("tab", name="Problems").get_attribute("aria-selected") == "true"
+           and page.get_by_role("navigation", name="Views").get_by_role("button", name="Problems").count() == 0)
 
     # ---- resize by dragging ----------------------------------------------------
     def drag(label, dx, dy):
@@ -426,7 +425,7 @@ def problems(page, csrf):
     page.locator(".file-tree-package", has_text=PKG).first.click()
     page.locator(".file-tree-item", has_text="bad").first.click()
     page.wait_for_selector(".cm-content", timeout=15000)
-    page.get_by_role("button", name="Problems", exact=True).click()
+    open_panel_tab(page, "Problems")
     page.wait_for_selector(".problems-row", timeout=20000)
     row = page.locator(".problems-row").first
     message = row.locator(".problems-message").inner_text()

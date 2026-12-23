@@ -37,6 +37,18 @@ def finish():
     return 1 if failed else 0
 
 
+def open_panel_tab(page, name):
+    """Open the bottom panel (when shut) on its `name` tab, by clicking what a person clicks.
+
+    Problems, Terminal and Tests have no activity-bar icon since 2.1.0: they are the panel's own
+    tabs, and the panel toggles from the layout controls (Ctrl+J).
+    """
+    if page.locator("section.panel").count() == 0 or not page.locator("section.panel").first.is_visible():
+        page.get_by_role("button", name="Toggle panel").click()
+        page.wait_for_selector("section.panel", timeout=10000)
+    page.get_by_role("tab", name=name, exact=True).click()
+
+
 def until(page, cond, timeout=15.0, step=0.15):
     """Poll `cond` until truthy and return it. Waits through Playwright so page events are delivered."""
     end = time.time() + timeout

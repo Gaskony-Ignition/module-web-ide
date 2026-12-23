@@ -20,6 +20,12 @@ vi.mock('../components/QueryBrowser', () => ({
     return <button type="button" onClick={() => setN((v) => v + 1)}>query runs {n}</button>;
   },
 }));
+vi.mock('../components/ProblemsPanel', () => ({
+  default: () => <p>problems</p>,
+}));
+vi.mock('../components/Terminal', () => ({
+  default: () => <p>terminal</p>,
+}));
 vi.mock('../components/OutlinePanel', () => ({
   default: () => <aside aria-label="Outline">outline</aside>,
 }));
@@ -187,5 +193,37 @@ describe('the message strip', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss message' }));
     expect(screen.queryByRole('alert')).toBeNull();
     timers.mockRestore();
+  });
+});
+
+describe('layout shortcuts', () => {
+  const press = (init: KeyboardEventInit) => act(() => {
+    window.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init }));
+  });
+  const pressed = (name: string) => screen.getByRole('button', { name }).getAttribute('aria-pressed');
+
+  it('Ctrl+B toggles the side bar, Ctrl+J the panel, and Ctrl+` opens the terminal tab', async () => {
+    await renderWorkspace();
+    expect(pressed('Toggle primary side bar')).toBe('true');
+    press({ key: 'b', ctrlKey: true });
+    expect(pressed('Toggle primary side bar')).toBe('false');
+    press({ key: 'b', ctrlKey: true });
+    expect(pressed('Toggle primary side bar')).toBe('true');
+
+    const before = pressed('Toggle panel');
+    press({ key: 'j', ctrlKey: true });
+    expect(pressed('Toggle panel')).not.toBe(before);
+
+    press({ key: '`', ctrlKey: true });
+    expect(pressed('Toggle panel')).toBe('true');
+    expect(screen.getByRole('tab', { name: 'Terminal' }).getAttribute('aria-selected')).toBe('true');
+  });
+
+  it('the activity bar no longer duplicates the panel tabs', async () => {
+    await renderWorkspace();
+    const bar = within(screen.getByRole('navigation', { name: 'Views' }));
+    for (const name of ['Problems', 'Terminal', 'Tests']) {
+      expect(bar.queryByRole('button', { name })).toBeNull();
+    }
   });
 });

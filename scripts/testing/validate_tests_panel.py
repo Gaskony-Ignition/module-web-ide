@@ -13,7 +13,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 from run_suite_common import (  # noqa: E402
-    api, delete_script, finish, first_mutable_project, gateway_exec, open_ide, psql, record,
+    api, delete_script, finish, open_panel_tab, first_mutable_project, gateway_exec, open_ide, psql, record,
     sync_playwright, until, write_script,
 )
 
@@ -264,14 +264,11 @@ def main():
 
 def checks(project, csrf):
     # ---- Activity bar: Tests opens the Tests tab of the bottom panel
-    tests_btn = page.locator('.activity-item[aria-label="Tests"]')
-    before = tests_btn.get_attribute("aria-pressed")
-    tests_btn.click()
+    before = "false" if page.locator('.activity-item[aria-label="Tests"]').count() == 0 else "present"
+    open_panel_tab(page, "Tests")
     until(page, lambda: tests_panel().count() == 1 and listings, 20)
-    record("Activity bar: Tests shows the Tests panel and marks the button pressed",
-           before == "false" and tests_btn.get_attribute("aria-pressed") == "true"
-           and page.locator('.panel-tab.is-active', has_text="Tests").count() == 1
-           and page.locator('.activity-item[aria-label="Terminal"]').get_attribute("aria-pressed") == "false", before)
+    record("Panel: the Tests tab shows the Tests panel (and the activity bar carries no Tests icon)",
+           before == "false" and page.locator('.panel-tab.is-active', has_text="Tests").count() == 1, before)
 
     # ---- GET /api/tests: discovery
     until(page, lambda: tests_panel().locator(".tests-module").count() >= 1, 15)

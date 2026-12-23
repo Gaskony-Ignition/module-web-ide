@@ -75,6 +75,19 @@ export const IconDatabase = (p: IconProps) =>
     p
   );
 
+/**
+ * Activity bar: the Query Browser — a result grid, so it no longer shares the
+ * cylinder with Named Queries (which is a stored thing, not a run).
+ */
+export const IconTable = (p: IconProps) =>
+  svg(
+    <>
+      <rect x="2.2" y="2.8" width="11.6" height="10.4" rx="1" />
+      <path d="M2.2 6.3h11.6M2.2 9.7h11.6M6.1 2.8v10.4" />
+    </>,
+    p
+  );
+
 /** Activity bar: search. */
 export const IconSearch = (p: IconProps) =>
   svg(

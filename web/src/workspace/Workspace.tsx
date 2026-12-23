@@ -50,7 +50,7 @@ import CodeEditor from '../components/CodeEditor';
 import ConfigStrip from '../components/ConfigStrip';
 import ConflictDialog from '../components/ConflictDialog';
 import TestsPanel from '../components/TestsPanel';
-import ActivityBar, { type PanelId, type ViewId } from '../components/ActivityBar';
+import ActivityBar, { type ViewId } from '../components/ActivityBar';
 import FileTree from '../components/FileTree';
 import { IconAlert, IconPlus } from '../components/Icons';
 import LayoutControls, { type LayoutState } from '../components/LayoutControls';
@@ -196,6 +196,9 @@ interface Conflict {
    */
   theirsQuery?: Partial<OpenDoc>;
 }
+
+/** The bottom panel's tabs. */
+type PanelId = 'problems' | 'terminal' | 'tests';
 
 type Notice = { kind: 'error' | 'info'; text: string } | null;
 
@@ -2727,6 +2730,21 @@ export default function Workspace({ session }: WorkspaceProps) {
         event.preventDefault();
         setView('search');
         setRailOpen(true);
+      } else if (key === 'b' && !event.shiftKey) {
+        // VS Code's side bar toggle.
+        event.preventDefault();
+        setRailOpen((open) => !open);
+      } else if (key === 'j' && !event.shiftKey) {
+        // VS Code's panel toggle.
+        event.preventDefault();
+        setPanelOpen((open) => !open);
+      } else if (event.key === '`' && !event.shiftKey) {
+        // The terminal, started on first use like the panel tab does, never on
+        // page load: opening the IDE must not start a shell on the gateway.
+        event.preventDefault();
+        setTerminalStarted(true);
+        setPanelTab('terminal');
+        setPanelOpen(true);
       } else if (key === '\\') {
         // VS Code's split binding, and it toggles: pressing it again on the
         // document you just moved brings it back. Nothing in the browser claims
@@ -2757,27 +2775,6 @@ export default function Workspace({ session }: WorkspaceProps) {
       return next;
     });
   }, []);
-
-  /**
-   * Activity-bar click on a panel view.
-   *
-   * Same rule one level down: the tab you are already on closes the panel, any
-   * other switches to it and opens the panel if it was shut.
-   */
-  const selectPanel = useCallback((next: PanelId) => {
-    if (next === 'terminal') {
-      // Mount the terminal the first time it is asked for, not on page load —
-      // opening the IDE should not start a shell on the gateway.
-      setTerminalStarted(true);
-    }
-    setPanelOpen((open) => {
-      if (open && panelTab === next) {
-        return false;
-      }
-      setPanelTab(next);
-      return true;
-    });
-  }, [panelTab]);
 
   /** Open the panel on a given tab, without the toggle-off behaviour. */
   const showPanel = useCallback((tab: PanelId) => {
@@ -3433,8 +3430,6 @@ export default function Workspace({ session }: WorkspaceProps) {
           active={view}
           expanded={railOpen}
           onSelect={selectView}
-          activePanel={panelOpen ? panelTab : null}
-          onSelectPanel={selectPanel}
           activeTool={activeTool}
           onSelectTool={openTool}
         />

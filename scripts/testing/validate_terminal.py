@@ -12,7 +12,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-from run_suite_common import docker, CONTAINER, finish, open_ide, record, sync_playwright, until  # noqa: E402
+from run_suite_common import open_panel_tab, docker, CONTAINER, finish, open_ide, record, sync_playwright, until  # noqa: E402
 
 page = None
 frames = None
@@ -65,19 +65,17 @@ def main():
 
 
 def checks():
-    term_btn = page.locator('.activity-item[aria-label="Terminal"]')
-    record("before opening, the Terminal button is not pressed and no term frame has been sent",
-           term_btn.get_attribute("aria-pressed") == "false" and not frames.sent_on("term"))
+    record("before opening, no term frame has been sent and the activity bar has no Terminal icon",
+           page.locator('.activity-item[aria-label="Terminal"]').count() == 0 and not frames.sent_on("term"))
 
-    # ---- Activity bar: Terminal, and New terminal opens a shell
-    term_btn.click()
+    # ---- Panel: the Terminal tab, and New terminal opens a shell
+    open_panel_tab(page, "Terminal")
     page.wait_for_selector(".terminal-host .xterm", timeout=20000)
     first = until(page, current_id, 20)
     opens = frames.sent_on("term", action="open")
     opened = frames.received_on("term", event="opened")
-    record("Activity bar: Terminal shows the Terminal tab and the button is pressed",
-           term_btn.get_attribute("aria-pressed") == "true"
-           and page.locator(".panel-tab.is-active", has_text="Terminal").count() == 1)
+    record("Panel: the Terminal tab is the active one once opened",
+           page.locator(".panel-tab.is-active", has_text="Terminal").count() == 1)
     record("term channel open: the page sends open with its size and the gateway answers opened with an id and a pty",
            len(opens) == 1 and opens[0]["cols"] > 20 and opens[0]["rows"] >= 3 and len(opened) == 1
            and opened[0]["id"] == first and opened[0]["pty"] is True, (opens, opened))

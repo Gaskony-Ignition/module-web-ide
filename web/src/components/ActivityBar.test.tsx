@@ -7,8 +7,6 @@ function renderBar(overrides: Partial<ActivityBarProps> = {}) {
     active: 'scripts',
     expanded: true,
     onSelect: vi.fn(),
-    activePanel: null,
-    onSelectPanel: vi.fn(),
     activeTool: null,
     onSelectTool: vi.fn(),
     ...overrides,
@@ -18,35 +16,31 @@ function renderBar(overrides: Partial<ActivityBarProps> = {}) {
 }
 
 describe('ActivityBar lower group', () => {
-  it('keeps the five buttons in their old order', () => {
+  it('has only the two tool buttons; Problems, Terminal and Tests live in the panel', () => {
     renderBar();
     const labels = screen.getAllByRole('button').map((b) => b.getAttribute('aria-label'));
-    expect(labels.slice(-5)).toEqual(['Problems', 'Script Console', 'Query', 'Terminal', 'Tests']);
+    expect(labels).toEqual([
+      'Scripting', 'Search', 'Web Dev', 'Named Queries', 'Tags', 'Script Console', 'Query',
+    ]);
   });
 
-  it('opens a tool tab for Script Console and Query, not the panel', () => {
+  it('opens a tool tab for Script Console and Query', () => {
     const props = renderBar();
     fireEvent.click(screen.getByRole('button', { name: 'Script Console' }));
     fireEvent.click(screen.getByRole('button', { name: 'Query' }));
     expect(props.onSelectTool).toHaveBeenNthCalledWith(1, 'console');
     expect(props.onSelectTool).toHaveBeenNthCalledWith(2, 'query');
-    expect(props.onSelectPanel).not.toHaveBeenCalled();
   });
 
-  it('still toggles the panel for Problems, Terminal and Tests', () => {
-    const props = renderBar();
-    for (const name of ['Problems', 'Terminal', 'Tests']) {
-      fireEvent.click(screen.getByRole('button', { name }));
-    }
-    expect(props.onSelectPanel).toHaveBeenCalledTimes(3);
-    expect(props.onSelectTool).not.toHaveBeenCalled();
+  it('gives Query a different icon from Named Queries', () => {
+    renderBar();
+    const glyph = (name: string) => screen.getByRole('button', { name }).innerHTML;
+    expect(glyph('Query')).not.toBe(glyph('Named Queries'));
   });
 
   it('shows a tool as pressed only while its tab is the active one', () => {
-    renderBar({ activeTool: 'query', activePanel: 'terminal' });
+    renderBar({ activeTool: 'query' });
     expect(screen.getByRole('button', { name: 'Query' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByRole('button', { name: 'Script Console' })).toHaveAttribute('aria-pressed', 'false');
-    // A panel open beneath an active tool tab is still shown as open.
-    expect(screen.getByRole('button', { name: 'Terminal' })).toHaveAttribute('aria-pressed', 'true');
   });
 });

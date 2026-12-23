@@ -26,6 +26,7 @@ import urllib.parse
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from gateway_session import CONFIG, GATEWAY_URL, login          # noqa: E402
 from playwright.sync_api import sync_playwright                 # noqa: E402
+from wb_common import open_panel_tab                           # noqa: E402
 
 SPA = CONFIG.get("spa_path", "/data/scriptide/")
 PROJECT = os.environ.get("SI_EDIT_PROJECT", "Mining_Demo_1")
@@ -343,7 +344,7 @@ with sync_playwright() as p:
     page.wait_for_timeout(4500)
     # And the Problems panel, because a squiggle is a few pixels wide in a README
     # thumbnail while a row of text is readable.
-    page.locator('.activity-item[aria-label="Problems"]').click()
+    open_panel_tab(page, "Problems")
     page.wait_for_timeout(2500)
     shot(page, "diagnostic.png", cut_above=".problems-runtime")
 
@@ -354,7 +355,7 @@ with sync_playwright() as p:
     page.wait_for_timeout(1500)
 
     # ---------- the Tests panel ----------
-    page.locator('.activity-item[aria-label="Tests"]').click()
+    open_panel_tab(page, "Tests")
     page.wait_for_selector(".tests-panel", timeout=20000)
     page.wait_for_timeout(3000)
     if page.locator(".tests-panel-run").count():
