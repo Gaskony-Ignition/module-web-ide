@@ -37,7 +37,9 @@
  * nested, collapsible tree; each gateway event type is a flat list, because each
  * is genuinely flat on the gateway.
  */
-import { useMemo } from 'react';
+import { useCallback, useMemo } from 'react';
+import { useTreeModel, type TreeRowActions } from './treeModel';
+import type { ContextMenuItem } from './ContextMenu';
 import { useStickySet } from '../workspace/viewState';
 import type { ScriptEntry, ScriptTypeId } from '../api/scripts';
 import { IconFolder, IconPlus, IconRevert, IconTrash, iconForType } from './Icons';
@@ -53,15 +55,13 @@ export interface FileTreeProps {
   /** Offered only when the session may write — omit to hide create/delete. */
   onCreate?: (typeId: ScriptTypeId) => void;
   onDelete?: (entry: ScriptEntry) => void;
+  /** Rename a script. Absent when the session cannot write. */
+  onRename?: (entry: ScriptEntry) => void;
   /**
-   * Right-click on a row. Absent leaves the browser's own menu alone.
-   *
-   * The tree hands up WHERE the pointer was and WHAT was under it, and the
-   * workspace owns the menu itself — one menu, one piece of state, and Escape
-   * and click-away work without every row subscribing to a document listener.
-   * `paths` is what the row covers: one script, or every script under a package.
+   * What goes after New, Rename and Delete in a row's menu: the tree knows what a row covers (one
+   * script, or every script under a package) and the workspace owns what can be done with that.
    */
-  onContext?: (event: { x: number; y: number; label: string; paths: string[] }) => void;
+  extraMenuItems?: (paths: string[], label: string) => ContextMenuItem[];
   /**
    * Create a singleton that does not exist yet.
    *
@@ -236,7 +236,8 @@ export default function FileTree({
   onSelect,
   onCreate,
   onDelete,
-  onContext,
+  onRename,
+  extraMenuItems,
   onCreateSingleton,
   gitMarks,
 }: FileTreeProps) {
@@ -305,8 +306,60 @@ export default function FileTree({
   const eventsCollapsed = !expanded.has('group:gateway-events');
   const libraryCollapsed = !expanded.has('group:library');
 
+  const entryByPath = useMemo(() => new Map(scripts.map((entry) => [entry.path, entry])), [scripts]);
+  const resolve = useCallback((row: HTMLElement): TreeRowActions | null => {
+    const key = row.dataset.treeKey ?? '';
+    const kind = key.slice(0, 1);
+    const rest = key.slice(2);
+    if (kind === 's') {
+      const entry = entryByPath.get(rest);
+      if (!entry) return null;
+      const inherited = entry.origin === 'inherited';
+      const label = entry.name || entry.typeLabel;
+      return {
+        heading: label,
+        create: onCreate && !entry.singleton ? () => onCreate(entry.typeId) : undefined,
+        createWhy: entry.singleton ? 'There is only ever one of these' : 'Needs the Administrator role',
+        rename: onRename && !inherited && !entry.singleton ? () => onRename(entry) : undefined,
+        renameWhy: inherited ? 'Inherited from a parent project: override it to change it'
+          : entry.singleton ? 'This script has no name to change' : 'Needs the Administrator role',
+        remove: onDelete && !inherited && !entry.singleton ? () => onDelete(entry) : undefined,
+        removeLabel: entry.origin === 'override' ? 'Discard override' : 'Delete',
+        removeWhy: inherited ? 'Inherited from a parent project: nothing here to delete'
+          : entry.singleton ? 'A Startup, Shutdown or Update script is cleared by emptying it' : 'Needs the Administrator role',
+        extra: extraMenuItems?.([entry.path], label),
+      };
+    }
+    if (kind === 'p') {
+      const under = scripts
+        .filter((entry) => !entry.isFolder && entry.typeId === LIBRARY_TYPE
+          && (entry.name ?? '').startsWith(`${rest}/`))
+        .map((entry) => entry.path);
+      const label = rest.split('/').pop() ?? rest;
+      return {
+        heading: `${label} (package)`,
+        create: onCreate ? () => onCreate(LIBRARY_TYPE) : undefined,
+        renameWhy: 'A package is moved a script at a time: the gateway refuses to move a folder',
+        removeWhy: 'A package goes when its last script does',
+        extra: extraMenuItems?.(under, label),
+      };
+    }
+    if (kind === 'g' || kind === 't') {
+      const typeId = rest as ScriptTypeId;
+      return {
+        heading: typeId,
+        create: kind === 'g' && onCreate ? () => onCreate(typeId) : onCreateSingleton ? () => onCreateSingleton(typeId) : undefined,
+        renameWhy: 'Nothing to rename here',
+        removeWhy: 'Nothing to delete here',
+      };
+    }
+    return null;
+  }, [entryByPath, extraMenuItems, onCreate, onCreateSingleton, onDelete, onRename, scripts]);
+  const model = useTreeModel(resolve);
+
   return (
-    <nav className="file-tree" aria-label="Scripting">
+    <nav className="file-tree" aria-label="Scripting" {...model.treeProps}>
+      {model.menu}
       {/* ---- Gateway Events ---- */}
       <section className="file-tree-group">
         <button
@@ -334,6 +387,7 @@ export default function FileTree({
                       type="button"
                       className="file-tree-package"
                       style={{ paddingLeft: indent(1) }}
+                      data-tree-key={`g:${group.typeId}`}
                       aria-expanded={!isCollapsed}
                       onClick={() => toggle(key)}
                     >
@@ -371,7 +425,6 @@ export default function FileTree({
                             selectedPath={selectedPath}
                             onSelect={onSelect}
                             onDelete={onDelete}
-                            onContext={onContext}
                             gitMark={gitMarks?.get(entry.path)}
                           />
                         ))}
@@ -447,7 +500,6 @@ export default function FileTree({
               selectedPath={selectedPath}
               onSelect={onSelect}
               onDelete={onDelete}
-              onContext={onContext}
               gitMarks={gitMarks}
               pathPrefix={libraryPathPrefix(library)}
             />
@@ -480,7 +532,6 @@ export default function FileTree({
                     selectedPath={selectedPath}
                     onSelect={onSelect}
                     onDelete={onDelete}
-                    onContext={onContext}
                     gitMark={gitMarks?.get(entry.path)}
                   />
                 ))}
@@ -494,21 +545,12 @@ export default function FileTree({
   );
 }
 
-/** Every script under a package node, at any depth. What a folder's menu acts on. */
-function pathsUnder(node: PackageNode): string[] {
-  return [
-    ...node.scripts.map((s) => s.path),
-    ...node.children.flatMap(pathsUnder),
-  ];
-}
-
 interface BranchProps {
   node: PackageNode;
   depth: number;
   /** Keys of the branches that are OPEN; everything else is shut. */
   expanded: Set<string>;
   onToggle: (key: string) => void;
-  onContext?: FileTreeProps['onContext'];
   selectedPath: string | null;
   onSelect: (entry: ScriptEntry) => void;
   onDelete?: (entry: ScriptEntry) => void;
@@ -531,7 +573,6 @@ function PackageBranch({
   selectedPath,
   onSelect,
   onDelete,
-  onContext,
   gitMarks,
   pathPrefix,
 }: BranchProps) {
@@ -548,18 +589,7 @@ function PackageBranch({
               style={{ paddingLeft: indent(depth + 1) }}
               aria-expanded={!isCollapsed}
               onClick={() => onToggle(key)}
-              // A package's menu acts on every script UNDER it, at any depth —
-              // which is what "export this package" means, and it works whether
-              // the branch is open or shut.
-              onContextMenu={onContext && ((event) => {
-                event.preventDefault();
-                onContext({
-                  x: event.clientX,
-                  y: event.clientY,
-                  label: child.name,
-                  paths: pathsUnder(child),
-                });
-              })}
+              data-tree-key={`p:${child.key}`}
             >
               <Chevron open={!isCollapsed} />
               <IconFolder size={14} className="file-tree-icon" />
@@ -581,7 +611,6 @@ function PackageBranch({
                 selectedPath={selectedPath}
                 onSelect={onSelect}
                 onDelete={onDelete}
-                onContext={onContext}
                 gitMarks={gitMarks}
                 pathPrefix={pathPrefix}
               />
@@ -597,7 +626,6 @@ function PackageBranch({
           selectedPath={selectedPath}
           onSelect={onSelect}
           onDelete={onDelete}
-          onContext={onContext}
           gitMark={gitMarks?.get(entry.path)}
         />
       ))}
@@ -640,6 +668,7 @@ function SingletonRow({
         className={`file-tree-item${selected ? ' is-selected' : ''}`}
         style={{ paddingLeft: indent(1) }}
         aria-current={selected ? 'true' : undefined}
+        data-tree-key={entry && exists ? `s:${entry.path}` : `t:${typeId}`}
         title={exists ? undefined : `Not defined in this project — click to create the ${label} script.`}
         onClick={() => {
           if (entry && exists) {
@@ -712,12 +741,11 @@ interface RowProps {
   selectedPath: string | null;
   onSelect: (entry: ScriptEntry) => void;
   onDelete?: (entry: ScriptEntry) => void;
-  onContext?: FileTreeProps['onContext'];
   gitMark?: GitMark;
 }
 
 function ScriptRow({
-  entry, depth, selectedPath, onSelect, onDelete, onContext, gitMark,
+  entry, depth, selectedPath, onSelect, onDelete, gitMark,
 }: RowProps) {
   const selected = entry.path === selectedPath;
   // Only a script this project OWNS can be deleted. An inherited one has nothing
@@ -738,15 +766,7 @@ function ScriptRow({
         style={{ paddingLeft: indent(depth) }}
         aria-current={selected ? 'true' : undefined}
         onClick={() => onSelect(entry)}
-        onContextMenu={onContext && ((event) => {
-          event.preventDefault();
-          onContext({
-            x: event.clientX,
-            y: event.clientY,
-            label: entry.name || entry.typeLabel,
-            paths: [entry.path],
-          });
-        })}
+        data-tree-key={`s:${entry.path}`}
       >
         {iconForType(entry.typeId, { size: 14, className: 'file-tree-icon' })}
         <span className="file-tree-name">{entry.name || entry.typeLabel}</span>

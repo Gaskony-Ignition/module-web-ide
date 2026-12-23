@@ -103,13 +103,15 @@ describe('buildQueryTree', () => {
 });
 
 describe('NamedQueryTree', () => {
-  it('ships collapsed — nothing but the group header is on screen', () => {
+  it('ships with its folders collapsed — only the top level is on screen, under no heading of its own', () => {
     // Quick open is the fast path; the tree is for browsing, which starts by
     // choosing a branch. Tracked as an EXPANDED set so this default falls out
     // of the empty set rather than an enumeration that can miss a key.
     renderRaw(<NamedQueryTree queries={QUERIES} selectedPath={null} onSelect={vi.fn()} />);
-    expect(screen.getByRole('button', { name: /Queries/ })).toHaveAttribute('aria-expanded', 'false');
-    expect(screen.queryByText('Totals')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Orders/ })).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByText('Insert')).not.toBeInTheDocument();
+    expect(screen.getByText('Totals')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Queries/ })).not.toBeInTheDocument();
   });
 
   it('counts the queries but not the folders', () => {
@@ -120,7 +122,7 @@ describe('NamedQueryTree', () => {
         onSelect={vi.fn()}
       />
     );
-    expect(screen.getByRole('button', { name: /Queries/ })).toHaveTextContent('5');
+    expect(screen.getByText('5 queries')).toBeInTheDocument();
   });
 
   it('opens a query when its row is clicked', () => {
@@ -265,5 +267,62 @@ describe('NamedQueryTree', () => {
       />
     );
     expect(screen.getByText('Insert').closest('button')).toHaveAttribute('aria-current', 'true');
+  });
+});
+
+describe('NamedQueryTree keyboard and menu', () => {
+  const setup = () => {
+    const handlers = {
+      onSelect: vi.fn(), onCreate: vi.fn(), onRename: vi.fn(), onDelete: vi.fn(), onRenameFolder: vi.fn(),
+    };
+    render(<NamedQueryTree queries={QUERIES} selectedPath={null} {...handlers} />);
+    return handlers;
+  };
+
+  it('F2 renames and Delete deletes the focused query', () => {
+    const h = setup();
+    const row = screen.getByText('Insert').closest('button')!;
+    row.focus();
+    fireEvent.keyDown(row, { key: 'F2' });
+    expect(h.onRename).toHaveBeenCalledWith(expect.objectContaining({ name: 'Insert' }));
+    fireEvent.keyDown(row, { key: 'Delete' });
+    expect(h.onDelete).toHaveBeenCalledWith(expect.objectContaining({ name: 'Insert' }));
+  });
+
+  it('F2 on a folder renames the folder', () => {
+    const h = setup();
+    const folder = document.querySelector<HTMLElement>('[data-tree-key="f:Orders"]')!;
+    fireEvent.keyDown(folder, { key: 'F2' });
+    expect(h.onRenameFolder).toHaveBeenCalledWith('Orders', undefined);
+  });
+
+  it('arrow keys move between rows', () => {
+    setup();
+    const rows = Array.from(document.querySelectorAll<HTMLElement>('[data-tree-key]'));
+    rows[0].focus();
+    fireEvent.keyDown(rows[0], { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(rows[1]);
+    fireEvent.keyDown(rows[1], { key: 'ArrowUp' });
+    expect(document.activeElement).toBe(rows[0]);
+  });
+
+  it('the right-click menu lists New, Rename, Delete in that order and runs them', () => {
+    const h = setup();
+    const row = screen.getByText('Insert').closest('button')!;
+    fireEvent.contextMenu(row);
+    const items = screen.getAllByRole('menuitem').map((i) => i.textContent);
+    expect(items.slice(0, 3)).toEqual(['New…', 'Rename…', 'Delete…']);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Rename…' }));
+    expect(h.onRename).toHaveBeenCalledTimes(1);
+  });
+
+  it('greys Rename and Delete, with a reason, for an inherited query', () => {
+    render(<NamedQueryTree
+      queries={[entry({ path: 'Orders/Insert', name: 'Insert', folder: 'Orders', origin: 'inherited', owner: 'Parent' })]}
+      selectedPath={null} onSelect={vi.fn()} onCreate={vi.fn()} onRename={vi.fn()} onDelete={vi.fn()} />);
+    fireEvent.contextMenu(screen.getByText('Insert').closest('button')!);
+    const rename = screen.getByRole('menuitem', { name: 'Rename…' });
+    expect(rename).toBeDisabled();
+    expect(rename.getAttribute('title')).toMatch(/Inherited/);
   });
 });

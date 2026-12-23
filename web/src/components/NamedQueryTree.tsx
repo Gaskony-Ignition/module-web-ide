@@ -18,7 +18,8 @@
  * itself. The create action sits on the group header so it is reachable while
  * the group is shut.
  */
-import { useMemo } from 'react';
+import { useCallback, useMemo } from 'react';
+import { useTreeModel, type TreeRowActions } from './treeModel';
 import { useStickySet } from '../workspace/viewState';
 import type { NamedQueryEntry } from '../api/namedQueries';
 import { QUERY_TYPE_LABELS } from '../api/namedQueries';
@@ -167,22 +168,44 @@ export default function NamedQueryTree({
     });
   }
 
-  const groupCollapsed = !expanded.has('group:named-queries');
+  const entryByPath = useMemo(() => new Map(queries.map((entry) => [entry.path, entry])), [queries]);
+  const resolve = useCallback((row: HTMLElement): TreeRowActions | null => {
+    const key = row.dataset.treeKey ?? '';
+    if (key.startsWith('f:')) {
+      const folder = key.slice(2);
+      return {
+        heading: `${folder.split('/').pop()} (folder)`,
+        create: onCreate,
+        rename: onRenameFolder && (() => onRenameFolder(folder, folderResources.get(folder))),
+        renameWhy: 'Needs the Administrator role',
+        removeWhy: 'A folder goes when its last query does',
+      };
+    }
+    const entry = entryByPath.get(key.slice(2));
+    if (!entry) return null;
+    const mutable = entry.origin !== 'inherited';
+    return {
+      heading: entry.name,
+      create: onCreate,
+      rename: mutable && onRename ? () => onRename(entry) : undefined,
+      renameWhy: mutable ? 'Needs the Administrator role' : 'Inherited from a parent project: override it to change it',
+      remove: mutable && onDelete ? () => onDelete(entry) : undefined,
+      removeLabel: entry.origin === 'override' ? 'Discard override' : 'Delete',
+      removeWhy: mutable ? 'Needs the Administrator role' : 'Inherited from a parent project: nothing here to delete',
+    };
+  }, [entryByPath, folderResources, onCreate, onDelete, onRename, onRenameFolder]);
+  const model = useTreeModel(resolve);
 
   return (
-    <nav className="file-tree" aria-label="Named Queries">
+    <nav className="file-tree" aria-label="Named Queries" {...model.treeProps}>
+      {model.menu}
       <section className="file-tree-group">
+        {/* No heading of its own: the side bar already says "Named Queries". A count and the
+            create action are all this row is for. */}
         <div className="file-tree-header-row">
-          <button
-            type="button"
-            className="file-tree-header"
-            aria-expanded={!groupCollapsed}
-            onClick={() => toggle('group:named-queries')}
-          >
-            <Chevron open={!groupCollapsed} />
-            <span>Queries</span>
-            <span className="file-tree-count">{count}</span>
-          </button>
+          <span className="file-tree-header file-tree-static">
+            <span className="file-tree-count">{count} {count === 1 ? 'query' : 'queries'}</span>
+          </span>
           {onCreate && (
             <button
               type="button"
@@ -195,8 +218,7 @@ export default function NamedQueryTree({
             </button>
           )}
         </div>
-        {!groupCollapsed &&
-          (count === 0 && tree.children.length === 0 ? (
+        {(count === 0 && tree.children.length === 0 ? (
             <p className="file-tree-empty muted">No named queries in this project.</p>
           ) : (
             <FolderBranch
@@ -247,6 +269,7 @@ function FolderBranch({
                 type="button"
                 className="file-tree-package"
                 style={{ paddingLeft: indent(depth + 1) }}
+                data-tree-key={`f:${child.key}`}
                 aria-expanded={!isCollapsed}
                 onClick={() => onToggle(key)}
               >
@@ -329,6 +352,7 @@ function QueryRow({
         type="button"
         className={`file-tree-item${selected ? ' is-selected' : ''}`}
         style={{ paddingLeft: indent(depth) }}
+        data-tree-key={`q:${entry.path}`}
         aria-current={selected ? 'true' : undefined}
         onClick={() => onSelect(entry)}
         title={entry.type ? QUERY_TYPE_LABELS[entry.type] : undefined}

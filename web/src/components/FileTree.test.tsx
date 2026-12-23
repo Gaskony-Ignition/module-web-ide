@@ -542,3 +542,36 @@ describe('FileTree defaults', () => {
     expect(screen.getByRole('button', { name: /Thing/ })).toBeInTheDocument();
   });
 });
+
+describe('FileTree keyboard and menu', () => {
+  it('right-click on a script lists New, Rename, Delete, then Export and Import, and F2/Delete act on the row', () => {
+    const onRename = vi.fn();
+    const onDelete = vi.fn();
+    const extra = vi.fn(() => [{ label: 'Export…', onSelect: vi.fn() }]);
+    renderRaw(
+      <FileTree scripts={SCRIPTS} selectedPath={null} onSelect={vi.fn()} onCreate={vi.fn()}
+                onRename={onRename} onDelete={onDelete} extraMenuItems={extra} />
+    );
+    fireEvent.click(screen.getByRole('button', { name: /Project Library/ }));
+    fireEvent.click(screen.getByRole('button', { name: /util/ }));
+    const row = document.querySelector<HTMLElement>('[data-tree-key="s:ignition/script-python/util/helpers"]')!;
+    fireEvent.contextMenu(row);
+    expect(screen.getAllByRole('menuitem').map((i) => i.textContent)).toEqual([
+      'New…', 'Rename…', 'Delete…', 'Export…',
+    ]);
+    expect(extra).toHaveBeenCalledWith(['ignition/script-python/util/helpers'], 'util/helpers');
+    fireEvent.keyDown(row, { key: 'F2' });
+    expect(onRename).toHaveBeenCalledWith(expect.objectContaining({ name: 'util/helpers' }));
+    fireEvent.keyDown(row, { key: 'Delete' });
+    expect(onDelete).toHaveBeenCalledWith(expect.objectContaining({ name: 'util/helpers' }));
+  });
+
+  it('an inherited script cannot be renamed or deleted from the keyboard either', () => {
+    const onRename = vi.fn();
+    renderRaw(<FileTree scripts={SCRIPTS} selectedPath={null} onSelect={vi.fn()} onRename={onRename} onDelete={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: /Project Library/ }));
+    const row = document.querySelector<HTMLElement>('[data-tree-key="s:ignition/script-python/toplevel"]')!;
+    fireEvent.keyDown(row, { key: 'F2' });
+    expect(onRename).not.toHaveBeenCalled();
+  });
+});

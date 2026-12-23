@@ -1229,6 +1229,11 @@ def dnd_checks():
 
     def drag(src, dst, ctrl=False):
         """Drag with the real mouse; returns True once something changed is the caller's job."""
+        # A message strip left by the previous action sits above the editor area and arrives a moment
+        # after it, which shifts every row down while the mouse is still aimed at the old position.
+        while page.locator(".workspace-notice-dismiss").count():
+            page.locator(".workspace-notice-dismiss").first.click()
+            page.wait_for_timeout(200)
         # Both rows must be on screen: the tree is a scroll container, and a row
         # scrolled out of it has a box the mouse would land on something else in.
         page.evaluate("""([a, b]) => {

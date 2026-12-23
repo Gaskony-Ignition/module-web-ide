@@ -247,3 +247,18 @@ describe('expansion', () => {
       .toBeTruthy();
   });
 });
+
+describe('WebDevTree keyboard and menu', () => {
+  it('Delete deletes the focused endpoint, and the menu says why Rename is unavailable', () => {
+    const onDelete = vi.fn();
+    render(<WebDevTree endpoints={[ADMIN]} selectedPath={null} onOpen={vi.fn()} onOpenFile={vi.fn()}
+                       onCreate={vi.fn()} onDelete={onDelete} />);
+    const row = document.querySelector<HTMLElement>(`[data-tree-key="wd:${ADMIN.path}"]`)!;
+    fireEvent.keyDown(row, { key: 'Delete' });
+    expect(onDelete).toHaveBeenCalledWith(ADMIN);
+    fireEvent.contextMenu(row);
+    expect(screen.getAllByRole('menuitem').map((i) => i.textContent).slice(0, 3))
+      .toEqual(['New…', 'Rename…', 'Delete…']);
+    expect(screen.getByRole('menuitem', { name: 'Rename…' }).getAttribute('title')).toMatch(/cannot be renamed/);
+  });
+});

@@ -24,7 +24,8 @@
  * `three.min.js`). Those were readable through the content route the whole time
  * and appeared nowhere at all.
  */
-import { useMemo } from 'react';
+import { useCallback, useMemo } from 'react';
+import { useTreeModel, type TreeRowActions } from './treeModel';
 import { useStickySet } from '../workspace/viewState';
 import type { ScriptEntry, WebDevFile } from '../api/scripts';
 import { WEBDEV_TEXT_KEY } from '../workspace/documents';
@@ -98,12 +99,35 @@ export default function WebDevTree({
     });
   }
 
+  const byPath = useMemo(() => new Map(endpoints.map((entry) => [entry.path, entry])), [endpoints]);
+  const resolve = useCallback((row: HTMLElement): TreeRowActions | null => {
+    const entry = byPath.get((row.dataset.treeKey ?? '').slice(3));
+    if (!entry) return null;
+    return {
+      heading: entry.name,
+      create: onCreate,
+      createWhy: 'Needs the Administrator role',
+      renameWhy: 'A Web Dev endpoint cannot be renamed here: create the new name and delete this one',
+      remove: onDelete && entry.origin !== 'inherited' ? () => onDelete(entry) : undefined,
+      removeWhy: entry.origin === 'inherited'
+        ? 'Inherited from a parent project: nothing here to delete'
+        : 'Needs the Administrator role',
+      extra: onEditConfig && entry.webdevKind !== 'text'
+        ? [{ label: 'Settings…', onSelect: () => onEditConfig(entry) }]
+        : undefined,
+    };
+  }, [byPath, onCreate, onDelete, onEditConfig]);
+  const model = useTreeModel(resolve);
+
   return (
-    <nav className="file-tree" aria-label="Web Dev">
+    <nav className="file-tree" aria-label="Web Dev" {...model.treeProps}>
+      {model.menu}
       <div className="file-tree-header-row">
+        {/* No heading of its own: the side bar already says "Web Dev". */}
         <div className="file-tree-header file-tree-static">
-          <span>Endpoints</span>
-          <span className="file-tree-count">{sorted.length}</span>
+          <span className="file-tree-count">
+            {sorted.length} {sorted.length === 1 ? 'endpoint' : 'endpoints'}
+          </span>
         </div>
         {onCreate && (
           <button
@@ -136,6 +160,7 @@ export default function WebDevTree({
                   <button
                     type="button"
                     className="file-tree-package"
+                    data-tree-key={key}
                     aria-expanded={!isCollapsed}
                     onClick={() => toggle(key)}
                   >

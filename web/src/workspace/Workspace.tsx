@@ -56,7 +56,7 @@ import { IconAlert, IconPlus } from '../components/Icons';
 import LayoutControls, { type LayoutState } from '../components/LayoutControls';
 import Panel from '../components/Panel';
 import Resizer from '../components/Resizer';
-import ContextMenu from '../components/ContextMenu';
+import type { ContextMenuItem } from '../components/ContextMenu';
 import ImportDialog from '../components/ImportDialog';
 import {
   applyImport,
@@ -347,10 +347,6 @@ export default function Workspace({ session }: WorkspaceProps) {
    */
   const [savingUris, setSavingUris] = useState<ReadonlySet<string>>(() => new Set());
 
-  /** The tree's right-click menu: where it is, and what it acts on. */
-  const [treeMenu, setTreeMenu] = useState<
-    { x: number; y: number; label: string; paths: string[] } | null
-  >(null);
   /**
    * An import in progress, from the file chosen to the report.
    *
@@ -1190,6 +1186,28 @@ export default function Workspace({ session }: WorkspaceProps) {
     },
     [project, session.csrfToken]
   );
+
+  /** Export… and Import… at the end of every script-tree menu, after New, Rename and Delete. */
+  const treeExtraItems = useCallback((paths: string[], label: string): ContextMenuItem[] => [
+    {
+      label: paths.length === 1 ? 'Export…' : `Export ${paths.length} scripts…`,
+      // A package with nothing in it has nothing to export. Disabled and saying
+      // so beats a download of an empty zip.
+      enabled: paths.length > 0,
+      title: paths.length > 0
+        ? 'Download as a Designer-compatible resource zip'
+        : 'This package holds no scripts',
+      onSelect: () => void doExport(paths, label),
+    },
+    {
+      label: 'Import…',
+      enabled: !readOnly,
+      title: readOnly
+        ? 'Importing writes resources, which needs the Administrator role'
+        : 'Read a resource zip and choose what to write',
+      onSelect: () => importInputRef.current?.click(),
+    },
+  ], [doExport, readOnly]);
 
   const doImport = useCallback(
     async (paths: string[]) => {
@@ -3613,7 +3631,8 @@ export default function Workspace({ session }: WorkspaceProps) {
                       : (typeId) => { setCreateError(null); setCreating(typeId); }
                   }
                   onDelete={readOnly ? undefined : (entry) => setPendingDelete(entry)}
-                  onContext={(event) => setTreeMenu(event)}
+                  onRename={readOnly ? undefined : (entry) => setRenaming(entry)}
+                  extraMenuItems={treeExtraItems}
                   onCreateSingleton={
                     readOnly ? undefined : (typeId) => openSingletonDraft(typeId)
                   }
@@ -3984,40 +4003,6 @@ export default function Workspace({ session }: WorkspaceProps) {
           error={createError}
           onCreate={(name, source) => void doCreate(name, source)}
           onCancel={() => setCreating(null)}
-        />
-      )}
-
-      {treeMenu && (
-        <ContextMenu
-          x={treeMenu.x}
-          y={treeMenu.y}
-          heading={treeMenu.label}
-          onClose={() => setTreeMenu(null)}
-          items={[
-            {
-              label: treeMenu.paths.length === 1
-                ? 'Export…'
-                : `Export ${treeMenu.paths.length} scripts…`,
-              // A package with nothing in it has nothing to export. Disabled
-              // and saying so beats a download of an empty zip.
-              enabled: treeMenu.paths.length > 0,
-              title: treeMenu.paths.length > 0
-                ? 'Download as a Designer-compatible resource zip'
-                : 'This package holds no scripts',
-              onSelect: () => void doExport(treeMenu.paths, treeMenu.label),
-            },
-            {
-              label: 'Import…',
-              // The Designer keeps Import on the File menu and not on the tree.
-              // It is here as well because a first import needs something to
-              // click, and the tree is where somebody looks for it.
-              enabled: !readOnly,
-              title: readOnly
-                ? 'Importing writes resources, which needs the Administrator role'
-                : 'Read a resource zip and choose what to write',
-              onSelect: () => importInputRef.current?.click(),
-            },
-          ]}
         />
       )}
 
