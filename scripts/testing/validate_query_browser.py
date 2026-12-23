@@ -209,7 +209,7 @@ results = []
 
 def record(name, ok, detail=""):
     results.append((name, ok, detail))
-    label = "SKIP" if ok is None else ("PASS" if ok else "FAIL")
+    label = "N/A" if ok is None else ("PASS" if ok else "FAIL")
     print(f"  [{label}] {name}" + (f": {detail}" if detail else ""))
 
 
@@ -437,7 +437,7 @@ def main():
         # makes it exist. See the Copy-as-TSV check below for how this is
         # actually verified here.
         context = browser.new_context(
-            viewport={"width": 1600, "height": 1000},
+            viewport={"width": 1366, "height": 640},
             permissions=["clipboard-read", "clipboard-write"],
         )
         page = context.new_page()
@@ -624,7 +624,7 @@ def main():
                 run_sql(page, csrf, f'DROP TABLE IF EXISTS dbo."{RESERVED_A}"')
         else:
             record("A: schema-qualified tree / qualified insert (Postgres-specific CREATE SCHEMA probe)",
-                   None, f"SKIPPED on {DIALECT} — this batch's live A checks are Postgres_Test-specific")
+                   None, f"N/A on {DIALECT} — this batch's live A checks are Postgres_Test-specific")
 
         # ==================== Results ====================
 
@@ -729,7 +729,7 @@ def main():
                    (r["json"] or {}).get("ok") is False and "SQLState" in err.get("message", ""),
                    json.dumps(r["json"]))
             record("multi-statement WITH allowMultiQueries=true (two results, SELECT then UPDATE)",
-                   None, "SKIPPED in this automated run — proving it needs a second connect URL on "
+                   None, "N/A: not automated — proving it needs a second connect URL on "
                          "the SAME named datasource; verified separately by toggling "
                          "allowMultiQueries=true on MySQL_QB_Test, running the identical batch, and "
                          "reverting — see the report for that evidence")
@@ -774,7 +774,7 @@ def main():
                    note != "should-be-rolled-back", note)
         elif DIALECT == "mysql":
             record("an uncommitted 'START TRANSACTION; UPDATE ...' is really rolled back",
-                   None, "SKIPPED in this automated run — needs allowMultiQueries=true on the "
+                   None, "N/A: not automated — needs allowMultiQueries=true on the "
                          "connect URL to send as one batch; verified separately (row unchanged, "
                          "0 open InnoDB transactions afterwards, no rolledBackTransaction flag — "
                          "silent on non-Postgres per rollBackIfOpen's documented limit) — see the report")
@@ -824,13 +824,12 @@ def main():
 
         ds_status = call(page, "api/db-queries/datasources", "GET")
         faulted = [d for d in (ds_status["json"] or {}).get("datasources", []) if d["status"] != "VALID"]
-        if faulted:
-            record("a faulted/disconnected datasource is reported with its real status",
-                   True, json.dumps(faulted))
-        else:
-            record("a faulted/disconnected datasource is reported with its real status",
-                   None, "SKIPPED — every datasource on this gateway is VALID; none deliberately "
-                          "faulted to avoid disrupting the other demo projects that depend on them")
+        # The Docker rig (docker_rig.py) adds Postgres_Faulted for exactly this check; a gateway
+        # with no faulted datasource cannot show the module reporting one, so that is a failure of
+        # the run, not a pass and not a skip.
+        record("a faulted/disconnected datasource is reported with its real status",
+               bool(faulted), json.dumps(faulted) if faulted else
+               "no datasource on this gateway is faulted: add one (rig_setup_gateway.py creates Postgres_Faulted)")
 
         # ==================== Schema tree ====================
         # H5/H6 fix (Web IDE 1.27.2): SdkDbSchema now passes
@@ -1216,9 +1215,9 @@ def main():
                        json.dumps(restored["json"]))
         else:
             record("execution.enabled=false in policy.properties refuses a run with 403",
-                   None, "SKIPPED — config.local.json has no container_name")
+                   False, "config.local.json has no container_name: this check needs docker exec, so the run is incomplete")
             record("removing policy.properties restores execution",
-                   None, "SKIPPED — config.local.json has no container_name")
+                   False, "config.local.json has no container_name: this check needs docker exec, so the run is incomplete")
 
         # ==================== History ====================
 
@@ -1255,7 +1254,7 @@ def main():
             create_temp_user(page, admin2_user, admin2_password)
             make_temp_user_admin(page, admin2_user)
 
-            nonadmin_ctx = browser.new_context(viewport={"width": 1400, "height": 900})
+            nonadmin_ctx = browser.new_context(viewport={"width": 1366, "height": 640})
             nonadmin_page = nonadmin_ctx.new_page()
             login_as(nonadmin_page, nonadmin_user, nonadmin_password)
             nonadmin_page.goto(GATEWAY_URL + SPA_PATH, wait_until="load", timeout=30000)
@@ -1297,7 +1296,7 @@ def main():
             # it and must get 404 — the RunKey is (runId, username), so B's
             # attempt looks up a key that was never filed under B's name, no
             # matter that B also has permission to cancel SOMETHING.
-            admin2_ctx = browser.new_context(viewport={"width": 1400, "height": 900})
+            admin2_ctx = browser.new_context(viewport={"width": 1366, "height": 640})
             admin2_page = admin2_ctx.new_page()
             login_as(admin2_page, admin2_user, admin2_password)
             admin2_page.goto(GATEWAY_URL + SPA_PATH, wait_until="load", timeout=30000)
@@ -1545,7 +1544,7 @@ def main():
                 run_sql(page, csrf, f'DROP TABLE IF EXISTS "{MIXED_TABLE}"')
         else:
             record("B: accepting a completion for a mixed-case table inserts it QUOTED",
-                   None, f"SKIPPED on {DIALECT}")
+                   None, f"N/A on {DIALECT}")
 
         # ---- C: Save as Named Query ----
         saved_marker = f"validate-qb-{RUN_TOKEN}"
@@ -1766,7 +1765,7 @@ def main():
                 run_sql(page, csrf, f"DROP TABLE IF EXISTS {RO_TABLE}")
         else:
             record("E: readOnly hint blocks a write (Postgres-specific probe)",
-                   None, f"SKIPPED on {DIALECT}")
+                   None, f"N/A on {DIALECT}")
 
         # ---- F: CSV export ----
         F_TABLE = f"qb_f_probe_{RUN_TOKEN}"
@@ -1942,7 +1941,7 @@ def main():
                    "getProjectName" in page.locator(".console-editor .cm-content").inner_text(), "")
         else:
             record("Console: the project picker actually switches which project a run uses",
-                   None, "SKIPPED — only one project (Template) is on this gateway")
+                   False, "only one project (Template) is on this gateway: the check needs a second (Other)")
 
         # ==================== History survives a restart ====================
         if CONTAINER:
@@ -1992,17 +1991,21 @@ def main():
                        gate.stdout.strip().splitlines()[-1] if gate.stdout.strip() else gate.stderr[-300:])
         else:
             record("history survives a gateway restart", None,
-                   "SKIPPED — config.local.json has no container_name")
+                   False, "config.local.json has no container_name: this check needs docker exec, so the run is incomplete")
             record("deploy_gate.py PASSes after the restart", None,
-                   "SKIPPED — config.local.json has no container_name")
+                   False, "config.local.json has no container_name: this check needs docker exec, so the run is incomplete")
 
         browser.close()
 
     print()
     failed = [n for n, ok, _ in results if ok is False]
+    # Not-applicable rows (another dialect's probe, or a check that cannot be automated) are listed
+    # and never counted as passes: "passed" is only what ran and held.
     skipped = [n for n, ok, _ in results if ok is None]
     print(f"{len(results) - len(failed) - len(skipped)} passed, {len(failed)} failed, "
-          f"{len(skipped)} skipped, of {len(results)}")
+          f"{len(skipped)} not applicable or not automated (not counted as passed), of {len(results)}")
+    for name in skipped:
+        print("  N/A:", name)
     if failed:
         print("FAILED: " + "; ".join(failed))
         return 1

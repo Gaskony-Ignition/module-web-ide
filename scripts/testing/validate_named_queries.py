@@ -112,7 +112,7 @@ def tree_item(page, leaf):
 def main():
     with sync_playwright() as p:
         browser = p.chromium.launch()
-        ctx = browser.new_context(viewport={"width": 1600, "height": 1000})
+        ctx = browser.new_context(viewport={"width": 1366, "height": 640})
         page = ctx.new_page()
         login(page)
         open_ide(page)

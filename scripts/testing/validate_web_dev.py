@@ -102,7 +102,7 @@ def save_script(page):
 def main():
     with sync_playwright() as p:
         browser = p.chromium.launch()
-        page = browser.new_context(viewport={"width": 1600, "height": 1000}).new_page()
+        page = browser.new_context(viewport={"width": 1366, "height": 640}).new_page()
         login(page)
         open_ide(page)
         csrf = session_csrf(page)

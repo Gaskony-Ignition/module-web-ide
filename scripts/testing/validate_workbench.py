@@ -79,7 +79,7 @@ def pick_project(page):
 def main():
     with sync_playwright() as p:
         browser = p.chromium.launch()
-        ctx = browser.new_context(viewport={"width": 1600, "height": 1000}, accept_downloads=True)
+        ctx = browser.new_context(viewport={"width": 1366, "height": 640}, accept_downloads=True)
         page = ctx.new_page()
         login(page)
         open_ide(page)
@@ -511,7 +511,7 @@ def home_tile_real_blocker(p):
     # headless shell Playwright uses by default has none, whatever flags it gets.
     browser = p.chromium.launch(channel="chromium", ignore_default_args=["--disable-popup-blocking"])
     try:
-        ctx = browser.new_context(viewport={"width": 1600, "height": 1000})
+        ctx = browser.new_context(viewport={"width": 1366, "height": 640})
         opened = []
         ctx.on("page", lambda pg: opened.append(pg))
         page = ctx.new_page()

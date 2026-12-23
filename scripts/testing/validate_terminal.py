@@ -56,7 +56,7 @@ def main():
     global page, frames
     with sync_playwright() as p:
         browser = p.chromium.launch()
-        context, page, session, frames = open_ide(browser, viewport=(1400, 900))
+        context, page, session, frames = open_ide(browser, viewport=(1366, 640))
         try:
             checks()
         finally:

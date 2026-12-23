@@ -188,7 +188,7 @@ def expect_in(name, needle, haystack, detail=""):
     return ok
 
 
-def new_page(p, width=1400, height=900):
+def new_page(p, width=1366, height=640):
     browser = p.chromium.launch()
     ctx = browser.new_context(viewport={"width": width, "height": height}, accept_downloads=True)
     page = ctx.new_page()

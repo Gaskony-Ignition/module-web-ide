@@ -81,7 +81,7 @@ def main():
 
     with sync_playwright() as p:
         browser = p.chromium.launch()
-        page = browser.new_context(viewport={"width": 1600, "height": 1000}).new_page()
+        page = browser.new_context(viewport={"width": 1366, "height": 640}).new_page()
         login(page)
 
         # 1. FRONTEND — served bundle must be the one just built.
@@ -229,7 +229,7 @@ def main():
         # 7. TILE — the Home page tile opens the IDE in one new tab and leaves this
         # tab on the Gateway. The launcher is the file the shell renders for
         # /app/script-ide; it used to leave that blank route showing.
-        ctx = browser.new_context(viewport={"width": 1600, "height": 1000})
+        ctx = browser.new_context(viewport={"width": 1366, "height": 640})
         tile_page = ctx.new_page()
         login(tile_page)
         tile_page.goto(GATEWAY_URL + "/app/home", wait_until="load", timeout=30000)
@@ -248,7 +248,7 @@ def main():
         # alone and offer a link. Playwright's Chromium does not block pop-ups, so
         # the block is stood in for: window.open returns null without user activation,
         # which is what a blocker does to the launcher's render-time call.
-        ctx = browser.new_context(viewport={"width": 1600, "height": 1000})
+        ctx = browser.new_context(viewport={"width": 1366, "height": 640})
         ctx.add_init_script("""(() => { const o = window.open.bind(window);
             window.open = (...a) => (navigator.userActivation.isActive ? o(...a) : null); })()""")
         blocked_page = ctx.new_page()

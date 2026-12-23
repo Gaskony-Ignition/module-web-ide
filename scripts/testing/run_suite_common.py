@@ -92,7 +92,7 @@ class Frames:
                 and all(f["msg"].get(k) == v for k, v in match.items())]
 
 
-def open_ide(browser, viewport=(1400, 900), accept_downloads=False):
+def open_ide(browser, viewport=(1366, 640), accept_downloads=False):
     context = browser.new_context(viewport={"width": viewport[0], "height": viewport[1]},
                                   accept_downloads=accept_downloads)
     page = context.new_page()
