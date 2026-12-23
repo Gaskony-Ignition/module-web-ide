@@ -2093,10 +2093,17 @@ export default function Workspace({ session }: WorkspaceProps) {
     });
   }, []);
 
-  const saveAttributes = useCallback(
+  // The latest settings state, readable between renders, and the settings save now in flight. A second
+  // Ctrl+S while one is on the wire used to send the old signature (a conflict whose recovery put the
+  // gateway's values back over the form) or judge the form clean against a baseline not yet moved.
+  const attrsRef = useRef(attrs);
+  attrsRef.current = attrs;
+  const attrSaving = useRef<Promise<unknown>>(Promise.resolve());
+
+  const saveAttributesNow = useCallback(
     async (uri: string, signatureOverride?: string) => {
       const doc = docsRef.current.find((d) => d.uri === uri);
-      const state = attrs[uri];
+      const state = attrsRef.current[uri];
       // Same rule as the body. The attributes route refuses an inherited
       // resource outright ("cannot write attributes on an inherited resource
       // without first overriding it"), so sending one is a guaranteed 4xx the
@@ -2119,6 +2126,8 @@ export default function Workspace({ session }: WorkspaceProps) {
         );
         // Keep whatever the form holds NOW and move only its baseline: a setting changed while the
         // save was in flight must stay in the form, and show as unsaved, not be put back.
+        // Synchronously for the ref too, so a save queued behind this one judges against the moved baseline.
+        attrsRef.current = { ...attrsRef.current, [uri]: { ...(attrsRef.current[uri] ?? state), base: state.attributes } };
         setAttrs((current) => ({ ...current, [uri]: { ...(current[uri] ?? state), base: state.attributes } }));
         setNotice({ kind: 'info', text: 'Saved settings.' });
         // The tree shows some of these (the Disabled badge) and the listing's signature has moved:
@@ -2152,7 +2161,16 @@ export default function Workspace({ session }: WorkspaceProps) {
         setSavingAttrs(false);
       }
     },
-    [attrs, project, readOnly, session.csrfToken]
+    [project, readOnly, session.csrfToken]
+  );
+
+  const saveAttributes = useCallback(
+    (uri: string, signatureOverride?: string): Promise<void> => {
+      const run = attrSaving.current.catch(() => undefined).then(() => saveAttributesNow(uri, signatureOverride));
+      attrSaving.current = run;
+      return run;
+    },
+    [saveAttributesNow]
   );
 
   const activeAttrs = activeUri ? attrs[activeUri] : undefined;
@@ -2273,9 +2291,11 @@ export default function Workspace({ session }: WorkspaceProps) {
    * parse-error question or a call-site warning has stopped it, and the settings must not outrun it.
    */
   const saveAll = useCallback(async (uri: string) => {
+    // A settings save already on the wire finishes first: its baseline is what "dirty" is judged against.
+    await attrSaving.current.catch(() => undefined);
     const doc = docsRef.current.find((d) => d.uri === uri);
     if (!doc) return;
-    const state = attrs[uri];
+    const state = attrsRef.current[uri];
     const settingsDirty = Boolean(state)
       && JSON.stringify(state.attributes) !== JSON.stringify(state.base);
     if (!settingsDirty) {
@@ -2290,7 +2310,7 @@ export default function Workspace({ session }: WorkspaceProps) {
       if (signature === undefined) return;
     }
     await saveAttributes(uri, signature);
-  }, [attrs, saveAttributes, saveDoc]);
+  }, [saveAttributes, saveDoc]);
   const saveAllRef = useRef(saveAll);
   saveAllRef.current = saveAll;
 

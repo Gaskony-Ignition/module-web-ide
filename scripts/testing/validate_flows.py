@@ -307,6 +307,27 @@ def checks(context, page, frames, csrf, project):
         until(page, lambda: docker("exec", CONTAINER, "test", "-f", created).returncode == 0, 20)
         en = page.locator(".config-strip").get_by_label("Enabled", exact=True)
         until(page, lambda: en.count() == 1 and en.is_enabled(), 15)
+        # Two saves of the settings back to back, the first held on the wire: the second must wait for it and
+        # then write what the form holds, not conflict on the old signature and put the gateway's values back.
+        timer_res = f"ignition/timer/{TIMER}/resource.json"
+
+        def slow(route):
+            page.wait_for_timeout(1500)
+            route.continue_()
+        page.route("**/api/scripts/attributes/**", slow)
+        try:
+            en.check()
+            page.locator(".cm-content:visible").first.click()
+            page.keyboard.press("Control+s")
+            en.uncheck()
+            page.locator(".cm-content:visible").first.click()
+            page.keyboard.press("Control+s")
+            until(page, lambda: '"enabled": true' in disk(project, timer_res), 15)
+            wrote = until(page, lambda: re.search(r'"enabled"\s*:\s*false', disk(project, timer_res)) is not None, 20)
+        finally:
+            page.unroute("**/api/scripts/attributes/**")
+        record("a settings save started while another is on the wire waits for it, then writes the form as it is",
+               bool(wrote) and not en.is_checked(), [disk(project, timer_res)[-80:], en.is_checked()])
         # A new timer starts with no `enabled` written (shown unticked): tick and save so the attribute exists,
         # then untick and save, and the tree must mark it Disabled.
         en.check()

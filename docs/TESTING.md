@@ -389,6 +389,7 @@ the result.
 | Query Browser: drag a result column's resize handle | Web page | `scripts/testing/validate_flows.py`, results: dragging a column's resize handle widens that column by about the drag distance | live-flows |
 | Query Browser: Save as Named Query, then Open in editor | Web page | `scripts/testing/validate_flows.py`, Save as Named Query writes query.sql, and Open in editor opens that query | live-flows |
 | Named Queries tree: the Disabled badge | Web page | `scripts/testing/validate_flows.py`, a disabled named query is marked off in the tree, and the resource says enabled false | live-flows |
+| Script settings: two saves back to back (Ctrl+S while one is on the wire) | Web page | `scripts/testing/validate_flows.py`, a settings save started while another is on the wire waits for it, then writes the form as it is | live-flows |
 | Scripting tree: the Disabled badge | Web page | `scripts/testing/validate_flows.py`, a disabled event script is marked off in the tree | live-flows |
 | Ctrl+S with the focus in the settings strip or the named query settings | Keyboard | `scripts/testing/validate_shell.py`, one Save: Ctrl+S with the focus in the script settings strip writes the setting | live-shell |
 | Audit of a script save (`script-ide-write`) | Gateway audit log | `scripts/testing/validate_flows.py`, the save above reached the gateway's audit table as script-ide-write, by the signed-in admin (reads the `audit_events` row back from the rig's database audit profile) | live-flows |

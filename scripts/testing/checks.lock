@@ -234,6 +234,7 @@ validate_flows.py	Show the call sites opens the search view listing the caller
 validate_flows.py	Tests: Re-run 1 failed runs only the failing test, and it still fails
 validate_flows.py	a disabled event script is marked off in the tree
 validate_flows.py	a disabled named query is marked off in the tree, and the resource says enabled false
+validate_flows.py	a settings save started while another is on the wire waits for it, then writes the form as it is
 validate_flows.py	a traceback frame in the console opens that script with the caret on the frame's line
 validate_flows.py	results: dragging a column's resize handle widens that column by about the drag distance
 validate_flows.py	save: a script that does not parse raises its own bar, and writes nothing yet
