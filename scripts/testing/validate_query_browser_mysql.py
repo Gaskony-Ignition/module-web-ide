@@ -54,8 +54,7 @@ def checks(page, csrf):
     multi = run_sql(page, csrf, MULTI, batch)
     results = multi.get("results") or []
     note = first_rows(run_sql(page, csrf, PLAIN, f"SELECT note FROM {TABLE} WHERE id = 2"))
-    record("MySQL: with allowMultiQueries=true a ';'-separated batch runs both statements, SELECT then UPDATE, "
-           "where the same batch without it is one SQL error",
+    record("MySQL: with allowMultiQueries=true a ';'-separated batch runs both statements, SELECT then UPDATE, where the same batch without it is one SQL error",  # noqa: E501 - one literal, read by check_inventory.py
            plain.get("ok") is False and multi.get("ok") is True and len(results) == 2
            and "rows" in results[0] and results[1].get("affected") == 1 and note == [["batch"]],
            json.dumps({"without": plain.get("error"), "with": results, "row 2": note})[:400])
@@ -68,8 +67,7 @@ def checks(page, csrf):
     after = first_rows(run_sql(page, csrf, PLAIN, f"SELECT note FROM {TABLE} WHERE id = 1"))
     left_open = first_rows(run_sql(page, csrf, PLAIN,
                                    "SELECT count(*) FROM information_schema.innodb_trx WHERE trx_rows_modified > 0"))
-    record("MySQL: an uncommitted START TRANSACTION; UPDATE completes and is rolled back: the row is unchanged and "
-           "no transaction is left open on the server",
+    record("MySQL: an uncommitted START TRANSACTION; UPDATE completes and is rolled back: the row is unchanged and no transaction is left open on the server",  # noqa: E501 - one literal, read by check_inventory.py
            opened.get("ok") is True and after == [["before"]] and left_open in ([[0]], [["0"]]),
            json.dumps({"run": {k: opened.get(k) for k in ("ok", "rolledBackTransaction", "error")},
                        "row 1": after, "open transactions with changes": left_open})[:400])

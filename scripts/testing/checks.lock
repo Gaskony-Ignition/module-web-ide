@@ -450,8 +450,8 @@ validate_query_browser.py	the row genuinely was not changed — this is a REAL r
 validate_query_browser.py	timestamptz renders as the UTC instant, with 'Z'
 validate_query_browser.py	truncation at a small maxRows reports truncatedAt and caps rows returned
 validate_query_browser.py	two statements in one run produce two results, SELECT then UPDATE
-validate_query_browser_mysql.py	MySQL: an uncommitted START TRANSACTION; UPDATE completes, is reported rolled back, and the row is unchanged
-validate_query_browser_mysql.py	MySQL: with allowMultiQueries=true a ';'-separated batch runs both statements, SELECT then UPDATE,
+validate_query_browser_mysql.py	MySQL: an uncommitted START TRANSACTION; UPDATE completes and is rolled back: the row is unchanged and no transaction is left open on the server
+validate_query_browser_mysql.py	MySQL: with allowMultiQueries=true a ';'-separated batch runs both statements, SELECT then UPDATE, where the same batch without it is one SQL error
 validate_query_browser_mysql.py	fixture: the scratch table is created on MySQL
 validate_shell.py	Run button: its title names the gateway and its label
 validate_shell.py	Search: the box names what it searches (scripts, Web Dev, named queries)
