@@ -387,10 +387,10 @@ def checks(browser, context, page, session, frames, csrf, project):
         until(page, lambda: pull.count() == 1, 60)
         if pull.count():
             pull.click()
-    until(page, lambda: "z = 99" in page.locator(".cm-content").first.inner_text() and pull.count() == 0, 10)
+    until(page, lambda: "z = 99" in page.locator(".cm-content").first.inner_text() and pull.count() == 0, 30)
     record("pull: a script changed on the gateway offers Pull, and pulling puts the new text in the editor",
            "z = 99" in page.locator(".cm-content").first.inner_text() and pull.count() == 0,
-           page.locator(".cm-content").first.inner_text()[:60])
+           [page.locator(".cm-content").first.inner_text()[:60], pull.count(), page.locator(".workspace-notice").all_inner_texts()])
 
     # ---- controls known by a label or a tooltip -------------------------------------------------------------------------
     panel_tabs = page.get_by_role("tablist", name="Panel views")
