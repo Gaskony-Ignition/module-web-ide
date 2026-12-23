@@ -8,6 +8,8 @@ module in build/, and builds it with `./gradlew zipModule` if there is none. Wit
 them all. It creates `scripts/testing/.venv` with Playwright and Chromium on first use, brings up the
 rig with docker_rig.py, requires deploy_gate.py to print PASS before anything else runs, runs the suites
 in order, runs check_inventory.py, then removes the containers (unless `--keep`).
+Suite names are short (`shell`, `flows`, `tag_editor`) or full file names; `deploy_gate` always runs first, and a
+name that matches no suite stops the run before anything starts.
 
 The exit status is 0 only if every suite and the inventory check passed. A suite that did not pass is
 named in the summary; nothing is retried and nothing is skipped quietly.
@@ -39,7 +41,7 @@ def ensure_venv():
     if PY.exists():
         return
     run(sys.executable, "-m", "venv", VENV)
-    run(PY, "-m", "pip", "-q", "install", "playwright")
+    run(PY, "-m", "pip", "-q", "install", "-r", HERE / "requirements.txt")
     run(PY, "-m", "playwright", "install", "chromium")
 
 
@@ -66,7 +68,19 @@ def main(argv):
         elif a == "--keep":
             keep = True
         else:
-            wanted.append(a if a.endswith(".py") else f"{a}.py")
+            wanted.append(a)
+    suites = []
+    for name in wanted:
+        # `shell` means validate_shell.py; `deploy_gate` and a full file name are taken as they are.
+        base = name[:-3] if name.endswith(".py") else name
+        found = next((f for f in SUITES if f in (f"{base}.py", f"validate_{base}.py")), None)
+        if found is None:
+            raise SystemExit(f"no such suite: {name!r}. Suites: {', '.join(f[:-3].removeprefix('validate_') for f in SUITES)}")
+        if found not in suites:
+            suites.append(found)
+    # The gate is never optional: its socket check is what proves the module is the code now running.
+    if suites and "deploy_gate.py" not in suites:
+        suites.insert(0, "deploy_gate.py")
     ensure_venv()
     path = find_modl(modl)
     env = dict(os.environ, SI_GATEWAY_CONFIG=str(HERE / "config.local.json"))
@@ -74,7 +88,7 @@ def main(argv):
     results = []
     try:
         run(PY, HERE / "docker_rig.py", "up", path, env=env)
-        for suite in wanted or SUITES:
+        for suite in suites or SUITES:
             print(f"\n===== {suite} =====", flush=True)
             r = run(PY, HERE / suite, env=env, check=False)
             results.append((suite, r.returncode))

@@ -63,8 +63,8 @@ export default function StartPage() {
       <p>
         Run sends your code to <strong>{runsOnText(env)}</strong> and runs it there, in the
         selected project&apos;s scope, with the real <code>system.*</code> functions. A tag write,
-        a database update or a device write really happens. Every run is recorded in the
-        gateway&apos;s audit log, and Stop interrupts a run that is still going.
+        a database update or a device write really happens. If the gateway has an audit profile,
+        every run is recorded in its audit log. Stop interrupts a run that is still going.
       </p>
     </section>
   );

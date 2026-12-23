@@ -1,0 +1,2 @@
+# The one pinned dependency of the live suites (run_live.py installs it into scripts/testing/.venv).
+playwright==1.66.1

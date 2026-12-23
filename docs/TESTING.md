@@ -8,7 +8,7 @@ gateway or the browser the row names.
 ## Unit suites
 
 ```bash
-./gradlew --no-daemon :gateway:test      # Java: 788 tests at 2.1.0, 4 skipped
+./gradlew --no-daemon :gateway:test      # Java: 789 tests at 2.1.0, 4 skipped
 ./gradlew --no-daemon :web:frontendTest  # Vitest on the real Vite 8 / TypeScript 7 tree
 ./gradlew --no-daemon :gateway:verifyPackaging   # opens the built .modl
 ./gradlew --no-daemon clean build        # all of the above, plus Checkstyle and SpotBugs
@@ -41,7 +41,7 @@ only Docker and Python (the module must be built first: `./gradlew zipModule`, w
 
 ```bash
 python scripts/testing/run_live.py                 # every suite, then check_inventory.py, then clean up
-python scripts/testing/run_live.py shell console   # chosen suites only
+python scripts/testing/run_live.py shell console   # chosen suites only (short names or file names; deploy_gate always runs first; an unknown name stops the run)
 python scripts/testing/run_live.py --keep          # leave the gateway running to look at it
 ```
 
