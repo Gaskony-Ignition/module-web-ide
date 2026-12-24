@@ -98,4 +98,16 @@ class TagRouteHandlerTest {
         assertThat(merged.getAsJsonObject("parameters").get("p2").getAsInt()).isEqualTo(2);
         assertThat(inherited.get("engUnit").getAsString()).isEqualTo("m");
     }
+
+    @Test
+    @DisplayName("a write result is read as a QualityCode (8.3) or from a record's quality() (2027)")
+    void writeQualitiesAcceptsBothShapes() {
+        com.inductiveautomation.ignition.common.model.values.QualityCode good =
+            com.inductiveautomation.ignition.common.model.values.QualityCode.Good;
+        record WriteResultLike(com.inductiveautomation.ignition.common.model.values.QualityCode quality) { }
+        assertThat(TagRouteHandler.writeQualities(java.util.List.of(good))).containsExactly(good);
+        assertThat(TagRouteHandler.writeQualities(java.util.List.of(new WriteResultLike(good)))).containsExactly(good);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> TagRouteHandler.writeQualities(java.util.List.of("x")))
+            .isInstanceOf(IllegalStateException.class);
+    }
 }

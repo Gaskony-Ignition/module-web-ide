@@ -4,7 +4,8 @@
     python scripts/testing/run_live.py [--modl path/to/WebIDE-x.y.z.unsigned.modl] [--keep] [suite ...]
 
 Needs Docker and Python (Node only for the unit suites and the build). With no `--modl` it uses the one
-module in build/, and builds it with `./gradlew zipModule` if there is none. With no suite names it runs
+module in build/ for IGNITION_IMAGE's version (the 8.3 file by default, the -ignition2027 file for a 2027
+image), and builds it with `./gradlew zipModule` (`-Ptarget2027` for 2027) if there is none. With no suite names it runs
 them all. It creates `scripts/testing/.venv` with Playwright and Chromium on first use, brings up the
 rig with docker_rig.py, requires deploy_gate.py to print PASS before anything else runs, runs the suites
 in order, runs check_inventory.py, then removes the containers (unless `--keep`).
@@ -21,6 +22,7 @@ The exit status is 0 only if every suite and the inventory check passed. A suite
 named in the summary; nothing is retried and nothing is skipped quietly.
 """
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -52,15 +54,23 @@ def ensure_venv():
 
 
 def find_modl(given):
+    """The unsigned file for IGNITION_IMAGE's version, by exact name: WebIDE-x.y.z.unsigned.modl for 8.3,
+    WebIDE-x.y.z-ignition2027.unsigned.modl for a 2027 image. A glob of WebIDE-*.unsigned.modl alone would
+    also match the 2027 file."""
     if given:
         return Path(given).resolve()
-    found = sorted((ROOT / "build").glob("WebIDE-*.unsigned.modl"))
-    if not found:
-        run(ROOT / "gradlew", "--no-daemon", "zipModule", "-x", "test")
-        found = sorted((ROOT / "build").glob("WebIDE-*.unsigned.modl"))
-    if len(found) != 1:
-        raise SystemExit(f"expected one WebIDE-*.unsigned.modl in build/, found {len(found)}: remove stale ones")
-    return found[0]
+    for2027 = re.search(r":2027\.", os.environ.get("IGNITION_IMAGE", "")) is not None
+
+    def found():
+        return sorted(f for f in (ROOT / "build").glob("WebIDE-*.unsigned.modl")
+                      if f.name.endswith("-ignition2027.unsigned.modl") == for2027)
+    if not found():
+        run(ROOT / "gradlew", "--no-daemon", "zipModule", "-x", "test", *(["-Ptarget2027"] if for2027 else []))
+    files = found()
+    if len(files) != 1:
+        name = "WebIDE-*-ignition2027.unsigned.modl" if for2027 else "WebIDE-*.unsigned.modl (not -ignition2027)"
+        raise SystemExit(f"expected one {name} in build/, found {len(files)}: remove stale ones")
+    return files[0]
 
 
 def main(argv):

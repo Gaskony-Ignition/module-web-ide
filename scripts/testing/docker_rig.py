@@ -3,6 +3,15 @@
 
     python docker_rig.py up path/to/WebIDE-x.y.z.unsigned.modl   # gateway + Postgres + config.local.json
     python docker_rig.py down                                    # remove both containers and the network
+    python docker_rig.py refuse path/to/<the other version's file> # the gateway must refuse it
+
+Two files per release: WebIDE-x.y.z.modl for Ignition 8.3 and WebIDE-x.y.z-ignition2027.modl for 2027
+(./gradlew build -Ptarget2027). IGNITION_IMAGE picks the gateway (default 8.3.10; a 2027 image is
+inductiveautomation/ignition:2027.2.0-beta4). `up` refuses a file whose module.xml requires another major
+than the image, before a container starts. `refuse` is the opposite check: it needs the other version's
+file, installs it the same way, and passes only if the gateway logs `Module "Web IDE" requires Ignition
+... and is not compatible with Ignition ...` and the module's page does not answer; then it removes the
+container.
 
 `up` does what a person would do by hand, headlessly:
 
@@ -42,6 +51,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.error
 import urllib.request
 import xml.etree.ElementTree as ET
 import zipfile
@@ -61,6 +71,29 @@ MY_IMAGE = os.environ.get("MYSQL_IMAGE", "mysql:8.4")
 NET = f"qbnet-{NAME}"
 URL = f"http://localhost:{PORT}"
 CONFIG = HERE / "config.local.json"
+
+
+def is_2027(image=IMAGE):
+    return re.search(r":2027\.", image) is not None
+
+
+def required_major(modl: Path) -> str:
+    """The major version a .modl requires ("8" or "2027"), from its module.xml."""
+    with zipfile.ZipFile(modl) as z:
+        root = ET.fromstring(z.read("module.xml"))
+    v = (root.findtext("./module/requiredIgnitionVersion") or root.findtext("requiredIgnitionVersion") or "").strip()
+    if not v:
+        raise SystemExit(f"{modl.name}: module.xml names no requiredIgnitionVersion")
+    return v.split(".")[0]
+
+
+def check_major(modl: Path, wrong: bool = False):
+    """SystemExit unless the file is for this image's version (or, for `refuse`, for the other one)."""
+    want = "2027" if is_2027() != wrong else "8"
+    got = required_major(modl)
+    if got != want:
+        raise SystemExit(f"{modl.name} requires Ignition {got}.x but this run needs the file for "
+                         f"{'2027' if want == '2027' else '8.3'} on {IMAGE}{' (refusal run)' if wrong else ''}")
 
 
 def sh(*args, check=True, **kw):
@@ -196,11 +229,54 @@ def up(modl: Path, signed: bool = False):
         _up(modl, signed, Path(scratch))
 
 
-def _up(modl: Path, signed: bool, tmp: Path):
+REFUSAL = re.compile(r'Module "Web IDE" requires Ignition .*?is not compatible with Ignition [^\n]*?(?=\s*$)', re.M)
+
+
+def refused():
+    """After the restart with the other version's file: the log line that says so, and no module page.
+    An unsigned file still holds the gateway at the commissioning page's Trust step first; the version
+    check runs when the modules load, after it."""
+    until(lambda s: s.get("state") == "RUNNING", "RUNNING after the restart")
+    time.sleep(5)
+    if status().get("details") == "COMMISSIONING":
+        commission()
+    seen = None
+    end = time.time() + 300
+    while time.time() < end and seen is None:
+        logs = subprocess.run(["docker", "logs", NAME], capture_output=True, text=True, timeout=60)
+        seen = REFUSAL.search(logs.stdout + logs.stderr)
+        if seen is None:
+            time.sleep(3)
+    if seen is None:
+        raise SystemExit(f"FAIL refusal: {IMAGE} logged no 'Module \"Web IDE\" requires Ignition ... not compatible' in 300 s")
+    until(lambda s: s.get("state") == "RUNNING", "RUNNING after the refused install")
+    try:
+        code = urllib.request.urlopen(f"{URL}/data/scriptide/", timeout=10).status
+    except urllib.error.HTTPError as e:
+        code = e.code
+    except Exception:  # noqa: BLE001 - no answer at all is also "not served"
+        code = None
+    line = seen.group(0)
+    if code == 200:
+        raise SystemExit(f"FAIL refusal: the gateway logged {line!r} but /data/scriptide/ answers 200")
+    print(f"PASS refusal on {IMAGE}: {line} (/data/scriptide/ answers {code})")
+
+
+def refuse(modl: Path, signed: bool = False):
+    try:
+        with tempfile.TemporaryDirectory(prefix="scriptide-rig-") as scratch:
+            _up(modl, signed, Path(scratch), refuse=True)
+    finally:
+        if not os.environ.get("DOCKER_RIG_KEEP"):
+            down()
+
+
+def _up(modl: Path, signed: bool, tmp: Path, refuse: bool = False):
     if signed:
         signed_entry(modl, "")   # refuse a missing, empty or unsigned file before anything starts
     if not modl.is_file():
         raise SystemExit(f"{modl} not found: build it with ./gradlew zipModule")
+    check_major(modl, wrong=refuse)   # the wrong version's file is refused before a container exists
     down()
     admin_pw = secrets.token_urlsafe(15)
     pg_pw = secrets.token_urlsafe(18)
@@ -237,6 +313,8 @@ def _up(modl: Path, signed: bool, tmp: Path):
        f"{HOME}/user-lib/modules", f"{HOME}/data/modules.json", f"{HOME}/data/projects",
        f"{HOME}/data/modules")
     sh("docker", "restart", NAME)
+    if refuse:
+        return refused()
     if signed:
         # No commissioning page: a certFingerprint in modules.json is the trust. A gateway that stops at
         # commissioning instead did not accept it, and that is a failure, not a step to click through.
@@ -308,6 +386,9 @@ if __name__ == "__main__":
         raise SystemExit("SI_SIGNED_MODL names the module of a release run: give no file as well")
     elif len(sys.argv) >= 3 and sys.argv[1] == "up":
         up(Path(sys.argv[2]))
+    elif len(sys.argv) == 3 and sys.argv[1] == "refuse":
+        modl = Path(sys.argv[2])
+        refuse(modl, signed=modl.is_file() and "certificates.p7b" in zipfile.ZipFile(modl).namelist())
     elif len(sys.argv) == 2 and sys.argv[1] == "down":
         down()
     else:

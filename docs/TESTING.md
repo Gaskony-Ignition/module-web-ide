@@ -34,6 +34,43 @@ fails if there is none. It is wired into `check`, and `:gateway:test` excludes t
 skip quietly. It asserts no Jython, Jetty, servlet API, SLF4J or Ignition class is packaged, that the SPA is
 in the jar and that both Jython test-harness resources are.
 
+## Two files: 8.3 and 2027
+
+Ignition 2027 is a beta (pre-release) from Inductive Automation, and the 2027 file is tested on
+2027.2.0-beta4 only. `./gradlew build` builds the 8.3 file (`WebIDE-<version>.modl`, requires Ignition
+8.3.0); `./gradlew build -Ptarget2027` builds the 2027 file (`WebIDE-<version>-ignition2027.modl`, requires
+2027.2.0); `-Ptarget2027=false` builds the 8.3 file. Same source and bytecode (8.3 SDK, Java 17); only
+`module.xml`'s `requiredIgnitionVersion` and the file name differ. A gateway refuses a module whose required
+version is another major, so each file is tested on its own version, one gateway at a time:
+
+```bash
+python scripts/testing/run_live.py                                                          # 8.3.10, the 8.3 file
+IGNITION_IMAGE=inductiveautomation/ignition:2027.2.0-beta4 python scripts/testing/run_live.py # 2027, the 2027 file
+```
+
+`IGNITION_IMAGE` picks the gateway (default `inductiveautomation/ignition:8.3.10`). `run_live.py` picks the
+unsigned file for that version by exact name (`WebIDE-<version>.unsigned.modl`, or
+`WebIDE-<version>-ignition2027.unsigned.modl` for a 2027 image: a glob of `WebIDE-*.unsigned.modl` matches
+both), and `docker_rig.py up` refuses, before a container starts, a file whose `module.xml` requires another
+major than the image. The Suites rows `live-release` and `live-release-2027` are the signed runs of each.
+
+Each gateway must also refuse the other version's file:
+
+```bash
+python scripts/testing/docker_rig.py refuse build/WebIDE-<version>-ignition2027.unsigned.modl                     # 8.3.10
+IGNITION_IMAGE=inductiveautomation/ignition:2027.2.0-beta4 \
+  python scripts/testing/docker_rig.py refuse build/WebIDE-<version>.unsigned.modl                                # 2027
+```
+
+`refuse` installs the file the same way, clicks through commissioning, and passes only if the gateway logs
+`Module "Web IDE" requires Ignition ... and is not compatible with Ignition ...` and `/data/scriptide/` does not
+answer 200; it then removes the container.
+
+The source also compiles against IA's 2027 SDK (`2027.2.0-beta1`, which needs JDK 25: set `ignition` in
+`gradle/libs.versions.toml` and the toolchains to 25). That is a manual check, not part of the build; the
+shipped bytecode stays on the 8.3 SDK and Java 17. On 2027 the gateway UI is under `/app/...` and login is two
+steps; the harness's login, commissioning and module checks work on both versions unchanged.
+
 ## Live suites
 
 Each script logs in to a real gateway with Playwright at a 1366x640 viewport and drives it (every suite at 1366x640; only the login helpers use a larger window). **One command**, with
@@ -43,7 +80,8 @@ only Docker and Python (the module must be built first: `./gradlew zipModule`, w
 python scripts/testing/run_live.py                 # every suite, then check_inventory.py, then clean up
 python scripts/testing/run_live.py shell console   # chosen suites only (short names or file names; deploy_gate always runs first; an unknown name stops the run)
 python scripts/testing/run_live.py --keep          # leave the gateway running to look at it
-SI_SIGNED_MODL="$(echo build/WebIDE-*[0-9].modl)" python3 scripts/testing/run_live.py   # release run on the signed file (below)
+IGNITION_IMAGE=inductiveautomation/ignition:2027.2.0-beta4 python scripts/testing/run_live.py   # the same on 2027 with the 2027 file
+SI_SIGNED_MODL=$PWD/build/WebIDE-<version>.modl python3 scripts/testing/run_live.py   # release run on the signed file (below; the Suites rows pick it by name)
 ```
 
 It makes `scripts/testing/.venv` with Playwright and Chromium on first use, runs `docker_rig.py up` (below),
@@ -432,7 +470,8 @@ Run from the repo root. Each needs the gateway setup above. `modules/test-mark.s
 | live-editor-library | `SI_GATEWAY_CONFIG=$PWD/scripts/testing/config.local.json PLAYWRIGHT_BROWSERS_PATH=$HOME/.cache/ms-playwright scripts/testing/.venv/bin/python scripts/testing/validate_editor_library.py` |
 | live-editor-buffer | `SI_GATEWAY_CONFIG=$PWD/scripts/testing/config.local.json PLAYWRIGHT_BROWSERS_PATH=$HOME/.cache/ms-playwright scripts/testing/.venv/bin/python scripts/testing/validate_editor_buffer.py` |
 | live-query-browser-mysql | `SI_GATEWAY_CONFIG=$PWD/scripts/testing/config.local.json PLAYWRIGHT_BROWSERS_PATH=$HOME/.cache/ms-playwright scripts/testing/.venv/bin/python scripts/testing/validate_query_browser_mysql.py` |
-| live-release | `SI_SIGNED_MODL="$(echo build/WebIDE-*[0-9].modl)" python3 scripts/testing/run_live.py` |
+| live-release | `bash -O extglob -c 'f=(build/WebIDE-!(*.unsigned|*-ignition2027).modl); [ ${#f[@]} -eq 1 ] && [ -f "${f[0]}" ] || { echo "need exactly one signed WebIDE-<version>.modl in build/" >&2; exit 1; }; SI_SIGNED_MODL="${f[0]}" python3 scripts/testing/run_live.py'` |
+| live-release-2027 | `bash -O extglob -c 'f=(build/WebIDE-!(*.unsigned)-ignition2027.modl); [ ${#f[@]} -eq 1 ] && [ -f "${f[0]}" ] || { echo "need exactly one signed WebIDE-<version>-ignition2027.modl in build/" >&2; exit 1; }; SI_SIGNED_MODL="${f[0]}" IGNITION_IMAGE=inductiveautomation/ignition:2027.2.0-beta4 python3 scripts/testing/run_live.py'` |
 
 ### Controls by label
 
@@ -508,9 +547,13 @@ a time; `DOCKER_RIG_NAME` and `DOCKER_RIG_PORT` change the names and the port.
 
 ### Release run on the signed file
 
-`live-release` is `run_live.py` on the signed build: every suite and the inventory check, on a gateway that
-loads only signed modules. `SI_SIGNED_MODL` names the file (the Suites row finds the one `WebIDE-<version>.modl`
-in `build/`, so no version is written there). Set at all, it makes the run a release run:
+`live-release` is `run_live.py` on the signed 8.3 build on 8.3.10, and `live-release-2027` the same on the
+signed 2027 build on 2027.2.0-beta4: every suite and the inventory check, on a gateway that loads only signed
+modules. `SI_SIGNED_MODL` names the file. Each Suites row finds its file by exact name in `build/`
+(`WebIDE-<version>.modl`, `WebIDE-<version>-ignition2027.modl`, never the `.unsigned` twins), so no version is
+written there, and stops with exit 1 unless exactly one such file is there. Build both and run the rows one
+after the other: each starts its own gateway. On 2027 a `certFingerprint` already in `modules.json` skips the
+quarantine of a module whose certificate is not yet trusted, so the same install route serves both. Set at all, it makes the run a release run:
 
 - it refuses a missing or empty file, and a `.modl` without `certificates.p7b` and `signatures.properties`
   (the unsigned build is refused, not installed). An empty value, a glob that matched nothing, is refused too;

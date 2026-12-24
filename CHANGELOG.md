@@ -2,6 +2,28 @@
 
 All notable changes to this module (Script IDE until 1.28.0). Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [Unreleased]
+
+### Added
+- **A file for the Ignition 2027 beta.** The same code builds two files: `WebIDE-<version>.modl` is for Ignition 8.3
+  (required version 8.3.0, unchanged) and `WebIDE-<version>-ignition2027.modl` is for Ignition 2027 (required version
+  2027.2.0). `./gradlew build -Ptarget2027` builds the 2027 file; `-Ptarget2027=false` and no flag build the 8.3 file.
+  Ignition 2027 is a beta (pre-release) from Inductive Automation: the 2027 file is tested on 2027.2.0-beta4 only and
+  may need rebuilding for the final 2027 release. A gateway refuses the other version's file. The live suite runs on
+  2027.2.0-beta4 with the 2027 file (`live-release-2027` in `docs/TESTING.md`), and `docker_rig.py refuse` checks
+  each gateway refuses the other file.
+
+### Fixed
+- On Ignition 2027, writing a tag answered 502 although the write landed (`writeAsync` gives `WriteResult` records
+  there, not `QualityCode`); opening, editing, saving, renaming, moving and exporting a tag's configuration failed
+  (`getTagConfigsAsync` takes a `TagConfigQuery` there); the Designer XML export answered 501 (`TagExport.exportTags`
+  takes a `SecurityContext` there). Each now uses whichever form the gateway has; 8.3 is unchanged.
+
+### Changed
+- `run_live.py` picks the unsigned file for the gateway's version by exact name, and `docker_rig.py up` refuses a file
+  that requires another major than the image. The `live-release` row no longer matches the 2027 file
+  (`WebIDE-*[0-9].modl` did).
+
 ## [2.1.0] — 2026-12-23
 
 The UI review's fixes (GAS-455), done on an unattended run. Items that were not finished are listed at the end.

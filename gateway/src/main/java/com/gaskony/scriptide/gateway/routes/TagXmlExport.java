@@ -1,5 +1,6 @@
 package com.gaskony.scriptide.gateway.routes;
 
+import com.inductiveautomation.ignition.common.tags.model.SecurityContext;
 import com.inductiveautomation.ignition.common.tags.model.TagPath;
 import com.inductiveautomation.ignition.common.tags.model.TagProvider;
 
@@ -41,12 +42,22 @@ final class TagXmlExport {
         Class<?> function1;
         Method method;
         Object instance;
+        boolean withContext = false;
         try {
             ClassLoader loader = TagPath.class.getClassLoader();
             exporter = Class.forName(EXPORT_CLASS, true, loader);
             function1 = Class.forName(FUNCTION1, true, loader);
-            method = exporter.getMethod("exportTags", List.class, boolean.class, String.class, boolean.class,
-                function1, java.io.OutputStream.class);
+            Method found;
+            try {
+                found = exporter.getMethod("exportTags", List.class, boolean.class, String.class, boolean.class,
+                    function1, java.io.OutputStream.class);
+            } catch (NoSuchMethodException eightThree) {
+                // 2027 added a SecurityContext before the provider lookup.
+                found = exporter.getMethod("exportTags", List.class, boolean.class, String.class, boolean.class,
+                    SecurityContext.class, function1, java.io.OutputStream.class);
+                withContext = true;
+            }
+            method = found;
             instance = exporter.getDeclaredConstructor().newInstance();
         } catch (ReflectiveOperationException | LinkageError e) {
             throw new Unavailable("TagExport not reachable", e);
@@ -56,7 +67,9 @@ final class TagXmlExport {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         Object result;
         try {
-            result = method.invoke(instance, paths, true, "xml", true, lookup, out);
+            result = withContext
+                ? method.invoke(instance, paths, true, "xml", true, SecurityContext.systemContext(), lookup, out)
+                : method.invoke(instance, paths, true, "xml", true, lookup, out);
         } catch (InvocationTargetException e) {
             Throwable cause = e.getCause();
             throw cause instanceof Exception ex ? ex : e;

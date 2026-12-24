@@ -21,8 +21,12 @@ allprojects {
     group = "com.gaskony"
 }
 
+// Two files per release from the same code and jars. The default build is the Ignition 8.3 file; -Ptarget2027 builds
+// the Ignition 2027 file (-Ptarget2027=false does not). A gateway refuses a module whose required version is another major.
+val target2027 = providers.gradleProperty("target2027").map { it != "false" }.getOrElse(false)
+
 ignitionModule {
-    fileName.set("WebIDE-${project.version}")
+    fileName.set("WebIDE-${project.version}" + (if (target2027) "-ignition2027" else ""))
     name.set("Web IDE")
     id.set("com.gaskony.scriptide")
     moduleVersion.set(project.version.toString())
@@ -32,7 +36,7 @@ ignitionModule {
             "running gateway, live error checking, project-wide navigation, and a script " +
             "console that runs on the Gateway."
     )
-    requiredIgnitionVersion.set("8.3.0")
+    requiredIgnitionVersion.set(if (target2027) "2027.2.0" else "8.3.0")
     freeModule.set(true)
 
     // Gateway-scope only — the IDE is a standalone browser SPA, not a Designer
