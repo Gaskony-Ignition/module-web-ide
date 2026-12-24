@@ -51,6 +51,9 @@ requires `deploy_gate.py` to print PASS before it goes on, runs the suites, and 
 status is 0 only if every suite and the inventory check passed. The suites create the fixtures they destroy and
 clear their own first.
 
+At 2.1.0 a full run is 16 suites plus the inventory check and records 1011 checks (`validate_flows.py` 28 of them),
+on `inductiveautomation/ignition:8.3.10` with the unsigned module.
+
 To use a gateway you already have instead, copy `scripts/testing/config.local.json.template` to
 `scripts/testing/config.local.json` and fill in the gateway URL, container name and an Administrator login, install
 the module (`install_via_webui.py` for a signed one) and confirm `deploy_gate.py` prints PASS. The rest of this
