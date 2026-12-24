@@ -337,7 +337,5 @@ killed.
 ## Reporting
 
 **Do not report a vulnerability in a public Issue.** An Issue is visible to everyone before a fix
-exists. Private vulnerability reporting (the Security tab, "Report a vulnerability") is **not yet
-enabled** on this repository; the owner has to switch it on in Settings under Code security. Until it
-is, open an Issue that says only that you have a security report and asks for a private way to send
-it, with no details of the problem, and expect a reply there.
+exists. Use private vulnerability reporting: on the repository's Security tab, choose "Report a
+vulnerability". The report goes to the owner only.
