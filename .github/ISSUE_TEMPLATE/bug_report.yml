@@ -1,0 +1,38 @@
+name: Bug report
+description: Something in the module does not work as expected
+labels: [bug]
+body:
+  - type: input
+    id: ignition-version
+    attributes:
+      label: Ignition version
+      placeholder: "8.3.10"
+    validations:
+      required: true
+  - type: input
+    id: module-version
+    attributes:
+      label: Module version
+      placeholder: "from Config > Modules"
+    validations:
+      required: true
+  - type: dropdown
+    id: edition
+    attributes:
+      label: Ignition edition
+      options: [Standard, Edge, Maker, Cloud Edition, Other]
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: What you did, what you expected, what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Relevant gateway or Designer log lines. Remove passwords, tokens and hostnames you do not want public.
+      render: text
