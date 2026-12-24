@@ -2,31 +2,25 @@
 
 All notable changes to this module (Script IDE until 1.28.0). Format follows [Keep a Changelog](https://keepachangelog.com/).
 
-## [Unreleased]
+## [2.1.0] — 2026-12-24
 
-### Added
+The UI review's fixes (GAS-455), the test fixes of GAS-456, and a second file for the Ignition 2027 beta (GAS-459). Each release from 2.1.0 carries both files: `WebIDE-2.1.0.modl` for Ignition 8.3 and `WebIDE-2.1.0-ignition2027.modl` for Ignition 2027. Done on unattended runs. Items that were not finished are listed at the end.
+
+**A second file, for Ignition 2027 (GAS-459)**
 - **A file for the Ignition 2027 beta.** The same code builds two files: `WebIDE-<version>.modl` is for Ignition 8.3
   (required version 8.3.0, unchanged) and `WebIDE-<version>-ignition2027.modl` is for Ignition 2027 (required version
   2027.2.0). `./gradlew build -Ptarget2027` builds the 2027 file; `-Ptarget2027=false` and no flag build the 8.3 file.
   Ignition 2027 is a beta (pre-release) from Inductive Automation: the 2027 file is tested on 2027.2.0-beta4 only and
   may need rebuilding for the final 2027 release. A gateway refuses the other version's file. The live suite runs on
-  2027.2.0-beta4 with the 2027 file (`live-release-2027` in `docs/TESTING.md`), and `docker_rig.py refuse` checks
+  2027.2.0-beta4 with the 2027 file (`live-release-2027` in `docs/TESTING.md`; every inventory row names it), and `docker_rig.py refuse` checks
   each gateway refuses the other file.
-
-### Fixed
 - On Ignition 2027, writing a tag answered 502 although the write landed (`writeAsync` gives `WriteResult` records
   there, not `QualityCode`); opening, editing, saving, renaming, moving and exporting a tag's configuration failed
   (`getTagConfigsAsync` takes a `TagConfigQuery` there); the Designer XML export answered 501 (`TagExport.exportTags`
   takes a `SecurityContext` there). Each now uses whichever form the gateway has; 8.3 is unchanged.
-
-### Changed
 - `run_live.py` picks the unsigned file for the gateway's version by exact name, and `docker_rig.py up` refuses a file
   that requires another major than the image. The `live-release` row no longer matches the 2027 file
   (`WebIDE-*[0-9].modl` did).
-
-## [2.1.0] — 2026-12-23
-
-The UI review's fixes (GAS-455), done on an unattended run. Items that were not finished are listed at the end.
 
 **Which gateway, before anything runs**
 - The header names the gateway (its system name) and an optional site label. Two new policy keys: `com.gaskony.scriptide.environment.label` and `com.gaskony.scriptide.environment.production`. A gateway marked production asks once per browser session, before the first run, query or shell, whether you mean to act on it. The Run buttons name the gateway in their titles, and the terminal tab shows the shell's user and how it was elevated. The session route returns `gatewayName`, `environment` and `production`; the terminal `opened` frame returns `shellUser` and `elevation`.
@@ -89,6 +83,8 @@ The call-sites bar check fails now and then, on first runs and on re-runs alike:
 **Review 5 (64689ad):** a save of a script and its settings together that hits the same race (its body lands, and the answer carries no signature because another user's save reached the gateway meanwhile) still does not send the settings, and now says so: "Saved …, but not its settings: the script changed on the gateway while it was saving, so the settings were not saved." The two parse-check notices and this one each have a flows check (the verdict held 1.5 s, then 13 s past the save's 10 s wait; a second session writing inside the Update script's 3 s window); each break (that notice removed, its own build) fails only its own check, 27 of 28. Unsigned `clean build`: 789 Java tests (4 skipped), Vitest 1204 passed (2 skipped). The full live suite on `inductiveautomation/ignition:8.3.10` passed twice from fresh gateways: 17 of 17, 1011 checks, 0 failed, the same check names both times. The README screenshots were retaken at the new UI commit.
 
 **GAS-456 (old review, two findings):** `:gateway:test` no longer comes near "Java heap space": the zip-bomb test held twenty separate 7 MB arrays where one shared array gives the same archive, and the test worker's peak old generation fell from 297-411 MB to 52-161 MB of Gradle's 512 MB default (five runs each; the live set after a full GC is ~50 MB, so there was no leak). `GitProbeTest`'s two-files-one-mark test moves its same-length rewrites' mtimes on, as `GitStatusRegistryTest` does (it failed once in ~36 runs, racy git). The npm install finding was already fixed: `:web:npmInstall` runs `npm ci` with `package.json` and `package-lock.json` as inputs, and a lockfile-only change re-ran it and installed the lockfile's Vite and TypeScript.
+
+**Release branch (2.1.0, both files):** GAS-455, GAS-456 and GAS-459 merged with no change beyond what they held. Unsigned `./gradlew clean build`: 790 Java tests (4 skipped), Vitest 1204 passed (2 skipped); `./gradlew build -Ptarget2027` the same Vitest count (the Java test task was up to date: same code). The full live suite passed once on `inductiveautomation/ignition:8.3.10` with `WebIDE-2.1.0.unsigned.modl` and once on `inductiveautomation/ignition:2027.2.0-beta4` with `WebIDE-2.1.0-ignition2027.unsigned.modl`: 17 of 17 each, 1011 checks, 0 failed, the same check names. `docker_rig.py refuse` passed both ways: 8.3.10 logged that the 2027 file requires 2027.2.0 and 2027.2.0-beta4 that the 8.3 file requires 8.3.0, and `/data/scriptide/` answered 404 on each. The signed runs (`live-release`, `live-release-2027`) have not run: they need the release keystore.
 
 **Still not done:** folder rename for script packages; the missing live check of a Stop landing in the flush on every shape; a release run on the shared signing certificate.
 

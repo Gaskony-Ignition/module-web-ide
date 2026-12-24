@@ -8,7 +8,7 @@ gateway or the browser the row names.
 ## Unit suites
 
 ```bash
-./gradlew --no-daemon :gateway:test      # Java: 789 tests at 2.1.0, 4 skipped
+./gradlew --no-daemon :gateway:test      # Java: 790 tests at 2.1.0, 4 skipped
 ./gradlew --no-daemon :web:frontendTest  # Vitest on the real Vite 8 / TypeScript 7 tree
 ./gradlew --no-daemon :gateway:verifyPackaging   # opens the built .modl
 ./gradlew --no-daemon clean build        # all of the above, plus Checkstyle and SpotBugs
@@ -36,8 +36,8 @@ in the jar and that both Jython test-harness resources are.
 
 ## Two files: 8.3 and 2027
 
-Ignition 2027 is a beta (pre-release) from Inductive Automation, and the 2027 file is tested on
-2027.2.0-beta4 only. `./gradlew build` builds the 8.3 file (`WebIDE-<version>.modl`, requires Ignition
+Each release from 2.1.0 carries both files. Ignition 2027 is a beta (pre-release) from Inductive Automation,
+and the 2027 file is tested on 2027.2.0-beta4 only. `./gradlew build` builds the 8.3 file (`WebIDE-<version>.modl`, requires Ignition
 8.3.0); `./gradlew build -Ptarget2027` builds the 2027 file (`WebIDE-<version>-ignition2027.modl`, requires
 2027.2.0); `-Ptarget2027=false` builds the 8.3 file. Same source and bytecode (8.3 SDK, Java 17); only
 `module.xml`'s `requiredIgnitionVersion` and the file name differ. A gateway refuses a module whose required
@@ -53,6 +53,9 @@ unsigned file for that version by exact name (`WebIDE-<version>.unsigned.modl`, 
 `WebIDE-<version>-ignition2027.unsigned.modl` for a 2027 image: a glob of `WebIDE-*.unsigned.modl` matches
 both), and `docker_rig.py up` refuses, before a container starts, a file whose `module.xml` requires another
 major than the image. The Suites rows `live-release` and `live-release-2027` are the signed runs of each.
+Every inventory row names two suites: its 8.3 suite (`live-tag-editor` and so on, run against an 8.3.10
+gateway) and `live-release-2027`, the whole run on 2027.2.0-beta4 with the signed 2027 file. Every action is
+covered on both versions, and `modules/test-gate.sh` needs a pass of each for HEAD.
 
 Each gateway must also refuse the other version's file:
 
@@ -90,7 +93,8 @@ status is 0 only if every suite and the inventory check passed. The suites creat
 clear their own first.
 
 At 2.1.0 a full run is 16 suites plus the inventory check and records 1011 checks (`validate_flows.py` 28 of them),
-on `inductiveautomation/ignition:8.3.10` with the unsigned module.
+on `inductiveautomation/ignition:8.3.10` with the unsigned 8.3 file and on `inductiveautomation/ignition:2027.2.0-beta4`
+with the unsigned 2027 file: the same check names on both.
 
 To use a gateway you already have instead, copy `scripts/testing/config.local.json.template` to
 `scripts/testing/config.local.json` and fill in the gateway URL, container name and an Administrator login, install
@@ -143,310 +147,312 @@ the result.
 
 ## Action inventory
 
+*Suite* names the 8.3 suite that holds the check and `live-release-2027`, the same check on Ignition 2027.
+
 | Action | Surface | Test | Suite |
 | --- | --- | --- | --- |
-| Gateway Home tile "Web IDE" (click) | Gateway home page | `scripts/testing/deploy_gate.py`, TILE: one new tab at /data/scriptide/, Gateway tab back on Home | live-deploy-gate |
-| Gateway Home tile with the pop-up refused | Gateway home page | `scripts/testing/deploy_gate.py`, TILE-BLOCKED: Gateway tab stays, "Open Web IDE" link shown (the block is simulated: Playwright's Chromium does not block pop-ups) | live-deploy-gate |
-| Gateway Home tile with a real browser pop-up blocker (Chrome) | Gateway home page | `scripts/testing/validate_workbench.py`, Home tile, real pop-up blocker: Chrome's own blocker (channel chromium, Playwright's --disable-popup-blocking removed) refuses the render-time window.open, the Gateway tab stays and the "Open Web IDE" link opens the IDE | live-workbench |
-| GET /api/auth/session | Gateway REST | `scripts/testing/deploy_gate.py`, AUTH | live-deploy-gate |
-| GET /api/projects | Gateway REST | `scripts/testing/validate_query_browser.py`, Console: the project picker actually switches which project a run uses | live-query-browser |
-| GET /api/scripts | Gateway REST | `scripts/testing/validate_editor_library.py`, picker: switching project loads that project's listing | live-editor-library |
-| GET /api/scripts/content/:path | Gateway REST | `scripts/testing/validate_editor_library.py`, tree: GET /api/scripts/content/:path returns the script's exact source | live-editor-library |
-| POST /api/scripts/content/:path | Gateway REST | `scripts/testing/validate_p1_p2.py`, P1 byte-identical | live-p1-p2 |
-| DELETE /api/scripts/content/:path | Gateway REST | `scripts/testing/validate_editor_library.py`, tree: DELETE /api/scripts/content/:path answers ok and names the path | live-editor-library |
-| GET /api/scripts/attributes/:path | Gateway REST | `scripts/testing/validate_editor_library.py`, settings: GET /api/scripts/attributes reports the editable hintScope | live-editor-library |
-| POST /api/scripts/attributes/:path | Gateway REST | `scripts/testing/validate_editor_library.py`, settings: POST /api/scripts/attributes accepts the change | live-editor-library |
-| POST /api/scripts/rename | Gateway REST | `scripts/testing/validate_editor_library.py`, rename: POST /api/scripts/rename moves the script | live-editor-library |
-| GET /api/scripts/inherited/:path | Gateway REST | `scripts/testing/validate_editor_library.py`, compare: GET /api/scripts/inherited returns the parent's source and names the parent | live-editor-library |
-| POST /api/scripts/organise-imports | Gateway REST | `scripts/testing/validate_editor_buffer.py`, organise: POST /api/scripts/organise-imports drops the unused and duplicate imports | live-editor-buffer |
-| GET /api/webdev/config/:path | Gateway REST | `scripts/testing/validate_web_dev.py`, GET /api/webdev/config/:path: returns the saved per-method settings and a signature | live-web-dev |
-| POST /api/webdev/config/:path | Gateway REST | `scripts/testing/validate_web_dev.py`, POST /api/webdev/config/:path: Save doGet writes config.json, and the gateway then serves the endpoint | live-web-dev |
-| GET /api/named-queries | Gateway REST | `scripts/testing/validate_named_queries.py`, GET /api/named-queries: the listing carries the new query and its folders | live-named-queries |
-| GET /api/named-queries/content/:path | Gateway REST | `scripts/testing/validate_named_queries.py`, GET /api/named-queries/content/:path: opening a query returns the SQL that is on disk | live-named-queries |
-| POST /api/named-queries/content/:path | Gateway REST | `scripts/testing/validate_query_browser.py`, C: the named query's SQL on disk matches exactly what was typed | live-query-browser |
-| DELETE /api/named-queries/content/:path | Gateway REST | `scripts/testing/validate_query_browser.py`, C: the saved query is deleted afterward | live-query-browser |
-| GET /api/named-queries/settings/:path | Gateway REST | `scripts/testing/validate_query_browser.py`, C: the CHOSEN query type (not just the sql) reached disk in one write | live-query-browser |
-| POST /api/named-queries/settings/:path | Gateway REST | `scripts/testing/validate_named_queries.py`, POST /api/named-queries/settings/:path: the save answered 200 with a new signature and the files hold the settings | live-named-queries |
-| POST /api/named-queries/rename | Gateway REST | `scripts/testing/validate_named_queries.py`, POST /api/named-queries/rename: the files move and the response names the destination | live-named-queries |
-| POST /api/named-queries/test | Gateway REST | `scripts/testing/validate_named_queries.py`, POST /api/named-queries/test: the response carries columns n, label and the row [42, 'hello'] | live-named-queries |
-| GET /api/db-queries/datasources | Gateway REST | `scripts/testing/validate_query_browser.py`, the filter box narrows the tree to matching table names (the UI section picks the datasource from the list this route fills) | live-query-browser |
-| GET /api/db-queries/tables | Gateway REST | `scripts/testing/validate_query_browser.py`, A: tables route reports the scratch schema's tables with schema+type | live-query-browser |
-| GET /api/db-queries/columns | Gateway REST | `scripts/testing/validate_query_browser.py`, clicking a column inserts its name at the cursor | live-query-browser |
-| POST /api/db-queries/run | Gateway REST | `scripts/testing/validate_query_browser.py`, DDL: CREATE TABLE | live-query-browser |
-| POST /api/db-queries/cancel | Gateway REST | `scripts/testing/validate_query_browser.py`, cancelling a running query answers ok:true | live-query-browser |
-| GET /api/db-queries/history | Gateway REST | `scripts/testing/validate_query_browser.py`, history includes a run from THIS suite | live-query-browser |
-| GET /api/tags/providers | Gateway REST | `scripts/testing/validate_tag_editor.py`, providers lists the default provider | live-tag-editor |
-| GET /api/tags/browse | Gateway REST | `scripts/testing/validate_tag_editor.py`, browse returns each child with name, hasChildren, objectType, dataType | live-tag-editor |
-| GET /api/tags/config | Gateway REST | `scripts/testing/validate_tag_editor.py`, config of a folder returns its recursive JSON | live-tag-editor |
-| POST /api/tags/read | Gateway REST | `scripts/testing/validate_tag_editor.py`, write then read back an Int4 | live-tag-editor |
-| POST /api/tags/write | Gateway REST | `scripts/testing/validate_tag_editor.py`, write then read back an Int4 | live-tag-editor |
-| POST /api/tags/create | Gateway REST | `scripts/testing/validate_tag_editor.py`, each new tag shows in the tree and opens in an editor tab (the New Tag menu items create through this route) | live-tag-editor |
-| POST /api/tags/delete | Gateway REST | `scripts/testing/validate_tag_editor.py`, delete removes several paths in one call | live-tag-editor |
-| GET /api/tags/edit | Gateway REST | `scripts/testing/validate_tag_editor.py`, edit of an atomic tag: local, resolved, 64-hex signature, tagType, not inherited, not a member | live-tag-editor |
-| POST /api/tags/save | Gateway REST | `scripts/testing/validate_tag_editor.py`, save writes the edited properties and returns the new signature | live-tag-editor |
-| POST /api/tags/model | Gateway REST | `scripts/testing/validate_tag_editor.py`, model returns descriptors with name, type, default, allowedValues, category, label | live-tag-editor |
-| POST /api/tags/rename | Gateway REST | `scripts/testing/validate_tag_editor.py`, rename moves the tag to its new name | live-tag-editor |
-| POST /api/tags/move | Gateway REST | `scripts/testing/validate_tag_editor.py`, move relocates the tag: gone from the source, present in the destination | live-tag-editor |
-| POST /api/tags/import | Gateway REST | `scripts/testing/validate_tag_editor.py`, import of an export recreates it, and re-exporting gives the same configuration (round trip) | live-tag-editor |
-| GET /api/tags/export | Gateway REST | `scripts/testing/validate_tag_editor.py`, export of one folder is its recursive config (not wrapped) | live-tag-editor |
-| GET /api/history | Gateway REST | `scripts/testing/validate_editor_library.py`, history: GET /api/history lists the versions this IDE saved, newest first | live-editor-library |
-| GET /api/history/content | Gateway REST | `scripts/testing/validate_editor_library.py`, history: GET /api/history/content returns the version's exact source | live-editor-library |
-| GET /api/runs | Gateway REST | `scripts/testing/validate_console.py`, run history: the list the dialog loads is this user's runs newest first with source, output and outcome | live-console |
-| GET /api/presence | Gateway REST | `scripts/testing/validate_editor_buffer.py`, presence: GET /api/presence reports both sessions, each with the script open | live-editor-buffer |
-| GET /api/git/status | Gateway REST | `scripts/testing/validate_editor_buffer.py`, git: GET /api/git/status reports the same repository and marks | live-editor-buffer |
-| GET /api/runtime/errors | Gateway REST | `scripts/testing/validate_workbench.py`, GET /api/runtime/errors: 200 with the warning grouped, level WARN, project in the message | live-workbench |
-| GET /api/scripts/export | Gateway REST | `scripts/testing/validate_workbench.py`, GET /api/scripts/export: 200, a zip, named after the project | live-workbench |
-| POST /api/scripts/import/inspect | Gateway REST | `scripts/testing/validate_workbench.py`, POST /api/scripts/import/inspect: answered 200 and the dialog lists alpha as existing and the view as not importable | live-workbench |
-| POST /api/scripts/import | Gateway REST | `scripts/testing/validate_workbench.py`, POST /api/scripts/import: 200 and the Perspective view was not written to the project | live-workbench |
-| GET /api/tests | Gateway REST | `scripts/testing/validate_tests_panel.py`, discovery lists the fixture module with its hooks, a @test function and a @skip test | live-tests-panel |
-| POST /api/tests/run | Gateway REST | `scripts/testing/validate_tests_panel.py`, Run all, Run one and a failing run return the gateway's per-test status and message; every decorator, assertion and mock has a passing and a failing case | live-tests-panel |
-| GET /* (SPA catch-all, served last) | Gateway REST | `scripts/testing/deploy_gate.py`, FRONTEND | live-deploy-gate |
-| ping channel: ping answers pong | WebSocket | `scripts/testing/deploy_gate.py`, SOCKET | live-deploy-gate |
-| lsp channel: initialize | WebSocket | `scripts/testing/validate_lsp.py`, P3 initialize | live-lsp |
-| lsp channel: initialized | WebSocket | `scripts/testing/validate_editor_buffer.py`, lsp: the client sends initialized after initialize | live-editor-buffer |
-| lsp channel: shutdown | WebSocket | `scripts/testing/validate_editor_buffer.py`, lsp wire: shutdown is answered with a null result and no error | live-editor-buffer |
-| lsp channel: exit | WebSocket | `scripts/testing/validate_editor_buffer.py`, lsp wire: after exit the channel still answers requests | live-editor-buffer |
-| lsp channel: textDocument/didOpen | WebSocket | `scripts/testing/validate_lsp.py`, P5 a real syntax error IS flagged | live-lsp |
-| lsp channel: textDocument/didChange | WebSocket | `scripts/testing/validate_lsp.py`, P3 completion from the running gateway | live-lsp |
-| lsp channel: textDocument/didClose | WebSocket | `scripts/testing/validate_editor_buffer.py`, lsp: closing a tab sends didClose for its document; lsp wire: after didClose the server has forgotten the document and offers nothing | live-editor-buffer |
-| lsp channel: textDocument/didSave | WebSocket | `scripts/testing/validate_editor_buffer.py`, lsp: saving sends didSave for that document | live-editor-buffer |
-| lsp channel: textDocument/completion | WebSocket | `scripts/testing/validate_lsp.py`, P3 completion from the running gateway | live-lsp |
-| lsp channel: completionItem/resolve | WebSocket | `scripts/testing/validate_editor_buffer.py`, lsp: showing the highlighted item sends completionItem/resolve and gets documentation back | live-editor-buffer |
-| lsp channel: textDocument/hover | WebSocket | `scripts/testing/validate_editor_buffer.py`, hover: documentation appears for the word under the pointer and matches the gateway's reply | live-editor-buffer |
-| lsp channel: textDocument/signatureHelp | WebSocket | `scripts/testing/validate_lsp.py`, P3 signature help | live-lsp |
-| lsp channel: textDocument/definition | WebSocket | `scripts/testing/validate_editor_buffer.py`, definition: F12 asks the gateway where the name is defined | live-editor-buffer |
-| lsp channel: textDocument/documentSymbol | WebSocket | `scripts/testing/validate_lsp.py`, P4 outline survives a half-typed line | live-lsp |
-| lsp channel: workspace/symbol | WebSocket | `scripts/testing/validate_lsp.py`, P4 workspace symbol search | live-lsp |
-| lsp channel: scriptide/searchText | WebSocket | `scripts/testing/validate_lsp.py`, P6 cross-file text search | live-lsp |
-| lsp channel: scriptide/unusedSymbols | WebSocket | `scripts/testing/validate_editor_buffer.py`, unused: the gateway reports library functions nothing calls | live-editor-buffer |
-| lsp channel: scriptide/references | WebSocket | `scripts/testing/validate_editor_buffer.py`, references: Shift+F12 asks the gateway for the name's references | live-editor-buffer |
-| term channel: open | WebSocket | `scripts/testing/validate_terminal.py`, open frame sends the size and the gateway answers opened with a pty | live-terminal |
-| term channel: input | WebSocket | `scripts/testing/validate_terminal.py`, typed commands reach the real shell and its output comes back | live-terminal |
-| term channel: resize | WebSocket | `scripts/testing/validate_terminal.py`, the shell's own `stty size` equals the last resize frame | live-terminal |
-| term channel: close | WebSocket | `scripts/testing/validate_terminal.py`, New terminal sends close and the old shell's process is gone from the container | live-terminal |
-| exec channel: run | WebSocket | `scripts/testing/validate_p1_p2.py`, P2 isolation AAA | live-p1-p2 |
-| exec channel: stop | WebSocket | `scripts/testing/validate_console.py`, Stop ends a busy loop on the gateway: stopping frame, '— stopped —', the pool slot is free | live-console |
-| exec channel: reset | WebSocket | `scripts/testing/validate_console.py`, Reset drops a console local: the next run gets a NameError | live-console |
-| git channel: status frames for the open project | WebSocket | `scripts/testing/validate_editor_buffer.py`, git: the channel sends a status frame for the open project | live-editor-buffer |
-| presence channel: who has a resource open | WebSocket | `scripts/testing/validate_editor_buffer.py`, presence: the presence channel pushed the peer to my socket | live-editor-buffer |
-| scriptide @test decorator | Script API | `scripts/testing/validate_tests_panel.py`, a @test function not named test_* is discovered and passes | live-tests-panel |
-| scriptide @skip decorator | Script API | `scripts/testing/validate_tests_panel.py`, the skipped test is reported skip with its reason and its body never runs | live-tests-panel |
-| scriptide @timeout(seconds) decorator | Script API | `scripts/testing/validate_tests_panel.py`, over budget fails with 'over its 0.05 s budget', within budget passes | live-tests-panel |
-| scriptide @cases(...) decorator | Script API | `scripts/testing/validate_tests_panel.py`, one result per row; the wrong row fails alone with its message | live-tests-panel |
-| scriptide @beforeAll decorator | Script API | `scripts/testing/validate_tests_panel.py`, runs once before the module's tests (READY seen by every test) | live-tests-panel |
-| scriptide @afterAll decorator | Script API | `scripts/testing/validate_tests_panel.py`, runs once after the last test (its output lands on it) | live-tests-panel |
-| scriptide @beforeEach decorator | Script API | `scripts/testing/validate_tests_panel.py`, runs before each test (CUR seen by each) | live-tests-panel |
-| scriptide @afterEach decorator | Script API | `scripts/testing/validate_tests_panel.py`, runs after each test, even a failing one, and clears state for the next | live-tests-panel |
-| scriptide assertEquals | Script API | `scripts/testing/validate_tests_panel.py`, pass case and a failing case with 'expected 3, got 2'; custom message honoured | live-tests-panel |
-| scriptide assertNotEquals | Script API | `scripts/testing/validate_tests_panel.py`, failing case 'expected something other than 5' | live-tests-panel |
-| scriptide assertTrue | Script API | `scripts/testing/validate_tests_panel.py`, failing case 'expected a true value, got 0' | live-tests-panel |
-| scriptide assertFalse | Script API | `scripts/testing/validate_tests_panel.py`, failing case 'expected a false value, got 1' | live-tests-panel |
-| scriptide assertNone | Script API | `scripts/testing/validate_tests_panel.py`, failing case 'expected None, got 1' | live-tests-panel |
-| scriptide assertNotNone | Script API | `scripts/testing/validate_tests_panel.py`, failing case 'expected something other than None' | live-tests-panel |
-| scriptide assertIn | Script API | `scripts/testing/validate_tests_panel.py`, failing case "'z' is not in 'abc'" | live-tests-panel |
-| scriptide assertNotIn | Script API | `scripts/testing/validate_tests_panel.py`, failing case "'a' is in 'abc', and should not be" | live-tests-panel |
-| scriptide assertAlmostEquals | Script API | `scripts/testing/validate_tests_panel.py`, pass to 3 places, failing case names the places | live-tests-panel |
-| scriptide assertRaises | Script API | `scripts/testing/validate_tests_panel.py`, both forms pass; the with-form fails when nothing is raised | live-tests-panel |
-| scriptide assertTagValue | Script API | `scripts/testing/validate_tests_panel.py`, a real memory tag read back as 7 on the gateway; a mocked mismatch fails with 'is 3, expected 4' | live-tests-panel |
-| scriptide assertDbRowCount | Script API | `scripts/testing/validate_tests_panel.py`, a real insert counted in Postgres_Test and seen in Postgres; a mocked mismatch fails with the row counts | live-tests-panel |
-| scriptide mockTags | Script API | `scripts/testing/validate_tests_panel.py`, read and recorded write; an unmocked read fails with 'mockTags has no value' | live-tests-panel |
-| scriptide mockQuery | Script API | `scripts/testing/validate_tests_panel.py`, answers by fragment and records queries; an unanswered query fails with 'mockQuery has no answer' | live-tests-panel |
-| Activity bar: Tags view | Web page | `scripts/testing/validate_tag_editor.py`, the Tags activity button opens the Tags view (role=tree, rail titled Tags) | live-tag-editor |
-| Activity bar: Scripting | Web page | `scripts/testing/validate_editor_library.py`, activity bar: Scripting shows the script tree again | live-editor-library |
-| Activity bar: Search | Web page | `scripts/testing/validate_editor_library.py`, activity bar: Search shows the search rail | live-editor-library |
-| Activity bar: Named Queries | Web page | `scripts/testing/validate_workbench.py`, Activity bar: Named Queries shows the Named Queries tree in the side bar | live-workbench |
-| Activity bar: Web Dev | Web page | `scripts/testing/validate_workbench.py`, Activity bar: Web Dev shows the Web Dev tree and un-presses Named Queries | live-workbench |
-| Activity bar: Tests | Web page | `scripts/testing/validate_tests_panel.py`, the button opens the Tests tab and shows pressed | live-tests-panel |
-| Activity bar: Problems | Web page | `scripts/testing/validate_workbench.py`, Activity bar: Problems opens the Problems panel at the bottom | live-workbench |
-| Activity bar: Terminal | Web page | `scripts/testing/validate_terminal.py`, the button opens the Terminal tab and shows pressed | live-terminal |
-| Activity bar: Script Console (opens as an editor tab) | Web page | `scripts/testing/validate_tag_editor.py`, Script Console opens as an editor-area tab (not in the bottom panel) | live-tag-editor |
-| Activity bar: Query (opens as an editor tab) | Web page | `scripts/testing/validate_tag_editor.py`, Query opens as a second editor-area tab beside the console tab | live-tag-editor |
-| Layout: toggle bottom panel | Web page | `scripts/testing/validate_tag_editor.py`, the bottom panel offers Problems, Terminal and Tests and no Console, Query or Tags | live-tag-editor |
-| Layout: toggle primary side bar | Web page | `scripts/testing/validate_workbench.py`, Layout: the primary side bar toggle removes the side bar from the page and restores it | live-workbench |
-| Layout: toggle secondary side bar (outline) | Web page | `scripts/testing/validate_tag_editor.py`, ...and the secondary side bar toggle is pressed and enabled again | live-tag-editor |
-| Layout: customise layout menu | Web page | `scripts/testing/validate_workbench.py`, Layout: ticking Panel opens the panel and unticking Primary side bar removes the side bar; Reset layout brings it back | live-workbench |
-| Resize the side bar, editors, outline and panel by dragging | Web page | `scripts/testing/validate_workbench.py`, Resize: each divider dragged with the mouse changes the element's width or height by the drag distance | live-workbench |
-| Theme picker: choose a theme | Web page | `scripts/testing/validate_tag_editor.py`, theme <id>: Properties tab of the UDT member is showing with the tree expanded | live-tag-editor |
-| Tab strip: close a tab with its x | Web page | `scripts/testing/validate_editor_buffer.py`, tabs: the x closes the tab and its editor | live-editor-buffer |
-| Tab strip: close a dirty tag tab asks to save first | Web page | `scripts/testing/validate_tag_editor.py`, closing a dirty tab asks to save first | live-tag-editor |
-| Tab strip: Move to the other editor (split) | Web page | `scripts/testing/validate_tag_editor.py`, Split on the console tab opens a second pane | live-tag-editor |
-| Tab strip: New browser tab (pop out Script Console or Query) | Web page | `scripts/testing/validate_tag_editor.py`, New browser tab on <tool> opens ?view=<tool> in a new page | live-tag-editor |
-| Tab strip: pull a document changed on the gateway | Web page | `scripts/testing/validate_editor_buffer.py`, pull: the tab arrow pulls that document's current text | live-editor-buffer |
-| Pull all changed documents button | Web page | `scripts/testing/validate_editor_buffer.py`, pull: Pull all brought the remaining document up to date | live-editor-buffer |
-| Restore or forget unsaved drafts after a reload | Web page | `scripts/testing/validate_editor_buffer.py`, drafts: Restore reopens it with the unsaved text, still unsaved; drafts: Discard removes the bar and forgets the draft | live-editor-buffer |
-| Dismiss the gateway-session-ended banner | Web page | `scripts/testing/validate_editor_buffer.py`, banner: the dismiss button removes it | live-editor-buffer |
-| Project Library tree: expand and collapse | Web page | `scripts/testing/validate_editor_library.py`, tree: clicking an expanded package collapses it again | live-editor-library |
-| Project Library tree: open a script | Web page | `scripts/testing/validate_editor_library.py`, tree: clicking a script opens its source in the editor | live-editor-library |
-| Project Library tree: New library script | Web page | `scripts/testing/validate_editor_library.py`, tree: New library script writes code.py on the gateway | live-editor-library |
-| Project Library tree: delete a script | Web page | `scripts/testing/validate_editor_library.py`, tree: confirming the delete removes the file from the gateway | live-editor-library |
-| Project Library tree: context menu | Web page | `scripts/testing/validate_editor_library.py`, tree: Export from the menu downloads a zip holding the package's scripts | live-editor-library |
-| Gateway Events tree: create or open an event script | Web page | `scripts/testing/validate_editor_library.py`, events: clicking an undefined Startup row and saving writes onStartup.py on the gateway | live-editor-library |
-| Gateway Events tree: delete an event script | Web page | `scripts/testing/validate_editor_library.py`, events: deleting Startup removes its files from the gateway | live-editor-library |
-| Project picker: switch project | Web page | `scripts/testing/validate_editor_library.py`, picker: switching project loads that project's listing | live-editor-library |
-| Save script button | Web page | `scripts/testing/validate_editor_library.py`, save: the bytes on the gateway are exactly the typed text, tab kept, no trailing newline | live-editor-library |
-| Editor: Ctrl+S saves a script | Web page | `scripts/testing/validate_editor_buffer.py`, editor: Ctrl+S saves: the tab character is in the file on the gateway | live-editor-buffer |
-| Editor: Tab indents and Shift+Tab outdents | Web page | `scripts/testing/validate_editor_buffer.py`, editor: Tab inserts a literal tab character; editor: Shift+Tab outdents | live-editor-buffer |
-| Editor: completion popup from the gateway | Web page | `scripts/testing/validate_editor_buffer.py`, completion: the popup offers readBlocking from the running gateway | live-editor-buffer |
-| Editor: hover documentation | Web page | `scripts/testing/validate_editor_buffer.py`, hover: documentation appears for the word under the pointer and matches the gateway's reply | live-editor-buffer |
-| Editor: signature help while typing a call | Web page | `scripts/testing/validate_editor_buffer.py`, signature help: typing ( shows the call's signature, from the gateway | live-editor-buffer |
-| Editor: go to definition | Web page | `scripts/testing/validate_editor_buffer.py`, definition: F12 opens the defining script | live-editor-buffer |
-| Editor: live diagnostics and the problem ruler | Web page | `scripts/testing/validate_editor_buffer.py`, ruler: the problem ruler marks line 3 as an error | live-editor-buffer |
-| Editor: save conflict dialog for a script (Reload theirs, Keep mine, Cancel) | Web page | `scripts/testing/validate_editor_buffer.py`, conflict: Keep mine overwrites the gateway copy with my text | live-editor-buffer |
-| Editor: save conflict dialog for a tag (Reload theirs, Keep mine, Cancel) | Web page | `scripts/testing/validate_tag_editor.py`, 'Keep mine' overwrites: the gateway now holds my Documentation | live-tag-editor |
-| History button: versions this IDE saved of a file, and restore | Web page | `scripts/testing/validate_editor_library.py`, history: saving the restored text puts the old version on the gateway | live-editor-library |
-| Organise imports button | Web page | `scripts/testing/validate_editor_buffer.py`, organise: POST /api/scripts/organise-imports drops the unused and duplicate imports | live-editor-buffer |
-| Import suggestion: insert or dismiss | Web page | `scripts/testing/validate_editor_buffer.py`, suggestions: Insert adds the import to the buffer | live-editor-buffer |
-| Compare with parent project (inherited script) | Web page | `scripts/testing/validate_editor_library.py`, compare: the removed line is the parent's and the added line is the override's | live-editor-library |
-| Override an inherited script | Web page | `scripts/testing/validate_editor_library.py`, inherit: saving creates the child's own copy on the gateway | live-editor-library |
-| Rename a named query (dialog) | Web page | `scripts/testing/validate_named_queries.py`, Rename dialog: opens on the current path, refuses an illegal name, and Rename moves the files on the gateway | live-named-queries |
-| Rename a script (dialog) | Web page | `scripts/testing/validate_editor_library.py` rename section, through the dialog; unit: web/src/components/RenameDialog.test.tsx | live-editor-library |
-| Script settings strip: edit and Save settings | Web page | `scripts/testing/validate_editor_library.py`, settings: resource.json on disk carries the new hint scope | live-editor-library |
-| Outline panel: filter and jump to a symbol | Web page | `scripts/testing/validate_editor_buffer.py`, outline: clicking a symbol puts the caret on its line | live-editor-buffer |
-| Outline panel: hide the outline | Web page | `scripts/testing/validate_editor_buffer.py`, outline: Hide the outline removes the panel | live-editor-buffer |
-| Presence: another user has this open | Web page | `scripts/testing/validate_editor_buffer.py`, presence: another session opening the script shows the bar naming them | live-editor-buffer |
-| Status footer | Web page | `scripts/testing/validate_editor_library.py`, footer: the count follows the project | live-editor-library |
-| Quick open: Ctrl+P script palette | Web page | `scripts/testing/validate_editor_buffer.py`, quick open: Enter opens the chosen script | live-editor-buffer |
-| Quick open: Ctrl+T or # symbol palette | Web page | `scripts/testing/validate_editor_buffer.py`, quick open: choosing a symbol opens its script at the definition | live-editor-buffer |
-| Search: Ctrl+Shift+F project search | Web page | `scripts/testing/validate_editor_buffer.py`, search: clicking a hit opens the file on that line | live-editor-buffer |
-| Search: Replace with and Replace all | Web page | `scripts/testing/validate_editor_buffer.py`, replace: Replace all rewrote every occurrence on the gateway | live-editor-buffer |
-| Search: Unused library functions | Web page | `scripts/testing/validate_editor_buffer.py`, unused: the gateway reports library functions nothing calls | live-editor-buffer |
-| Split editors: Ctrl+backslash | Web page | `scripts/testing/validate_editor_buffer.py`, split: Ctrl+\ moves the document to a second pane | live-editor-buffer |
-| Problems panel: open a problem and Copy this message | Web page | `scripts/testing/validate_workbench.py`, Problems: opening a problem puts the caret on the reported line; Copy this message copies file:line:col and the message | live-workbench |
-| Problems panel: Refresh runtime errors | Web page | `scripts/testing/validate_workbench.py`, Problems: Refresh reads the gateway log and shows the warning that was just logged | live-workbench |
-| Tests panel: Run all | Web page | `scripts/testing/validate_tests_panel.py`, Run all posts an empty id list and the tally and row results are the gateway's | live-tests-panel |
-| Tests panel: Run one test | Web page | `scripts/testing/validate_tests_panel.py`, the row's run button posts only its id; a failing one is reported failed | live-tests-panel |
-| Tests panel: Why (show a failure) | Web page | `scripts/testing/validate_tests_panel.py`, Why opens the gateway's message, traceback and output for a failure and an error | live-tests-panel |
-| Terminal panel: New terminal and typing into it | Web page | `scripts/testing/validate_terminal.py`, New terminal opens a fresh shell; typing runs commands in it | live-terminal |
-| Import resources zip (Import...) | Web page | `scripts/testing/validate_workbench.py`, Import: replaced alpha is the archive's version on the gateway; a missing script returns byte-identical; the Perspective view is not written | live-workbench |
-| Export resources zip | Web page | `scripts/testing/validate_workbench.py`, Export: the downloaded zip holds both scripts, each code.py byte-identical to the gateway's | live-workbench |
-| Web Dev tree: New Web Dev endpoint | Web page | `scripts/testing/validate_web_dev.py`, Web Dev tree: New endpoint creates the resource on the gateway with a doGet.py stub | live-web-dev |
-| Web Dev tree: endpoint settings dialog | Web page | `scripts/testing/validate_web_dev.py`, Endpoint settings: after saving, GET and POST return what the edited scripts return | live-web-dev |
-| Web Dev tree: delete an endpoint | Web page | `scripts/testing/validate_web_dev.py`, Web Dev tree: confirming the delete removes the endpoint from the gateway and stops it being served | live-web-dev |
-| Web Dev tree: add a method and edit its script | Web page | `scripts/testing/validate_web_dev.py`, Web Dev tree: Add doPost writes doPost.py and the edited script is saved | live-web-dev |
-| Web Dev tree: edit the served text file | Web page | `scripts/testing/validate_web_dev.py`, Web Dev tree: saving the served text file rewrites config.json's text and the gateway serves it with its MIME type | live-web-dev |
-| Named Queries tree: New named query dialog | Web page | `scripts/testing/validate_named_queries.py`, New named query: an illegal name is refused; Create writes an empty query.sql and a resource.json | live-named-queries |
-| Named Queries tree: open, rename and delete | Web page | `scripts/testing/validate_named_queries.py`, Rename dialog moves the files; Tree delete removes the resource from the gateway and closes its tab | live-named-queries |
-| Named Queries tree: discard a local override | Web page | `scripts/testing/validate_named_queries.py`, Discard override: Template's copy is gone from disk, the parent's stays, and the query is inherited again | live-named-queries |
-| Named query editor: Save query | Web page | `scripts/testing/validate_named_queries.py`, Save query: query.sql holds the typed SQL; parameters, database, description and security are on disk | live-named-queries |
-| Named query editor: add, reorder and remove parameters | Web page | `scripts/testing/validate_named_queries.py`, Parameters: Add, Move up and Remove change the order and rows written to resource.json | live-named-queries |
-| Named query editor: add and remove security rows | Web page | `scripts/testing/validate_named_queries.py`, Security rows: Add and Remove change the permissions written to resource.json | live-named-queries |
-| Named query editor: Run with parameter values | Web page | `scripts/testing/validate_named_queries.py`, Named query editor: Run with parameter values returns the rows the database computes | live-named-queries |
-| Script Console: Run button | Web page | `scripts/testing/validate_tag_editor.py`, running `print 1+1` in the console tab prints 2 | live-tag-editor |
-| Script Console: Run selection (Ctrl+Shift+Enter) | Web page | `scripts/testing/validate_console.py`, only the selected line runs, with a blank line of padding, and prints its output | live-console |
-| Script Console: Run file | Web page | `scripts/testing/validate_console.py`, runs the open script (sent with its path as the target), not the console buffer | live-console |
-| Script Console: Stop | Web page | `scripts/testing/validate_console.py`, Stop ends a busy loop on the gateway | live-console |
-| Script Console: Reset | Web page | `scripts/testing/validate_console.py`, Reset drops a console local | live-console |
-| Script Console: Clear script | Web page | `scripts/testing/validate_query_browser.py`, Console: Clear script resets to the starter text and forgets the saved buffer across a reload | live-query-browser |
-| Script Console: Clear output | Web page | `scripts/testing/validate_console.py`, Clear output empties the output and disables Export | live-console |
-| Script Console: output below or beside the editor | Web page | `scripts/testing/validate_console.py`, Output beside and Output below move the output panel (measured geometry) | live-console |
-| Script Console: timestamps toggle | Web page | `scripts/testing/validate_console.py`, Times shows a clock time on every block and hides them again | live-console |
-| Script Console: Export output | Web page | `scripts/testing/validate_console.py`, the downloaded file holds the project header and the run's real output | live-console |
-| Script Console: run history dialog | Web page | `scripts/testing/validate_console.py`, the dialog lists the runs, shows source and output, and Load into console fills the buffer without running | live-console |
-| Script Console: project picker | Web page | `scripts/testing/validate_query_browser.py`, Console: the picker's SELECTED project (not the IDE's) is what a run actually uses | live-query-browser |
-| Script Console: script survives a reload | Web page | `scripts/testing/validate_query_browser.py`, Console: the script survives a reload (shared buffer autosave) | live-query-browser |
-| Query Browser: choose a datasource (and it is restored on reload) | Web page | `scripts/testing/validate_query_browser.py`, datasource is restored after a reload | live-query-browser |
-| Query Browser: filter tables box | Web page | `scripts/testing/validate_query_browser.py`, the filter box narrows the tree to matching table names | live-query-browser |
-| Query Browser: expand a table to its columns | Web page | `scripts/testing/validate_query_browser.py`, keyboard-only (Tab focus order + Enter activation) expands the tree and inserts a name | live-query-browser |
-| Query Browser: click a column to insert its name | Web page | `scripts/testing/validate_query_browser.py`, clicking a column inserts its name at the cursor | live-query-browser |
-| Query Browser: double-click a table inserts SELECT * | Web page | `scripts/testing/validate_query_browser.py`, double-clicking a table inserts a SELECT * for it, schema-qualified where needed | live-query-browser |
-| Query Browser: Refresh tables (covered on the MySQL and MSSQL runs, SI_QB_DATASOURCE) | Web page | `scripts/testing/validate_query_browser.py`, A: Refresh tables shows tables created since the tree loaded | live-query-browser |
-| Query Browser: Run with Ctrl+Enter, selection only | Web page | `scripts/testing/validate_query_browser.py`, Ctrl+Enter with a selection runs only the selected line, recorded verbatim in history | live-query-browser |
-| Query Browser: Run statement (Ctrl+Shift+Enter) | Web page | `scripts/testing/validate_query_browser.py`, G: Run statement runs only the statement containing the cursor | live-query-browser |
-| Query Browser: Run button for the whole buffer | Web page | `scripts/testing/validate_workbench.py`, Query Browser: the Run button sends the whole buffer and returns one result per statement | live-workbench |
-| Query Browser: Stop button | Web page | `scripts/testing/validate_workbench.py`, Query Browser: Stop cancels a 30 second query within seconds and the run is recorded as failed | live-workbench |
-| Query Browser: Clear SQL | Web page | `scripts/testing/validate_query_browser.py`, Clear SQL: empties the editor and forgets the saved buffer across a reload | live-query-browser |
-| Query Browser: Save as Named Query dialog | Web page | `scripts/testing/validate_query_browser.py`, C: the named query's SQL on disk matches exactly what was typed | live-query-browser |
-| Query Browser: history dialog (open, search, reuse a query) | Web page | `scripts/testing/validate_workbench.py`, History dialog: open, search narrows the list, Load into editor puts the run's SQL in the editor | live-workbench |
-| Query Browser: SQL completion popup | Web page | `scripts/testing/validate_query_browser.py`, B: typing a table prefix offers the table in the completion popup | live-query-browser |
-| Query Browser: auto-refresh | Web page | `scripts/testing/validate_query_browser.py`, E: auto-refresh reruns the last executed SQL at the chosen interval | live-query-browser |
-| Results grid: click a header to sort | Web page | `scripts/testing/validate_query_browser.py`, D: clicking a column header sorts ascending | live-query-browser |
-| Results grid: filter box | Web page | `scripts/testing/validate_query_browser.py`, D: the filter box narrows rows and reports 'n of m rows' | live-query-browser |
-| Results grid: open a cell in the cell viewer | Web page | `scripts/testing/validate_query_browser.py`, D: the cell viewer shows the full value | live-query-browser |
-| Results grid: Export CSV | Web page | `scripts/testing/validate_query_browser.py`, F: the CSV filename follows <datasource>-<yyyyMMdd-HHmm>.csv | live-query-browser |
-| Results grid: Copy as TSV | Web page | `scripts/testing/validate_query_browser.py`, Copy as TSV puts the exact digits into the legacy copy call's selected text | live-query-browser |
-| Tags tree: expand and collapse with the chevron | Web page | `scripts/testing/validate_tag_editor.py`, clicking the chevron expands a provider | live-tag-editor |
-| Tags tree: keyboard navigation (arrows, Home) | Web page | `scripts/testing/validate_tag_editor.py`, ArrowDown moves the selection down the rows | live-tag-editor |
-| Tags tree: live value and quality, polled | Web page | `scripts/testing/validate_tag_editor.py`, an outside write appears inline on the next poll (~5 s) | live-tag-editor |
-| Tags tree: New Memory, OPC, Expression, Query, Reference and Derived Tag | Web page | `scripts/testing/validate_tag_editor.py`, <menu item> creates a <source> AtomicTag (dialog titled '<title>') | live-tag-editor |
-| Tags tree: New Folder | Web page | `scripts/testing/validate_tag_editor.py`, New Folder creates a Folder (and opens no tab) | live-tag-editor |
-| Tags tree: New UDT Definition | Web page | `scripts/testing/validate_tag_editor.py`, New UDT Definition under Data Types creates a UdtType | live-tag-editor |
-| Tags tree: New UDT Instance | Web page | `scripts/testing/validate_tag_editor.py`, New UDT Instance creates a UdtInstance of the chosen definition | live-tag-editor |
-| Tags tree: Rename (menu and F2) | Web page | `scripts/testing/validate_tag_editor.py`, Rename (F2 then Enter) renames | live-tag-editor |
-| Tags tree: Duplicate (menu and Ctrl+D) | Web page | `scripts/testing/validate_tag_editor.py`, Duplicate (Ctrl+D) copies the selected tag: n_opc7 -> n_opc8 | live-tag-editor |
-| Tags tree: Copy, Cut and Paste (menu and Ctrl+C, Ctrl+X, Ctrl+V) | Web page | `scripts/testing/validate_tag_editor.py`, Paste after Cut moves the tag (source gone) | live-tag-editor |
-| Tags tree: Delete (menu and Delete key) with confirmation | Web page | `scripts/testing/validate_tag_editor.py`, the Delete key (then confirm) deletes the selected tag | live-tag-editor |
-| Tags tree: Copy Path | Web page | `scripts/testing/validate_tag_editor.py`, Copy Path copies the full path | live-tag-editor |
-| Tags tree: Export as JSON or XML | Web page | `scripts/testing/validate_tag_editor.py`, Export downloads <name>.json holding the tag's configuration | live-tag-editor |
-| Tags tree: Import (file chooser, collision choice) | Web page | `scripts/testing/validate_tag_editor.py`, Import (file chooser) creates the tag under the chosen folder | live-tag-editor |
-| Tags tree: Write Value | Web page | `scripts/testing/validate_tag_editor.py`, Write Value writes to the gateway | live-tag-editor |
-| Tags tree: Refresh (toolbar button and menu item) | Web page | `scripts/testing/validate_tag_editor.py`, the Refresh menu item does too | live-tag-editor |
-| Tags tree: multi-select with Ctrl-click and Shift-click | Web page | `scripts/testing/validate_tag_editor.py`, Shift-click selects the whole range | live-tag-editor |
-| Tags tree: drag a tag onto a folder to move | Web page | `scripts/testing/validate_tag_editor.py`, drag-and-drop onto a folder moves the tag | live-tag-editor |
-| Tags tree: Ctrl-drag a tag onto a folder to copy | Web page | `scripts/testing/validate_tag_editor.py`, Ctrl-drag onto a folder copies (the source stays) | live-tag-editor |
-| Tag editor: Properties form edit and Save tag | Web page | `scripts/testing/validate_tag_editor.py`, the Save tag button saves too (Documentation) | live-tag-editor |
-| Tag editor: Ctrl+S saves | Web page | `scripts/testing/validate_tag_editor.py`, Ctrl+S saves: the gateway's local config has value 20 | live-tag-editor |
-| Tag editor: Reset an overridden field | Web page | `scripts/testing/validate_tag_editor.py`, saving after Reset reverts it on the gateway (key gone from local AND resolved) | live-tag-editor |
-| Tag editor: Reload | Web page | `scripts/testing/validate_tag_editor.py`, Reload on a dirty tab raises the conflict dialog; 'Reload theirs' discards the edit | live-tag-editor |
-| Tag editor: alarms (Add, Duplicate, Delete, edit) | Web page | `scripts/testing/validate_tag_editor.py`, saving an alarm: the gateway holds name, mode, setpoint and priority | live-tag-editor |
-| Tag editor: history settings | Web page | `scripts/testing/validate_tag_editor.py`, saving history: historyEnabled true with the chosen provider and sample mode on the gateway | live-tag-editor |
-| Tag editor: event scripts | Web page | `scripts/testing/validate_tag_editor.py`, saving a valueChanged script: the gateway holds its body, tab-indented | live-tag-editor |
-| Tag editor: UDT parameters (add and remove) | Web page | `scripts/testing/validate_tag_editor.py`, adding a parameter and saving: name, type and value are on the gateway | live-tag-editor |
-| Tag editor: JSON tab edit and save | Web page | `scripts/testing/validate_tag_editor.py`, saving from the JSON tab writes it | live-tag-editor |
-| Header: names the gateway and its site label (production style when marked production) | Web page | `scripts/testing/validate_shell.py`, header: names the gateway the gateway itself reports, with no label while none is set | live-shell |
-| Header: environment label and production style from policy.properties | Web page | `scripts/testing/validate_shell.py`, header: shows the site's environment label, in the production style when marked production | live-shell |
-| Run, Run selection, Run file: button titles name the gateway | Web page | `scripts/testing/validate_shell.py`, Run button: its title names the gateway and its label | live-shell |
-| Production gateway: first run asks, Escape refuses and sends nothing | Web page | `scripts/testing/validate_shell.py`, production: the first run asks which gateway, and nothing is sent while it is open | live-shell |
-| Production gateway: Continue runs on the gateway, the second run is not asked | Web page | `scripts/testing/validate_shell.py`, production: Continue runs it on the gateway (output 42), and the second run is not asked again | live-shell |
-| Production gateway: a shell asks before opening, Cancel opens none | Web page | `scripts/testing/validate_shell.py`, production: a shell asks before opening, and Cancel opens none | live-shell |
-| Production gateway: Query Browser run asks | Web page | `scripts/testing/validate_shell.py`, production: a Query Browser run asks first, and Escape sends no query | live-shell |
-| Production gateway: Tests panel Run all and a named query's test Run ask | Web page | `scripts/testing/validate_shell.py`, production: Run all in the Tests panel asks first, Cancel has the focus, and Escape sends no run | live-shell |
-| Terminal tab: shows the shell's user and elevation | Web page | `scripts/testing/validate_shell.py`, terminal tab: shows the shell's user and elevation, and the shell really runs as that user | live-shell |
-| Message strip: an error stays and wraps; Dismiss clears it | Web page | `scripts/testing/validate_shell.py`, messages: an import error is shown in full, wraps, and is still there after the success timeout | live-shell |
-| Message strip: a success times out by itself | Web page | `scripts/testing/validate_shell.py`, messages: a success message times out by itself | live-shell |
-| Ctrl+B (side bar) | Keyboard | `scripts/testing/validate_shell.py`, shortcut: Ctrl+B hides and shows the side bar | live-shell |
-| Ctrl+J (panel) and Ctrl+` (terminal) | Keyboard | `scripts/testing/validate_shell.py`, shortcut: Ctrl+J toggles the panel and Ctrl+` opens the terminal tab | live-shell |
-| Status bar: gateway, project, user, language server | Web page | `scripts/testing/validate_shell.py`, status bar: gateway, project, user and the language-server state in one full-width bar | live-shell |
-| Status bar: caret position | Web page | `scripts/testing/validate_shell.py`, status bar: the caret shows the editor's line and column | live-shell |
-| Status bar: problem count, and a click opens Problems | Web page | `scripts/testing/validate_shell.py`, status bar: the problem count opens Problems | live-shell |
-| Start page | Web page | `scripts/testing/validate_shell.py`, start page: an empty editor explains Run, the shortcuts and the activity icons | live-shell |
-| Closing the browser tab with unsaved edits | Browser | `scripts/testing/validate_shell.py`, beforeunload: closing the tab with an unsaved edit asks first | live-shell |
-| Dialogs: Escape closes, focus returns to the opener | Web page | `scripts/testing/validate_shell.py`, dialog: Escape closes it and focus returns to the button that opened it | live-shell |
-| New library script (dialog, Create) | Web page | `scripts/testing/validate_shell.py`, create: New library script writes code.py on the gateway and says Created | live-shell |
-| New Web Dev endpoint dialog wording | Web page | `scripts/testing/validate_shell.py`, Web Dev: the new-endpoint dialog says endpoint and names the handler it starts with | live-shell |
-| Theme picker: each theme applies, is stored, survives a reload | Web page | `scripts/testing/validate_shell.py`, theme picker: each theme sets data-theme, changes the palette, is stored, and survives a reload | live-shell |
-| Activity bar has no Problems, Terminal or Tests icons | Web page | `scripts/testing/validate_shell.py`, activity bar: no Problems, Terminal or Tests icons, and Query's glyph is not Named Queries' | live-shell |
-| Side bar header: Export all… (whole project to a Designer zip) | Web page | `scripts/testing/validate_shell.py`, export: Export all… on the side bar header downloads a zip holding the new script's code.py | live-shell |
-| Side bar header: Import… (file chooser, then the import dialog) | Web page | `scripts/testing/validate_shell.py`, import: Import… on the side bar header opens the file chooser, and the zip lists alpha as replacing it | live-shell |
-| Panel: Maximise, Restore panel size | Web page | `scripts/testing/validate_shell.py`, panel: Maximise hides the editor and the panel takes its height | live-shell |
-| Panel: Close panel | Web page | `scripts/testing/validate_shell.py`, panel: Close removes the panel and un-presses the layout toggle | live-shell |
-| One Save: Ctrl+S writes the script and its settings | Keyboard | `scripts/testing/validate_shell.py`, one Save: Ctrl+S writes the script's text and its settings, each on the gateway's disk | live-shell |
-| Document "…" menu: History, Organise imports, Compare with parent, Rename | Web page | `scripts/testing/validate_shell.py`, document menu: History, Organise imports, Compare with parent and Rename live behind one … | live-shell |
-| Scripts tree: right-click menu, F2, Delete, arrow keys | Web page | `scripts/testing/validate_shell.py`, scripts tree: right-click lists New, Rename, Delete, then Export and Import | live-shell |
-| Named Queries tree: right-click menu, F2 on a folder renames it | Web page | `scripts/testing/validate_shell.py`, named queries tree: F2 on a folder renames it, and the query's files move on the gateway | live-shell |
-| Web Dev tree: right-click menu, Delete asks then removes the endpoint | Web page | `scripts/testing/validate_shell.py`, Web Dev tree: Delete on an endpoint asks, and confirming removes it from the gateway | live-shell |
-| Query Browser (MySQL): a multi-statement batch with allowMultiQueries=true | Web page | `scripts/testing/validate_query_browser_mysql.py`, MySQL: with allowMultiQueries=true a ';'-separated batch runs both statements, SELECT then UPDATE, where the same batch without it is one SQL error | live-query-browser-mysql |
-| Query Browser (MySQL): an uncommitted START TRANSACTION; UPDATE is rolled back | Web page | `scripts/testing/validate_query_browser_mysql.py`, MySQL: an uncommitted START TRANSACTION; UPDATE completes and is rolled back: the row is unchanged and no transaction is left open on the server (only PostgreSQL also reports it) | live-query-browser-mysql |
-| Save: Show the call sites (the call-sites bar) | Web page | `scripts/testing/validate_flows.py`, Show the call sites opens the search view listing the caller | live-flows |
-| Save: Save anyway on the call-sites bar | Web page | `scripts/testing/validate_flows.py`, Save anyway on the call-sites bar writes the script | live-flows |
-| Save: Keep editing and Save anyway on the does-not-parse bar | Web page | `scripts/testing/validate_flows.py`, Save anyway on the does-not-parse bar writes the broken script as it is | live-flows |
-| Tests panel: Re-run N failed | Web page | `scripts/testing/validate_flows.py`, Tests: Re-run 1 failed runs only the failing test, and it still fails | live-flows |
-| Console: click a traceback frame | Web page | `scripts/testing/validate_flows.py`, a traceback frame in the console opens that script with the caret on the frame's line | live-flows |
-| Query Browser: drag a result column's resize handle | Web page | `scripts/testing/validate_flows.py`, results: dragging a column's resize handle widens that column by about the drag distance | live-flows |
-| Query Browser: Save as Named Query, then Open in editor | Web page | `scripts/testing/validate_flows.py`, Save as Named Query writes query.sql, and Open in editor opens that query | live-flows |
-| Named Queries tree: the Disabled badge | Web page | `scripts/testing/validate_flows.py`, a disabled named query is marked off in the tree, and the resource says enabled false | live-flows |
-| Script settings: two saves back to back (Ctrl+S while one is on the wire) | Web page | `scripts/testing/validate_flows.py`, a settings save started while another is on the wire waits for it, then writes the form as it is | live-flows |
-| Script settings: a save refused because another tab saved first | Web page | `scripts/testing/validate_flows.py`, a settings save refused because another tab saved first says this tab's change was not kept | live-flows |
-| Save: another user's save lands while mine is on the gateway, then I save again | Web page | `scripts/testing/validate_flows.py`, save: another user's save that lands while mine is on the gateway is not overwritten by my next save (the conflict dialog, their text kept) (a second logged-in session writes inside the window a 3 s project Update script holds open) | live-flows |
-| Script settings: a refused settings save, then a body save in the same tab | Web page | `scripts/testing/validate_flows.py`, after a refused settings save, this tab's next body save keeps the other user's text on the gateway (the other user's body change made from a second logged-in session) | live-flows |
-| Save: a second Ctrl+S while the first save is on the wire | Web page | `scripts/testing/validate_flows.py`, save: a second Ctrl+S while the first is on the wire waits for it: no conflict, the second text on disk, a clean tab (the first save's answer held 1.5 s in the page) | live-flows |
-| Save: Ctrl+S straight after the last keystroke (judged on the text saved) | Web page | `scripts/testing/validate_flows.py`, save: code that stopped parsing on the last keystroke still raises the does-not-parse bar, and writes nothing; save: code that parses again on the last keystroke is written, with no does-not-parse bar (diagnostics held 1.5 s in the page) | live-flows |
-| Save: the "Checking that … parses before saving…" notice while the verdict is on its way | Web page | `scripts/testing/validate_flows.py`, save: while the verdict on the saved text is still on its way, the page says it is checking that it parses (diagnostics held 1.5 s in the page) | live-flows |
-| Save: the "Saved … without a parse check…" notice when no verdict comes in 10 s | Web page | `scripts/testing/validate_flows.py`, save: a verdict that does not come in time still lets the save through, and the notice says it was saved without a parse check (diagnostics held 13 s in the page) | live-flows |
-| Save: script and settings saved together while another user's save lands | Web page | `scripts/testing/validate_flows.py`, save: when another user's save lands while my script and its settings are saving, the settings are not written and the notice says so (a second logged-in session writes inside the window a 3 s project Update script holds open) | live-flows |
-| Scripting tree: the Disabled badge | Web page | `scripts/testing/validate_flows.py`, a disabled event script is marked off in the tree | live-flows |
-| Ctrl+S with the focus in the settings strip or the named query settings | Keyboard | `scripts/testing/validate_shell.py`, one Save: Ctrl+S with the focus in the script settings strip writes the setting | live-shell |
-| Audit of a script save (`script-ide-write`) | Gateway audit log | `scripts/testing/validate_flows.py`, the save above reached the gateway's audit table as script-ide-write, by the signed-in admin (reads the `audit_events` row back from the rig's database audit profile) | live-flows |
-| Audit of a delete, rename, named query write, Web Dev settings write or import (`script-ide-write`) | Gateway audit log | `scripts/testing/validate_flows.py`, audit: a rename…, a delete…, a named query write…, a Web Dev settings write…, a resource zip import through the IDE reaches the audit table as script-ide-write (each write made on the page's own route, the row read back from `audit_events`) | live-flows |
+| Gateway Home tile "Web IDE" (click) | Gateway home page | `scripts/testing/deploy_gate.py`, TILE: one new tab at /data/scriptide/, Gateway tab back on Home | live-deploy-gate, live-release-2027 |
+| Gateway Home tile with the pop-up refused | Gateway home page | `scripts/testing/deploy_gate.py`, TILE-BLOCKED: Gateway tab stays, "Open Web IDE" link shown (the block is simulated: Playwright's Chromium does not block pop-ups) | live-deploy-gate, live-release-2027 |
+| Gateway Home tile with a real browser pop-up blocker (Chrome) | Gateway home page | `scripts/testing/validate_workbench.py`, Home tile, real pop-up blocker: Chrome's own blocker (channel chromium, Playwright's --disable-popup-blocking removed) refuses the render-time window.open, the Gateway tab stays and the "Open Web IDE" link opens the IDE | live-workbench, live-release-2027 |
+| GET /api/auth/session | Gateway REST | `scripts/testing/deploy_gate.py`, AUTH | live-deploy-gate, live-release-2027 |
+| GET /api/projects | Gateway REST | `scripts/testing/validate_query_browser.py`, Console: the project picker actually switches which project a run uses | live-query-browser, live-release-2027 |
+| GET /api/scripts | Gateway REST | `scripts/testing/validate_editor_library.py`, picker: switching project loads that project's listing | live-editor-library, live-release-2027 |
+| GET /api/scripts/content/:path | Gateway REST | `scripts/testing/validate_editor_library.py`, tree: GET /api/scripts/content/:path returns the script's exact source | live-editor-library, live-release-2027 |
+| POST /api/scripts/content/:path | Gateway REST | `scripts/testing/validate_p1_p2.py`, P1 byte-identical | live-p1-p2, live-release-2027 |
+| DELETE /api/scripts/content/:path | Gateway REST | `scripts/testing/validate_editor_library.py`, tree: DELETE /api/scripts/content/:path answers ok and names the path | live-editor-library, live-release-2027 |
+| GET /api/scripts/attributes/:path | Gateway REST | `scripts/testing/validate_editor_library.py`, settings: GET /api/scripts/attributes reports the editable hintScope | live-editor-library, live-release-2027 |
+| POST /api/scripts/attributes/:path | Gateway REST | `scripts/testing/validate_editor_library.py`, settings: POST /api/scripts/attributes accepts the change | live-editor-library, live-release-2027 |
+| POST /api/scripts/rename | Gateway REST | `scripts/testing/validate_editor_library.py`, rename: POST /api/scripts/rename moves the script | live-editor-library, live-release-2027 |
+| GET /api/scripts/inherited/:path | Gateway REST | `scripts/testing/validate_editor_library.py`, compare: GET /api/scripts/inherited returns the parent's source and names the parent | live-editor-library, live-release-2027 |
+| POST /api/scripts/organise-imports | Gateway REST | `scripts/testing/validate_editor_buffer.py`, organise: POST /api/scripts/organise-imports drops the unused and duplicate imports | live-editor-buffer, live-release-2027 |
+| GET /api/webdev/config/:path | Gateway REST | `scripts/testing/validate_web_dev.py`, GET /api/webdev/config/:path: returns the saved per-method settings and a signature | live-web-dev, live-release-2027 |
+| POST /api/webdev/config/:path | Gateway REST | `scripts/testing/validate_web_dev.py`, POST /api/webdev/config/:path: Save doGet writes config.json, and the gateway then serves the endpoint | live-web-dev, live-release-2027 |
+| GET /api/named-queries | Gateway REST | `scripts/testing/validate_named_queries.py`, GET /api/named-queries: the listing carries the new query and its folders | live-named-queries, live-release-2027 |
+| GET /api/named-queries/content/:path | Gateway REST | `scripts/testing/validate_named_queries.py`, GET /api/named-queries/content/:path: opening a query returns the SQL that is on disk | live-named-queries, live-release-2027 |
+| POST /api/named-queries/content/:path | Gateway REST | `scripts/testing/validate_query_browser.py`, C: the named query's SQL on disk matches exactly what was typed | live-query-browser, live-release-2027 |
+| DELETE /api/named-queries/content/:path | Gateway REST | `scripts/testing/validate_query_browser.py`, C: the saved query is deleted afterward | live-query-browser, live-release-2027 |
+| GET /api/named-queries/settings/:path | Gateway REST | `scripts/testing/validate_query_browser.py`, C: the CHOSEN query type (not just the sql) reached disk in one write | live-query-browser, live-release-2027 |
+| POST /api/named-queries/settings/:path | Gateway REST | `scripts/testing/validate_named_queries.py`, POST /api/named-queries/settings/:path: the save answered 200 with a new signature and the files hold the settings | live-named-queries, live-release-2027 |
+| POST /api/named-queries/rename | Gateway REST | `scripts/testing/validate_named_queries.py`, POST /api/named-queries/rename: the files move and the response names the destination | live-named-queries, live-release-2027 |
+| POST /api/named-queries/test | Gateway REST | `scripts/testing/validate_named_queries.py`, POST /api/named-queries/test: the response carries columns n, label and the row [42, 'hello'] | live-named-queries, live-release-2027 |
+| GET /api/db-queries/datasources | Gateway REST | `scripts/testing/validate_query_browser.py`, the filter box narrows the tree to matching table names (the UI section picks the datasource from the list this route fills) | live-query-browser, live-release-2027 |
+| GET /api/db-queries/tables | Gateway REST | `scripts/testing/validate_query_browser.py`, A: tables route reports the scratch schema's tables with schema+type | live-query-browser, live-release-2027 |
+| GET /api/db-queries/columns | Gateway REST | `scripts/testing/validate_query_browser.py`, clicking a column inserts its name at the cursor | live-query-browser, live-release-2027 |
+| POST /api/db-queries/run | Gateway REST | `scripts/testing/validate_query_browser.py`, DDL: CREATE TABLE | live-query-browser, live-release-2027 |
+| POST /api/db-queries/cancel | Gateway REST | `scripts/testing/validate_query_browser.py`, cancelling a running query answers ok:true | live-query-browser, live-release-2027 |
+| GET /api/db-queries/history | Gateway REST | `scripts/testing/validate_query_browser.py`, history includes a run from THIS suite | live-query-browser, live-release-2027 |
+| GET /api/tags/providers | Gateway REST | `scripts/testing/validate_tag_editor.py`, providers lists the default provider | live-tag-editor, live-release-2027 |
+| GET /api/tags/browse | Gateway REST | `scripts/testing/validate_tag_editor.py`, browse returns each child with name, hasChildren, objectType, dataType | live-tag-editor, live-release-2027 |
+| GET /api/tags/config | Gateway REST | `scripts/testing/validate_tag_editor.py`, config of a folder returns its recursive JSON | live-tag-editor, live-release-2027 |
+| POST /api/tags/read | Gateway REST | `scripts/testing/validate_tag_editor.py`, write then read back an Int4 | live-tag-editor, live-release-2027 |
+| POST /api/tags/write | Gateway REST | `scripts/testing/validate_tag_editor.py`, write then read back an Int4 | live-tag-editor, live-release-2027 |
+| POST /api/tags/create | Gateway REST | `scripts/testing/validate_tag_editor.py`, each new tag shows in the tree and opens in an editor tab (the New Tag menu items create through this route) | live-tag-editor, live-release-2027 |
+| POST /api/tags/delete | Gateway REST | `scripts/testing/validate_tag_editor.py`, delete removes several paths in one call | live-tag-editor, live-release-2027 |
+| GET /api/tags/edit | Gateway REST | `scripts/testing/validate_tag_editor.py`, edit of an atomic tag: local, resolved, 64-hex signature, tagType, not inherited, not a member | live-tag-editor, live-release-2027 |
+| POST /api/tags/save | Gateway REST | `scripts/testing/validate_tag_editor.py`, save writes the edited properties and returns the new signature | live-tag-editor, live-release-2027 |
+| POST /api/tags/model | Gateway REST | `scripts/testing/validate_tag_editor.py`, model returns descriptors with name, type, default, allowedValues, category, label | live-tag-editor, live-release-2027 |
+| POST /api/tags/rename | Gateway REST | `scripts/testing/validate_tag_editor.py`, rename moves the tag to its new name | live-tag-editor, live-release-2027 |
+| POST /api/tags/move | Gateway REST | `scripts/testing/validate_tag_editor.py`, move relocates the tag: gone from the source, present in the destination | live-tag-editor, live-release-2027 |
+| POST /api/tags/import | Gateway REST | `scripts/testing/validate_tag_editor.py`, import of an export recreates it, and re-exporting gives the same configuration (round trip) | live-tag-editor, live-release-2027 |
+| GET /api/tags/export | Gateway REST | `scripts/testing/validate_tag_editor.py`, export of one folder is its recursive config (not wrapped) | live-tag-editor, live-release-2027 |
+| GET /api/history | Gateway REST | `scripts/testing/validate_editor_library.py`, history: GET /api/history lists the versions this IDE saved, newest first | live-editor-library, live-release-2027 |
+| GET /api/history/content | Gateway REST | `scripts/testing/validate_editor_library.py`, history: GET /api/history/content returns the version's exact source | live-editor-library, live-release-2027 |
+| GET /api/runs | Gateway REST | `scripts/testing/validate_console.py`, run history: the list the dialog loads is this user's runs newest first with source, output and outcome | live-console, live-release-2027 |
+| GET /api/presence | Gateway REST | `scripts/testing/validate_editor_buffer.py`, presence: GET /api/presence reports both sessions, each with the script open | live-editor-buffer, live-release-2027 |
+| GET /api/git/status | Gateway REST | `scripts/testing/validate_editor_buffer.py`, git: GET /api/git/status reports the same repository and marks | live-editor-buffer, live-release-2027 |
+| GET /api/runtime/errors | Gateway REST | `scripts/testing/validate_workbench.py`, GET /api/runtime/errors: 200 with the warning grouped, level WARN, project in the message | live-workbench, live-release-2027 |
+| GET /api/scripts/export | Gateway REST | `scripts/testing/validate_workbench.py`, GET /api/scripts/export: 200, a zip, named after the project | live-workbench, live-release-2027 |
+| POST /api/scripts/import/inspect | Gateway REST | `scripts/testing/validate_workbench.py`, POST /api/scripts/import/inspect: answered 200 and the dialog lists alpha as existing and the view as not importable | live-workbench, live-release-2027 |
+| POST /api/scripts/import | Gateway REST | `scripts/testing/validate_workbench.py`, POST /api/scripts/import: 200 and the Perspective view was not written to the project | live-workbench, live-release-2027 |
+| GET /api/tests | Gateway REST | `scripts/testing/validate_tests_panel.py`, discovery lists the fixture module with its hooks, a @test function and a @skip test | live-tests-panel, live-release-2027 |
+| POST /api/tests/run | Gateway REST | `scripts/testing/validate_tests_panel.py`, Run all, Run one and a failing run return the gateway's per-test status and message; every decorator, assertion and mock has a passing and a failing case | live-tests-panel, live-release-2027 |
+| GET /* (SPA catch-all, served last) | Gateway REST | `scripts/testing/deploy_gate.py`, FRONTEND | live-deploy-gate, live-release-2027 |
+| ping channel: ping answers pong | WebSocket | `scripts/testing/deploy_gate.py`, SOCKET | live-deploy-gate, live-release-2027 |
+| lsp channel: initialize | WebSocket | `scripts/testing/validate_lsp.py`, P3 initialize | live-lsp, live-release-2027 |
+| lsp channel: initialized | WebSocket | `scripts/testing/validate_editor_buffer.py`, lsp: the client sends initialized after initialize | live-editor-buffer, live-release-2027 |
+| lsp channel: shutdown | WebSocket | `scripts/testing/validate_editor_buffer.py`, lsp wire: shutdown is answered with a null result and no error | live-editor-buffer, live-release-2027 |
+| lsp channel: exit | WebSocket | `scripts/testing/validate_editor_buffer.py`, lsp wire: after exit the channel still answers requests | live-editor-buffer, live-release-2027 |
+| lsp channel: textDocument/didOpen | WebSocket | `scripts/testing/validate_lsp.py`, P5 a real syntax error IS flagged | live-lsp, live-release-2027 |
+| lsp channel: textDocument/didChange | WebSocket | `scripts/testing/validate_lsp.py`, P3 completion from the running gateway | live-lsp, live-release-2027 |
+| lsp channel: textDocument/didClose | WebSocket | `scripts/testing/validate_editor_buffer.py`, lsp: closing a tab sends didClose for its document; lsp wire: after didClose the server has forgotten the document and offers nothing | live-editor-buffer, live-release-2027 |
+| lsp channel: textDocument/didSave | WebSocket | `scripts/testing/validate_editor_buffer.py`, lsp: saving sends didSave for that document | live-editor-buffer, live-release-2027 |
+| lsp channel: textDocument/completion | WebSocket | `scripts/testing/validate_lsp.py`, P3 completion from the running gateway | live-lsp, live-release-2027 |
+| lsp channel: completionItem/resolve | WebSocket | `scripts/testing/validate_editor_buffer.py`, lsp: showing the highlighted item sends completionItem/resolve and gets documentation back | live-editor-buffer, live-release-2027 |
+| lsp channel: textDocument/hover | WebSocket | `scripts/testing/validate_editor_buffer.py`, hover: documentation appears for the word under the pointer and matches the gateway's reply | live-editor-buffer, live-release-2027 |
+| lsp channel: textDocument/signatureHelp | WebSocket | `scripts/testing/validate_lsp.py`, P3 signature help | live-lsp, live-release-2027 |
+| lsp channel: textDocument/definition | WebSocket | `scripts/testing/validate_editor_buffer.py`, definition: F12 asks the gateway where the name is defined | live-editor-buffer, live-release-2027 |
+| lsp channel: textDocument/documentSymbol | WebSocket | `scripts/testing/validate_lsp.py`, P4 outline survives a half-typed line | live-lsp, live-release-2027 |
+| lsp channel: workspace/symbol | WebSocket | `scripts/testing/validate_lsp.py`, P4 workspace symbol search | live-lsp, live-release-2027 |
+| lsp channel: scriptide/searchText | WebSocket | `scripts/testing/validate_lsp.py`, P6 cross-file text search | live-lsp, live-release-2027 |
+| lsp channel: scriptide/unusedSymbols | WebSocket | `scripts/testing/validate_editor_buffer.py`, unused: the gateway reports library functions nothing calls | live-editor-buffer, live-release-2027 |
+| lsp channel: scriptide/references | WebSocket | `scripts/testing/validate_editor_buffer.py`, references: Shift+F12 asks the gateway for the name's references | live-editor-buffer, live-release-2027 |
+| term channel: open | WebSocket | `scripts/testing/validate_terminal.py`, open frame sends the size and the gateway answers opened with a pty | live-terminal, live-release-2027 |
+| term channel: input | WebSocket | `scripts/testing/validate_terminal.py`, typed commands reach the real shell and its output comes back | live-terminal, live-release-2027 |
+| term channel: resize | WebSocket | `scripts/testing/validate_terminal.py`, the shell's own `stty size` equals the last resize frame | live-terminal, live-release-2027 |
+| term channel: close | WebSocket | `scripts/testing/validate_terminal.py`, New terminal sends close and the old shell's process is gone from the container | live-terminal, live-release-2027 |
+| exec channel: run | WebSocket | `scripts/testing/validate_p1_p2.py`, P2 isolation AAA | live-p1-p2, live-release-2027 |
+| exec channel: stop | WebSocket | `scripts/testing/validate_console.py`, Stop ends a busy loop on the gateway: stopping frame, '— stopped —', the pool slot is free | live-console, live-release-2027 |
+| exec channel: reset | WebSocket | `scripts/testing/validate_console.py`, Reset drops a console local: the next run gets a NameError | live-console, live-release-2027 |
+| git channel: status frames for the open project | WebSocket | `scripts/testing/validate_editor_buffer.py`, git: the channel sends a status frame for the open project | live-editor-buffer, live-release-2027 |
+| presence channel: who has a resource open | WebSocket | `scripts/testing/validate_editor_buffer.py`, presence: the presence channel pushed the peer to my socket | live-editor-buffer, live-release-2027 |
+| scriptide @test decorator | Script API | `scripts/testing/validate_tests_panel.py`, a @test function not named test_* is discovered and passes | live-tests-panel, live-release-2027 |
+| scriptide @skip decorator | Script API | `scripts/testing/validate_tests_panel.py`, the skipped test is reported skip with its reason and its body never runs | live-tests-panel, live-release-2027 |
+| scriptide @timeout(seconds) decorator | Script API | `scripts/testing/validate_tests_panel.py`, over budget fails with 'over its 0.05 s budget', within budget passes | live-tests-panel, live-release-2027 |
+| scriptide @cases(...) decorator | Script API | `scripts/testing/validate_tests_panel.py`, one result per row; the wrong row fails alone with its message | live-tests-panel, live-release-2027 |
+| scriptide @beforeAll decorator | Script API | `scripts/testing/validate_tests_panel.py`, runs once before the module's tests (READY seen by every test) | live-tests-panel, live-release-2027 |
+| scriptide @afterAll decorator | Script API | `scripts/testing/validate_tests_panel.py`, runs once after the last test (its output lands on it) | live-tests-panel, live-release-2027 |
+| scriptide @beforeEach decorator | Script API | `scripts/testing/validate_tests_panel.py`, runs before each test (CUR seen by each) | live-tests-panel, live-release-2027 |
+| scriptide @afterEach decorator | Script API | `scripts/testing/validate_tests_panel.py`, runs after each test, even a failing one, and clears state for the next | live-tests-panel, live-release-2027 |
+| scriptide assertEquals | Script API | `scripts/testing/validate_tests_panel.py`, pass case and a failing case with 'expected 3, got 2'; custom message honoured | live-tests-panel, live-release-2027 |
+| scriptide assertNotEquals | Script API | `scripts/testing/validate_tests_panel.py`, failing case 'expected something other than 5' | live-tests-panel, live-release-2027 |
+| scriptide assertTrue | Script API | `scripts/testing/validate_tests_panel.py`, failing case 'expected a true value, got 0' | live-tests-panel, live-release-2027 |
+| scriptide assertFalse | Script API | `scripts/testing/validate_tests_panel.py`, failing case 'expected a false value, got 1' | live-tests-panel, live-release-2027 |
+| scriptide assertNone | Script API | `scripts/testing/validate_tests_panel.py`, failing case 'expected None, got 1' | live-tests-panel, live-release-2027 |
+| scriptide assertNotNone | Script API | `scripts/testing/validate_tests_panel.py`, failing case 'expected something other than None' | live-tests-panel, live-release-2027 |
+| scriptide assertIn | Script API | `scripts/testing/validate_tests_panel.py`, failing case "'z' is not in 'abc'" | live-tests-panel, live-release-2027 |
+| scriptide assertNotIn | Script API | `scripts/testing/validate_tests_panel.py`, failing case "'a' is in 'abc', and should not be" | live-tests-panel, live-release-2027 |
+| scriptide assertAlmostEquals | Script API | `scripts/testing/validate_tests_panel.py`, pass to 3 places, failing case names the places | live-tests-panel, live-release-2027 |
+| scriptide assertRaises | Script API | `scripts/testing/validate_tests_panel.py`, both forms pass; the with-form fails when nothing is raised | live-tests-panel, live-release-2027 |
+| scriptide assertTagValue | Script API | `scripts/testing/validate_tests_panel.py`, a real memory tag read back as 7 on the gateway; a mocked mismatch fails with 'is 3, expected 4' | live-tests-panel, live-release-2027 |
+| scriptide assertDbRowCount | Script API | `scripts/testing/validate_tests_panel.py`, a real insert counted in Postgres_Test and seen in Postgres; a mocked mismatch fails with the row counts | live-tests-panel, live-release-2027 |
+| scriptide mockTags | Script API | `scripts/testing/validate_tests_panel.py`, read and recorded write; an unmocked read fails with 'mockTags has no value' | live-tests-panel, live-release-2027 |
+| scriptide mockQuery | Script API | `scripts/testing/validate_tests_panel.py`, answers by fragment and records queries; an unanswered query fails with 'mockQuery has no answer' | live-tests-panel, live-release-2027 |
+| Activity bar: Tags view | Web page | `scripts/testing/validate_tag_editor.py`, the Tags activity button opens the Tags view (role=tree, rail titled Tags) | live-tag-editor, live-release-2027 |
+| Activity bar: Scripting | Web page | `scripts/testing/validate_editor_library.py`, activity bar: Scripting shows the script tree again | live-editor-library, live-release-2027 |
+| Activity bar: Search | Web page | `scripts/testing/validate_editor_library.py`, activity bar: Search shows the search rail | live-editor-library, live-release-2027 |
+| Activity bar: Named Queries | Web page | `scripts/testing/validate_workbench.py`, Activity bar: Named Queries shows the Named Queries tree in the side bar | live-workbench, live-release-2027 |
+| Activity bar: Web Dev | Web page | `scripts/testing/validate_workbench.py`, Activity bar: Web Dev shows the Web Dev tree and un-presses Named Queries | live-workbench, live-release-2027 |
+| Activity bar: Tests | Web page | `scripts/testing/validate_tests_panel.py`, the button opens the Tests tab and shows pressed | live-tests-panel, live-release-2027 |
+| Activity bar: Problems | Web page | `scripts/testing/validate_workbench.py`, Activity bar: Problems opens the Problems panel at the bottom | live-workbench, live-release-2027 |
+| Activity bar: Terminal | Web page | `scripts/testing/validate_terminal.py`, the button opens the Terminal tab and shows pressed | live-terminal, live-release-2027 |
+| Activity bar: Script Console (opens as an editor tab) | Web page | `scripts/testing/validate_tag_editor.py`, Script Console opens as an editor-area tab (not in the bottom panel) | live-tag-editor, live-release-2027 |
+| Activity bar: Query (opens as an editor tab) | Web page | `scripts/testing/validate_tag_editor.py`, Query opens as a second editor-area tab beside the console tab | live-tag-editor, live-release-2027 |
+| Layout: toggle bottom panel | Web page | `scripts/testing/validate_tag_editor.py`, the bottom panel offers Problems, Terminal and Tests and no Console, Query or Tags | live-tag-editor, live-release-2027 |
+| Layout: toggle primary side bar | Web page | `scripts/testing/validate_workbench.py`, Layout: the primary side bar toggle removes the side bar from the page and restores it | live-workbench, live-release-2027 |
+| Layout: toggle secondary side bar (outline) | Web page | `scripts/testing/validate_tag_editor.py`, ...and the secondary side bar toggle is pressed and enabled again | live-tag-editor, live-release-2027 |
+| Layout: customise layout menu | Web page | `scripts/testing/validate_workbench.py`, Layout: ticking Panel opens the panel and unticking Primary side bar removes the side bar; Reset layout brings it back | live-workbench, live-release-2027 |
+| Resize the side bar, editors, outline and panel by dragging | Web page | `scripts/testing/validate_workbench.py`, Resize: each divider dragged with the mouse changes the element's width or height by the drag distance | live-workbench, live-release-2027 |
+| Theme picker: choose a theme | Web page | `scripts/testing/validate_tag_editor.py`, theme <id>: Properties tab of the UDT member is showing with the tree expanded | live-tag-editor, live-release-2027 |
+| Tab strip: close a tab with its x | Web page | `scripts/testing/validate_editor_buffer.py`, tabs: the x closes the tab and its editor | live-editor-buffer, live-release-2027 |
+| Tab strip: close a dirty tag tab asks to save first | Web page | `scripts/testing/validate_tag_editor.py`, closing a dirty tab asks to save first | live-tag-editor, live-release-2027 |
+| Tab strip: Move to the other editor (split) | Web page | `scripts/testing/validate_tag_editor.py`, Split on the console tab opens a second pane | live-tag-editor, live-release-2027 |
+| Tab strip: New browser tab (pop out Script Console or Query) | Web page | `scripts/testing/validate_tag_editor.py`, New browser tab on <tool> opens ?view=<tool> in a new page | live-tag-editor, live-release-2027 |
+| Tab strip: pull a document changed on the gateway | Web page | `scripts/testing/validate_editor_buffer.py`, pull: the tab arrow pulls that document's current text | live-editor-buffer, live-release-2027 |
+| Pull all changed documents button | Web page | `scripts/testing/validate_editor_buffer.py`, pull: Pull all brought the remaining document up to date | live-editor-buffer, live-release-2027 |
+| Restore or forget unsaved drafts after a reload | Web page | `scripts/testing/validate_editor_buffer.py`, drafts: Restore reopens it with the unsaved text, still unsaved; drafts: Discard removes the bar and forgets the draft | live-editor-buffer, live-release-2027 |
+| Dismiss the gateway-session-ended banner | Web page | `scripts/testing/validate_editor_buffer.py`, banner: the dismiss button removes it | live-editor-buffer, live-release-2027 |
+| Project Library tree: expand and collapse | Web page | `scripts/testing/validate_editor_library.py`, tree: clicking an expanded package collapses it again | live-editor-library, live-release-2027 |
+| Project Library tree: open a script | Web page | `scripts/testing/validate_editor_library.py`, tree: clicking a script opens its source in the editor | live-editor-library, live-release-2027 |
+| Project Library tree: New library script | Web page | `scripts/testing/validate_editor_library.py`, tree: New library script writes code.py on the gateway | live-editor-library, live-release-2027 |
+| Project Library tree: delete a script | Web page | `scripts/testing/validate_editor_library.py`, tree: confirming the delete removes the file from the gateway | live-editor-library, live-release-2027 |
+| Project Library tree: context menu | Web page | `scripts/testing/validate_editor_library.py`, tree: Export from the menu downloads a zip holding the package's scripts | live-editor-library, live-release-2027 |
+| Gateway Events tree: create or open an event script | Web page | `scripts/testing/validate_editor_library.py`, events: clicking an undefined Startup row and saving writes onStartup.py on the gateway | live-editor-library, live-release-2027 |
+| Gateway Events tree: delete an event script | Web page | `scripts/testing/validate_editor_library.py`, events: deleting Startup removes its files from the gateway | live-editor-library, live-release-2027 |
+| Project picker: switch project | Web page | `scripts/testing/validate_editor_library.py`, picker: switching project loads that project's listing | live-editor-library, live-release-2027 |
+| Save script button | Web page | `scripts/testing/validate_editor_library.py`, save: the bytes on the gateway are exactly the typed text, tab kept, no trailing newline | live-editor-library, live-release-2027 |
+| Editor: Ctrl+S saves a script | Web page | `scripts/testing/validate_editor_buffer.py`, editor: Ctrl+S saves: the tab character is in the file on the gateway | live-editor-buffer, live-release-2027 |
+| Editor: Tab indents and Shift+Tab outdents | Web page | `scripts/testing/validate_editor_buffer.py`, editor: Tab inserts a literal tab character; editor: Shift+Tab outdents | live-editor-buffer, live-release-2027 |
+| Editor: completion popup from the gateway | Web page | `scripts/testing/validate_editor_buffer.py`, completion: the popup offers readBlocking from the running gateway | live-editor-buffer, live-release-2027 |
+| Editor: hover documentation | Web page | `scripts/testing/validate_editor_buffer.py`, hover: documentation appears for the word under the pointer and matches the gateway's reply | live-editor-buffer, live-release-2027 |
+| Editor: signature help while typing a call | Web page | `scripts/testing/validate_editor_buffer.py`, signature help: typing ( shows the call's signature, from the gateway | live-editor-buffer, live-release-2027 |
+| Editor: go to definition | Web page | `scripts/testing/validate_editor_buffer.py`, definition: F12 opens the defining script | live-editor-buffer, live-release-2027 |
+| Editor: live diagnostics and the problem ruler | Web page | `scripts/testing/validate_editor_buffer.py`, ruler: the problem ruler marks line 3 as an error | live-editor-buffer, live-release-2027 |
+| Editor: save conflict dialog for a script (Reload theirs, Keep mine, Cancel) | Web page | `scripts/testing/validate_editor_buffer.py`, conflict: Keep mine overwrites the gateway copy with my text | live-editor-buffer, live-release-2027 |
+| Editor: save conflict dialog for a tag (Reload theirs, Keep mine, Cancel) | Web page | `scripts/testing/validate_tag_editor.py`, 'Keep mine' overwrites: the gateway now holds my Documentation | live-tag-editor, live-release-2027 |
+| History button: versions this IDE saved of a file, and restore | Web page | `scripts/testing/validate_editor_library.py`, history: saving the restored text puts the old version on the gateway | live-editor-library, live-release-2027 |
+| Organise imports button | Web page | `scripts/testing/validate_editor_buffer.py`, organise: POST /api/scripts/organise-imports drops the unused and duplicate imports | live-editor-buffer, live-release-2027 |
+| Import suggestion: insert or dismiss | Web page | `scripts/testing/validate_editor_buffer.py`, suggestions: Insert adds the import to the buffer | live-editor-buffer, live-release-2027 |
+| Compare with parent project (inherited script) | Web page | `scripts/testing/validate_editor_library.py`, compare: the removed line is the parent's and the added line is the override's | live-editor-library, live-release-2027 |
+| Override an inherited script | Web page | `scripts/testing/validate_editor_library.py`, inherit: saving creates the child's own copy on the gateway | live-editor-library, live-release-2027 |
+| Rename a named query (dialog) | Web page | `scripts/testing/validate_named_queries.py`, Rename dialog: opens on the current path, refuses an illegal name, and Rename moves the files on the gateway | live-named-queries, live-release-2027 |
+| Rename a script (dialog) | Web page | `scripts/testing/validate_editor_library.py` rename section, through the dialog; unit: web/src/components/RenameDialog.test.tsx | live-editor-library, live-release-2027 |
+| Script settings strip: edit and Save settings | Web page | `scripts/testing/validate_editor_library.py`, settings: resource.json on disk carries the new hint scope | live-editor-library, live-release-2027 |
+| Outline panel: filter and jump to a symbol | Web page | `scripts/testing/validate_editor_buffer.py`, outline: clicking a symbol puts the caret on its line | live-editor-buffer, live-release-2027 |
+| Outline panel: hide the outline | Web page | `scripts/testing/validate_editor_buffer.py`, outline: Hide the outline removes the panel | live-editor-buffer, live-release-2027 |
+| Presence: another user has this open | Web page | `scripts/testing/validate_editor_buffer.py`, presence: another session opening the script shows the bar naming them | live-editor-buffer, live-release-2027 |
+| Status footer | Web page | `scripts/testing/validate_editor_library.py`, footer: the count follows the project | live-editor-library, live-release-2027 |
+| Quick open: Ctrl+P script palette | Web page | `scripts/testing/validate_editor_buffer.py`, quick open: Enter opens the chosen script | live-editor-buffer, live-release-2027 |
+| Quick open: Ctrl+T or # symbol palette | Web page | `scripts/testing/validate_editor_buffer.py`, quick open: choosing a symbol opens its script at the definition | live-editor-buffer, live-release-2027 |
+| Search: Ctrl+Shift+F project search | Web page | `scripts/testing/validate_editor_buffer.py`, search: clicking a hit opens the file on that line | live-editor-buffer, live-release-2027 |
+| Search: Replace with and Replace all | Web page | `scripts/testing/validate_editor_buffer.py`, replace: Replace all rewrote every occurrence on the gateway | live-editor-buffer, live-release-2027 |
+| Search: Unused library functions | Web page | `scripts/testing/validate_editor_buffer.py`, unused: the gateway reports library functions nothing calls | live-editor-buffer, live-release-2027 |
+| Split editors: Ctrl+backslash | Web page | `scripts/testing/validate_editor_buffer.py`, split: Ctrl+\ moves the document to a second pane | live-editor-buffer, live-release-2027 |
+| Problems panel: open a problem and Copy this message | Web page | `scripts/testing/validate_workbench.py`, Problems: opening a problem puts the caret on the reported line; Copy this message copies file:line:col and the message | live-workbench, live-release-2027 |
+| Problems panel: Refresh runtime errors | Web page | `scripts/testing/validate_workbench.py`, Problems: Refresh reads the gateway log and shows the warning that was just logged | live-workbench, live-release-2027 |
+| Tests panel: Run all | Web page | `scripts/testing/validate_tests_panel.py`, Run all posts an empty id list and the tally and row results are the gateway's | live-tests-panel, live-release-2027 |
+| Tests panel: Run one test | Web page | `scripts/testing/validate_tests_panel.py`, the row's run button posts only its id; a failing one is reported failed | live-tests-panel, live-release-2027 |
+| Tests panel: Why (show a failure) | Web page | `scripts/testing/validate_tests_panel.py`, Why opens the gateway's message, traceback and output for a failure and an error | live-tests-panel, live-release-2027 |
+| Terminal panel: New terminal and typing into it | Web page | `scripts/testing/validate_terminal.py`, New terminal opens a fresh shell; typing runs commands in it | live-terminal, live-release-2027 |
+| Import resources zip (Import...) | Web page | `scripts/testing/validate_workbench.py`, Import: replaced alpha is the archive's version on the gateway; a missing script returns byte-identical; the Perspective view is not written | live-workbench, live-release-2027 |
+| Export resources zip | Web page | `scripts/testing/validate_workbench.py`, Export: the downloaded zip holds both scripts, each code.py byte-identical to the gateway's | live-workbench, live-release-2027 |
+| Web Dev tree: New Web Dev endpoint | Web page | `scripts/testing/validate_web_dev.py`, Web Dev tree: New endpoint creates the resource on the gateway with a doGet.py stub | live-web-dev, live-release-2027 |
+| Web Dev tree: endpoint settings dialog | Web page | `scripts/testing/validate_web_dev.py`, Endpoint settings: after saving, GET and POST return what the edited scripts return | live-web-dev, live-release-2027 |
+| Web Dev tree: delete an endpoint | Web page | `scripts/testing/validate_web_dev.py`, Web Dev tree: confirming the delete removes the endpoint from the gateway and stops it being served | live-web-dev, live-release-2027 |
+| Web Dev tree: add a method and edit its script | Web page | `scripts/testing/validate_web_dev.py`, Web Dev tree: Add doPost writes doPost.py and the edited script is saved | live-web-dev, live-release-2027 |
+| Web Dev tree: edit the served text file | Web page | `scripts/testing/validate_web_dev.py`, Web Dev tree: saving the served text file rewrites config.json's text and the gateway serves it with its MIME type | live-web-dev, live-release-2027 |
+| Named Queries tree: New named query dialog | Web page | `scripts/testing/validate_named_queries.py`, New named query: an illegal name is refused; Create writes an empty query.sql and a resource.json | live-named-queries, live-release-2027 |
+| Named Queries tree: open, rename and delete | Web page | `scripts/testing/validate_named_queries.py`, Rename dialog moves the files; Tree delete removes the resource from the gateway and closes its tab | live-named-queries, live-release-2027 |
+| Named Queries tree: discard a local override | Web page | `scripts/testing/validate_named_queries.py`, Discard override: Template's copy is gone from disk, the parent's stays, and the query is inherited again | live-named-queries, live-release-2027 |
+| Named query editor: Save query | Web page | `scripts/testing/validate_named_queries.py`, Save query: query.sql holds the typed SQL; parameters, database, description and security are on disk | live-named-queries, live-release-2027 |
+| Named query editor: add, reorder and remove parameters | Web page | `scripts/testing/validate_named_queries.py`, Parameters: Add, Move up and Remove change the order and rows written to resource.json | live-named-queries, live-release-2027 |
+| Named query editor: add and remove security rows | Web page | `scripts/testing/validate_named_queries.py`, Security rows: Add and Remove change the permissions written to resource.json | live-named-queries, live-release-2027 |
+| Named query editor: Run with parameter values | Web page | `scripts/testing/validate_named_queries.py`, Named query editor: Run with parameter values returns the rows the database computes | live-named-queries, live-release-2027 |
+| Script Console: Run button | Web page | `scripts/testing/validate_tag_editor.py`, running `print 1+1` in the console tab prints 2 | live-tag-editor, live-release-2027 |
+| Script Console: Run selection (Ctrl+Shift+Enter) | Web page | `scripts/testing/validate_console.py`, only the selected line runs, with a blank line of padding, and prints its output | live-console, live-release-2027 |
+| Script Console: Run file | Web page | `scripts/testing/validate_console.py`, runs the open script (sent with its path as the target), not the console buffer | live-console, live-release-2027 |
+| Script Console: Stop | Web page | `scripts/testing/validate_console.py`, Stop ends a busy loop on the gateway | live-console, live-release-2027 |
+| Script Console: Reset | Web page | `scripts/testing/validate_console.py`, Reset drops a console local | live-console, live-release-2027 |
+| Script Console: Clear script | Web page | `scripts/testing/validate_query_browser.py`, Console: Clear script resets to the starter text and forgets the saved buffer across a reload | live-query-browser, live-release-2027 |
+| Script Console: Clear output | Web page | `scripts/testing/validate_console.py`, Clear output empties the output and disables Export | live-console, live-release-2027 |
+| Script Console: output below or beside the editor | Web page | `scripts/testing/validate_console.py`, Output beside and Output below move the output panel (measured geometry) | live-console, live-release-2027 |
+| Script Console: timestamps toggle | Web page | `scripts/testing/validate_console.py`, Times shows a clock time on every block and hides them again | live-console, live-release-2027 |
+| Script Console: Export output | Web page | `scripts/testing/validate_console.py`, the downloaded file holds the project header and the run's real output | live-console, live-release-2027 |
+| Script Console: run history dialog | Web page | `scripts/testing/validate_console.py`, the dialog lists the runs, shows source and output, and Load into console fills the buffer without running | live-console, live-release-2027 |
+| Script Console: project picker | Web page | `scripts/testing/validate_query_browser.py`, Console: the picker's SELECTED project (not the IDE's) is what a run actually uses | live-query-browser, live-release-2027 |
+| Script Console: script survives a reload | Web page | `scripts/testing/validate_query_browser.py`, Console: the script survives a reload (shared buffer autosave) | live-query-browser, live-release-2027 |
+| Query Browser: choose a datasource (and it is restored on reload) | Web page | `scripts/testing/validate_query_browser.py`, datasource is restored after a reload | live-query-browser, live-release-2027 |
+| Query Browser: filter tables box | Web page | `scripts/testing/validate_query_browser.py`, the filter box narrows the tree to matching table names | live-query-browser, live-release-2027 |
+| Query Browser: expand a table to its columns | Web page | `scripts/testing/validate_query_browser.py`, keyboard-only (Tab focus order + Enter activation) expands the tree and inserts a name | live-query-browser, live-release-2027 |
+| Query Browser: click a column to insert its name | Web page | `scripts/testing/validate_query_browser.py`, clicking a column inserts its name at the cursor | live-query-browser, live-release-2027 |
+| Query Browser: double-click a table inserts SELECT * | Web page | `scripts/testing/validate_query_browser.py`, double-clicking a table inserts a SELECT * for it, schema-qualified where needed | live-query-browser, live-release-2027 |
+| Query Browser: Refresh tables (covered on the MySQL and MSSQL runs, SI_QB_DATASOURCE) | Web page | `scripts/testing/validate_query_browser.py`, A: Refresh tables shows tables created since the tree loaded | live-query-browser, live-release-2027 |
+| Query Browser: Run with Ctrl+Enter, selection only | Web page | `scripts/testing/validate_query_browser.py`, Ctrl+Enter with a selection runs only the selected line, recorded verbatim in history | live-query-browser, live-release-2027 |
+| Query Browser: Run statement (Ctrl+Shift+Enter) | Web page | `scripts/testing/validate_query_browser.py`, G: Run statement runs only the statement containing the cursor | live-query-browser, live-release-2027 |
+| Query Browser: Run button for the whole buffer | Web page | `scripts/testing/validate_workbench.py`, Query Browser: the Run button sends the whole buffer and returns one result per statement | live-workbench, live-release-2027 |
+| Query Browser: Stop button | Web page | `scripts/testing/validate_workbench.py`, Query Browser: Stop cancels a 30 second query within seconds and the run is recorded as failed | live-workbench, live-release-2027 |
+| Query Browser: Clear SQL | Web page | `scripts/testing/validate_query_browser.py`, Clear SQL: empties the editor and forgets the saved buffer across a reload | live-query-browser, live-release-2027 |
+| Query Browser: Save as Named Query dialog | Web page | `scripts/testing/validate_query_browser.py`, C: the named query's SQL on disk matches exactly what was typed | live-query-browser, live-release-2027 |
+| Query Browser: history dialog (open, search, reuse a query) | Web page | `scripts/testing/validate_workbench.py`, History dialog: open, search narrows the list, Load into editor puts the run's SQL in the editor | live-workbench, live-release-2027 |
+| Query Browser: SQL completion popup | Web page | `scripts/testing/validate_query_browser.py`, B: typing a table prefix offers the table in the completion popup | live-query-browser, live-release-2027 |
+| Query Browser: auto-refresh | Web page | `scripts/testing/validate_query_browser.py`, E: auto-refresh reruns the last executed SQL at the chosen interval | live-query-browser, live-release-2027 |
+| Results grid: click a header to sort | Web page | `scripts/testing/validate_query_browser.py`, D: clicking a column header sorts ascending | live-query-browser, live-release-2027 |
+| Results grid: filter box | Web page | `scripts/testing/validate_query_browser.py`, D: the filter box narrows rows and reports 'n of m rows' | live-query-browser, live-release-2027 |
+| Results grid: open a cell in the cell viewer | Web page | `scripts/testing/validate_query_browser.py`, D: the cell viewer shows the full value | live-query-browser, live-release-2027 |
+| Results grid: Export CSV | Web page | `scripts/testing/validate_query_browser.py`, F: the CSV filename follows <datasource>-<yyyyMMdd-HHmm>.csv | live-query-browser, live-release-2027 |
+| Results grid: Copy as TSV | Web page | `scripts/testing/validate_query_browser.py`, Copy as TSV puts the exact digits into the legacy copy call's selected text | live-query-browser, live-release-2027 |
+| Tags tree: expand and collapse with the chevron | Web page | `scripts/testing/validate_tag_editor.py`, clicking the chevron expands a provider | live-tag-editor, live-release-2027 |
+| Tags tree: keyboard navigation (arrows, Home) | Web page | `scripts/testing/validate_tag_editor.py`, ArrowDown moves the selection down the rows | live-tag-editor, live-release-2027 |
+| Tags tree: live value and quality, polled | Web page | `scripts/testing/validate_tag_editor.py`, an outside write appears inline on the next poll (~5 s) | live-tag-editor, live-release-2027 |
+| Tags tree: New Memory, OPC, Expression, Query, Reference and Derived Tag | Web page | `scripts/testing/validate_tag_editor.py`, <menu item> creates a <source> AtomicTag (dialog titled '<title>') | live-tag-editor, live-release-2027 |
+| Tags tree: New Folder | Web page | `scripts/testing/validate_tag_editor.py`, New Folder creates a Folder (and opens no tab) | live-tag-editor, live-release-2027 |
+| Tags tree: New UDT Definition | Web page | `scripts/testing/validate_tag_editor.py`, New UDT Definition under Data Types creates a UdtType | live-tag-editor, live-release-2027 |
+| Tags tree: New UDT Instance | Web page | `scripts/testing/validate_tag_editor.py`, New UDT Instance creates a UdtInstance of the chosen definition | live-tag-editor, live-release-2027 |
+| Tags tree: Rename (menu and F2) | Web page | `scripts/testing/validate_tag_editor.py`, Rename (F2 then Enter) renames | live-tag-editor, live-release-2027 |
+| Tags tree: Duplicate (menu and Ctrl+D) | Web page | `scripts/testing/validate_tag_editor.py`, Duplicate (Ctrl+D) copies the selected tag: n_opc7 -> n_opc8 | live-tag-editor, live-release-2027 |
+| Tags tree: Copy, Cut and Paste (menu and Ctrl+C, Ctrl+X, Ctrl+V) | Web page | `scripts/testing/validate_tag_editor.py`, Paste after Cut moves the tag (source gone) | live-tag-editor, live-release-2027 |
+| Tags tree: Delete (menu and Delete key) with confirmation | Web page | `scripts/testing/validate_tag_editor.py`, the Delete key (then confirm) deletes the selected tag | live-tag-editor, live-release-2027 |
+| Tags tree: Copy Path | Web page | `scripts/testing/validate_tag_editor.py`, Copy Path copies the full path | live-tag-editor, live-release-2027 |
+| Tags tree: Export as JSON or XML | Web page | `scripts/testing/validate_tag_editor.py`, Export downloads <name>.json holding the tag's configuration | live-tag-editor, live-release-2027 |
+| Tags tree: Import (file chooser, collision choice) | Web page | `scripts/testing/validate_tag_editor.py`, Import (file chooser) creates the tag under the chosen folder | live-tag-editor, live-release-2027 |
+| Tags tree: Write Value | Web page | `scripts/testing/validate_tag_editor.py`, Write Value writes to the gateway | live-tag-editor, live-release-2027 |
+| Tags tree: Refresh (toolbar button and menu item) | Web page | `scripts/testing/validate_tag_editor.py`, the Refresh menu item does too | live-tag-editor, live-release-2027 |
+| Tags tree: multi-select with Ctrl-click and Shift-click | Web page | `scripts/testing/validate_tag_editor.py`, Shift-click selects the whole range | live-tag-editor, live-release-2027 |
+| Tags tree: drag a tag onto a folder to move | Web page | `scripts/testing/validate_tag_editor.py`, drag-and-drop onto a folder moves the tag | live-tag-editor, live-release-2027 |
+| Tags tree: Ctrl-drag a tag onto a folder to copy | Web page | `scripts/testing/validate_tag_editor.py`, Ctrl-drag onto a folder copies (the source stays) | live-tag-editor, live-release-2027 |
+| Tag editor: Properties form edit and Save tag | Web page | `scripts/testing/validate_tag_editor.py`, the Save tag button saves too (Documentation) | live-tag-editor, live-release-2027 |
+| Tag editor: Ctrl+S saves | Web page | `scripts/testing/validate_tag_editor.py`, Ctrl+S saves: the gateway's local config has value 20 | live-tag-editor, live-release-2027 |
+| Tag editor: Reset an overridden field | Web page | `scripts/testing/validate_tag_editor.py`, saving after Reset reverts it on the gateway (key gone from local AND resolved) | live-tag-editor, live-release-2027 |
+| Tag editor: Reload | Web page | `scripts/testing/validate_tag_editor.py`, Reload on a dirty tab raises the conflict dialog; 'Reload theirs' discards the edit | live-tag-editor, live-release-2027 |
+| Tag editor: alarms (Add, Duplicate, Delete, edit) | Web page | `scripts/testing/validate_tag_editor.py`, saving an alarm: the gateway holds name, mode, setpoint and priority | live-tag-editor, live-release-2027 |
+| Tag editor: history settings | Web page | `scripts/testing/validate_tag_editor.py`, saving history: historyEnabled true with the chosen provider and sample mode on the gateway | live-tag-editor, live-release-2027 |
+| Tag editor: event scripts | Web page | `scripts/testing/validate_tag_editor.py`, saving a valueChanged script: the gateway holds its body, tab-indented | live-tag-editor, live-release-2027 |
+| Tag editor: UDT parameters (add and remove) | Web page | `scripts/testing/validate_tag_editor.py`, adding a parameter and saving: name, type and value are on the gateway | live-tag-editor, live-release-2027 |
+| Tag editor: JSON tab edit and save | Web page | `scripts/testing/validate_tag_editor.py`, saving from the JSON tab writes it | live-tag-editor, live-release-2027 |
+| Header: names the gateway and its site label (production style when marked production) | Web page | `scripts/testing/validate_shell.py`, header: names the gateway the gateway itself reports, with no label while none is set | live-shell, live-release-2027 |
+| Header: environment label and production style from policy.properties | Web page | `scripts/testing/validate_shell.py`, header: shows the site's environment label, in the production style when marked production | live-shell, live-release-2027 |
+| Run, Run selection, Run file: button titles name the gateway | Web page | `scripts/testing/validate_shell.py`, Run button: its title names the gateway and its label | live-shell, live-release-2027 |
+| Production gateway: first run asks, Escape refuses and sends nothing | Web page | `scripts/testing/validate_shell.py`, production: the first run asks which gateway, and nothing is sent while it is open | live-shell, live-release-2027 |
+| Production gateway: Continue runs on the gateway, the second run is not asked | Web page | `scripts/testing/validate_shell.py`, production: Continue runs it on the gateway (output 42), and the second run is not asked again | live-shell, live-release-2027 |
+| Production gateway: a shell asks before opening, Cancel opens none | Web page | `scripts/testing/validate_shell.py`, production: a shell asks before opening, and Cancel opens none | live-shell, live-release-2027 |
+| Production gateway: Query Browser run asks | Web page | `scripts/testing/validate_shell.py`, production: a Query Browser run asks first, and Escape sends no query | live-shell, live-release-2027 |
+| Production gateway: Tests panel Run all and a named query's test Run ask | Web page | `scripts/testing/validate_shell.py`, production: Run all in the Tests panel asks first, Cancel has the focus, and Escape sends no run | live-shell, live-release-2027 |
+| Terminal tab: shows the shell's user and elevation | Web page | `scripts/testing/validate_shell.py`, terminal tab: shows the shell's user and elevation, and the shell really runs as that user | live-shell, live-release-2027 |
+| Message strip: an error stays and wraps; Dismiss clears it | Web page | `scripts/testing/validate_shell.py`, messages: an import error is shown in full, wraps, and is still there after the success timeout | live-shell, live-release-2027 |
+| Message strip: a success times out by itself | Web page | `scripts/testing/validate_shell.py`, messages: a success message times out by itself | live-shell, live-release-2027 |
+| Ctrl+B (side bar) | Keyboard | `scripts/testing/validate_shell.py`, shortcut: Ctrl+B hides and shows the side bar | live-shell, live-release-2027 |
+| Ctrl+J (panel) and Ctrl+` (terminal) | Keyboard | `scripts/testing/validate_shell.py`, shortcut: Ctrl+J toggles the panel and Ctrl+` opens the terminal tab | live-shell, live-release-2027 |
+| Status bar: gateway, project, user, language server | Web page | `scripts/testing/validate_shell.py`, status bar: gateway, project, user and the language-server state in one full-width bar | live-shell, live-release-2027 |
+| Status bar: caret position | Web page | `scripts/testing/validate_shell.py`, status bar: the caret shows the editor's line and column | live-shell, live-release-2027 |
+| Status bar: problem count, and a click opens Problems | Web page | `scripts/testing/validate_shell.py`, status bar: the problem count opens Problems | live-shell, live-release-2027 |
+| Start page | Web page | `scripts/testing/validate_shell.py`, start page: an empty editor explains Run, the shortcuts and the activity icons | live-shell, live-release-2027 |
+| Closing the browser tab with unsaved edits | Browser | `scripts/testing/validate_shell.py`, beforeunload: closing the tab with an unsaved edit asks first | live-shell, live-release-2027 |
+| Dialogs: Escape closes, focus returns to the opener | Web page | `scripts/testing/validate_shell.py`, dialog: Escape closes it and focus returns to the button that opened it | live-shell, live-release-2027 |
+| New library script (dialog, Create) | Web page | `scripts/testing/validate_shell.py`, create: New library script writes code.py on the gateway and says Created | live-shell, live-release-2027 |
+| New Web Dev endpoint dialog wording | Web page | `scripts/testing/validate_shell.py`, Web Dev: the new-endpoint dialog says endpoint and names the handler it starts with | live-shell, live-release-2027 |
+| Theme picker: each theme applies, is stored, survives a reload | Web page | `scripts/testing/validate_shell.py`, theme picker: each theme sets data-theme, changes the palette, is stored, and survives a reload | live-shell, live-release-2027 |
+| Activity bar has no Problems, Terminal or Tests icons | Web page | `scripts/testing/validate_shell.py`, activity bar: no Problems, Terminal or Tests icons, and Query's glyph is not Named Queries' | live-shell, live-release-2027 |
+| Side bar header: Export all… (whole project to a Designer zip) | Web page | `scripts/testing/validate_shell.py`, export: Export all… on the side bar header downloads a zip holding the new script's code.py | live-shell, live-release-2027 |
+| Side bar header: Import… (file chooser, then the import dialog) | Web page | `scripts/testing/validate_shell.py`, import: Import… on the side bar header opens the file chooser, and the zip lists alpha as replacing it | live-shell, live-release-2027 |
+| Panel: Maximise, Restore panel size | Web page | `scripts/testing/validate_shell.py`, panel: Maximise hides the editor and the panel takes its height | live-shell, live-release-2027 |
+| Panel: Close panel | Web page | `scripts/testing/validate_shell.py`, panel: Close removes the panel and un-presses the layout toggle | live-shell, live-release-2027 |
+| One Save: Ctrl+S writes the script and its settings | Keyboard | `scripts/testing/validate_shell.py`, one Save: Ctrl+S writes the script's text and its settings, each on the gateway's disk | live-shell, live-release-2027 |
+| Document "…" menu: History, Organise imports, Compare with parent, Rename | Web page | `scripts/testing/validate_shell.py`, document menu: History, Organise imports, Compare with parent and Rename live behind one … | live-shell, live-release-2027 |
+| Scripts tree: right-click menu, F2, Delete, arrow keys | Web page | `scripts/testing/validate_shell.py`, scripts tree: right-click lists New, Rename, Delete, then Export and Import | live-shell, live-release-2027 |
+| Named Queries tree: right-click menu, F2 on a folder renames it | Web page | `scripts/testing/validate_shell.py`, named queries tree: F2 on a folder renames it, and the query's files move on the gateway | live-shell, live-release-2027 |
+| Web Dev tree: right-click menu, Delete asks then removes the endpoint | Web page | `scripts/testing/validate_shell.py`, Web Dev tree: Delete on an endpoint asks, and confirming removes it from the gateway | live-shell, live-release-2027 |
+| Query Browser (MySQL): a multi-statement batch with allowMultiQueries=true | Web page | `scripts/testing/validate_query_browser_mysql.py`, MySQL: with allowMultiQueries=true a ';'-separated batch runs both statements, SELECT then UPDATE, where the same batch without it is one SQL error | live-query-browser-mysql, live-release-2027 |
+| Query Browser (MySQL): an uncommitted START TRANSACTION; UPDATE is rolled back | Web page | `scripts/testing/validate_query_browser_mysql.py`, MySQL: an uncommitted START TRANSACTION; UPDATE completes and is rolled back: the row is unchanged and no transaction is left open on the server (only PostgreSQL also reports it) | live-query-browser-mysql, live-release-2027 |
+| Save: Show the call sites (the call-sites bar) | Web page | `scripts/testing/validate_flows.py`, Show the call sites opens the search view listing the caller | live-flows, live-release-2027 |
+| Save: Save anyway on the call-sites bar | Web page | `scripts/testing/validate_flows.py`, Save anyway on the call-sites bar writes the script | live-flows, live-release-2027 |
+| Save: Keep editing and Save anyway on the does-not-parse bar | Web page | `scripts/testing/validate_flows.py`, Save anyway on the does-not-parse bar writes the broken script as it is | live-flows, live-release-2027 |
+| Tests panel: Re-run N failed | Web page | `scripts/testing/validate_flows.py`, Tests: Re-run 1 failed runs only the failing test, and it still fails | live-flows, live-release-2027 |
+| Console: click a traceback frame | Web page | `scripts/testing/validate_flows.py`, a traceback frame in the console opens that script with the caret on the frame's line | live-flows, live-release-2027 |
+| Query Browser: drag a result column's resize handle | Web page | `scripts/testing/validate_flows.py`, results: dragging a column's resize handle widens that column by about the drag distance | live-flows, live-release-2027 |
+| Query Browser: Save as Named Query, then Open in editor | Web page | `scripts/testing/validate_flows.py`, Save as Named Query writes query.sql, and Open in editor opens that query | live-flows, live-release-2027 |
+| Named Queries tree: the Disabled badge | Web page | `scripts/testing/validate_flows.py`, a disabled named query is marked off in the tree, and the resource says enabled false | live-flows, live-release-2027 |
+| Script settings: two saves back to back (Ctrl+S while one is on the wire) | Web page | `scripts/testing/validate_flows.py`, a settings save started while another is on the wire waits for it, then writes the form as it is | live-flows, live-release-2027 |
+| Script settings: a save refused because another tab saved first | Web page | `scripts/testing/validate_flows.py`, a settings save refused because another tab saved first says this tab's change was not kept | live-flows, live-release-2027 |
+| Save: another user's save lands while mine is on the gateway, then I save again | Web page | `scripts/testing/validate_flows.py`, save: another user's save that lands while mine is on the gateway is not overwritten by my next save (the conflict dialog, their text kept) (a second logged-in session writes inside the window a 3 s project Update script holds open) | live-flows, live-release-2027 |
+| Script settings: a refused settings save, then a body save in the same tab | Web page | `scripts/testing/validate_flows.py`, after a refused settings save, this tab's next body save keeps the other user's text on the gateway (the other user's body change made from a second logged-in session) | live-flows, live-release-2027 |
+| Save: a second Ctrl+S while the first save is on the wire | Web page | `scripts/testing/validate_flows.py`, save: a second Ctrl+S while the first is on the wire waits for it: no conflict, the second text on disk, a clean tab (the first save's answer held 1.5 s in the page) | live-flows, live-release-2027 |
+| Save: Ctrl+S straight after the last keystroke (judged on the text saved) | Web page | `scripts/testing/validate_flows.py`, save: code that stopped parsing on the last keystroke still raises the does-not-parse bar, and writes nothing; save: code that parses again on the last keystroke is written, with no does-not-parse bar (diagnostics held 1.5 s in the page) | live-flows, live-release-2027 |
+| Save: the "Checking that … parses before saving…" notice while the verdict is on its way | Web page | `scripts/testing/validate_flows.py`, save: while the verdict on the saved text is still on its way, the page says it is checking that it parses (diagnostics held 1.5 s in the page) | live-flows, live-release-2027 |
+| Save: the "Saved … without a parse check…" notice when no verdict comes in 10 s | Web page | `scripts/testing/validate_flows.py`, save: a verdict that does not come in time still lets the save through, and the notice says it was saved without a parse check (diagnostics held 13 s in the page) | live-flows, live-release-2027 |
+| Save: script and settings saved together while another user's save lands | Web page | `scripts/testing/validate_flows.py`, save: when another user's save lands while my script and its settings are saving, the settings are not written and the notice says so (a second logged-in session writes inside the window a 3 s project Update script holds open) | live-flows, live-release-2027 |
+| Scripting tree: the Disabled badge | Web page | `scripts/testing/validate_flows.py`, a disabled event script is marked off in the tree | live-flows, live-release-2027 |
+| Ctrl+S with the focus in the settings strip or the named query settings | Keyboard | `scripts/testing/validate_shell.py`, one Save: Ctrl+S with the focus in the script settings strip writes the setting | live-shell, live-release-2027 |
+| Audit of a script save (`script-ide-write`) | Gateway audit log | `scripts/testing/validate_flows.py`, the save above reached the gateway's audit table as script-ide-write, by the signed-in admin (reads the `audit_events` row back from the rig's database audit profile) | live-flows, live-release-2027 |
+| Audit of a delete, rename, named query write, Web Dev settings write or import (`script-ide-write`) | Gateway audit log | `scripts/testing/validate_flows.py`, audit: a rename…, a delete…, a named query write…, a Web Dev settings write…, a resource zip import through the IDE reaches the audit table as script-ide-write (each write made on the page's own route, the row read back from `audit_events`) | live-flows, live-release-2027 |
 
 ## Suites
 
@@ -472,6 +478,15 @@ Run from the repo root. Each needs the gateway setup above. `modules/test-mark.s
 | live-query-browser-mysql | `SI_GATEWAY_CONFIG=$PWD/scripts/testing/config.local.json PLAYWRIGHT_BROWSERS_PATH=$HOME/.cache/ms-playwright scripts/testing/.venv/bin/python scripts/testing/validate_query_browser_mysql.py` |
 | live-release | `bash -O extglob -c 'f=(build/WebIDE-!(*.unsigned|*-ignition2027).modl); [ ${#f[@]} -eq 1 ] && [ -f "${f[0]}" ] || { echo "need exactly one signed WebIDE-<version>.modl in build/" >&2; exit 1; }; SI_SIGNED_MODL="${f[0]}" python3 scripts/testing/run_live.py'` |
 | live-release-2027 | `bash -O extglob -c 'f=(build/WebIDE-!(*.unsigned)-ignition2027.modl); [ ${#f[@]} -eq 1 ] && [ -f "${f[0]}" ] || { echo "need exactly one signed WebIDE-<version>-ignition2027.modl in build/" >&2; exit 1; }; SI_SIGNED_MODL="${f[0]}" IGNITION_IMAGE=inductiveautomation/ignition:2027.2.0-beta4 python3 scripts/testing/run_live.py'` |
+
+The per-suite rows above run on Ignition 8.3 (8.3.10) against the gateway in `config.local.json`.
+`live-release` is the whole 8.3 run on the signed 8.3 file; `live-release-2027` is the same run on Ignition
+2027.2.0-beta4 with the signed 2027 file (`./gradlew build -Ptarget2027`), and every inventory row names it.
+Each release row is a release run (*Release run on the signed file*, below): from the repository root, with the
+signed file in `build/`; it stops with exit 1 if `build/` holds no signed file for its version or more than one.
+Run them one after the other: each starts its own gateway. Everyday runs without a signed file use
+`python scripts/testing/run_live.py` (8.3) and `IGNITION_IMAGE=inductiveautomation/ignition:2027.2.0-beta4
+python scripts/testing/run_live.py` (2027), on the unsigned builds.
 
 ### Controls by label
 

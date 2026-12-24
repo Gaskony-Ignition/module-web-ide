@@ -27,6 +27,7 @@ builds and tests it with the other released modules.
 
 ```bash
 ./gradlew clean build        # Vitest and the .modl packaging guard run via `check`; npm ci reruns when package*.json change
+./gradlew build -Ptarget2027 # then the Ignition 2027 file, WebIDE-<version>-ignition2027.modl; a release carries both
 cd scripts/testing
 SI_GATEWAY_CONFIG=$PWD/config.local.json PLAYWRIGHT_BROWSERS_PATH=$HOME/.cache/ms-playwright \
   <venv>/python install_via_webui.py

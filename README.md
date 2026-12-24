@@ -39,19 +39,16 @@ actually has installed. No static stub file can know that.*
 divider is draggable, and Ctrl+\\ splits and collapses it.*
 
 ![The Tests panel showing three discovered tests — two passed, one failed — with the failure expanded to show its assertion message and traceback](docs/images/tests.png)
-*Jython tests, discovered and run on the gateway. A failure and an error are kept
-apart: an error never got far enough to have an opinion.*
+*Jython tests, discovered and run on the gateway, failures kept apart from errors.*
 
 ![The Query tab against the Postgres_Test datasource: the schema tree expanded on a sample mill_shift_log table to show its columns, the SQL that was run, and a 20-row result grid with a Copy as TSV button](docs/images/query-browser.png)
-*Ad hoc SQL against any configured datasource. The schema tree browses tables and
-columns without leaving the query, and Copy as TSV pastes a result grid straight
-into a spreadsheet.*
+*Ad hoc SQL against any configured datasource. Copy as TSV pastes a result grid
+straight into a spreadsheet.*
 
 ![The Tags view in the side bar with a folder of memory tags and a UDT instance expanded, live values beside each tag, and the instance's Speed member open in an editor tab: a Properties form with Basic, Value and Numeric sections, the values inherited from the UDT definition shown in italic and the one override this instance makes shown with a Reset button](docs/images/tag-editor.png)
 *Tags edited the way the Designer edits them. A UDT member shows what it inherits
 from its definition in italic; change one and it becomes an override with its own
-Reset. Right-click in the tree for new, rename, duplicate, copy, paste, import and
-export.*
+Reset.*
 
 ![The Ignition Gateway home page navigation with a Web IDE entry alongside the other installed modules](docs/images/gateway-nav.png)
 *It appears on the Gateway home page like any other module.*
@@ -94,9 +91,11 @@ install it through the gateway's **Platform → System → Modules → Install o
 and restart the gateway — a newly installed module reports
 `INACTIVE. PENDING RESTART` until you do.
 
-`WebIDE-<version>.modl` is for Ignition 8.3, `WebIDE-<version>-ignition2027.modl`
-for Ignition 2027, Inductive Automation's beta, tested on 2027.2.0-beta4 only. Each
-gateway refuses the other.
+`WebIDE-<version>.modl` is for Ignition 8.3,
+`WebIDE-<version>-ignition2027.modl` for Ignition 2027 (same code). Each release
+from 2.1.0 carries both files. Ignition 2027 is a beta (pre-release) from Inductive
+Automation: the 2027 file is tested on 2027.2.0-beta4 only and may need rebuilding
+for the final 2027 release. A gateway refuses the other version's file.
 
 Then open **Web IDE** from the gateway's left-hand navigation. Sign in with an
 account holding the Administrator role to edit and run; any authenticated user
@@ -123,11 +122,11 @@ terminal off.
 ## Build
 
 ```bash
-./gradlew clean build     # runs the frontend test suite too
-./gradlew build -Ptarget2027   # the Ignition 2027 file
+./gradlew clean build          # the 8.3 file, build/WebIDE-<version>.modl; runs the frontend tests too
+./gradlew build -Ptarget2027   # the 2027 file, build/WebIDE-<version>-ignition2027.modl
 ```
 
-Requires JDK 17 and Node.js. Signing is skipped automatically when no keystore is
+Requires JDK 17 and Node.js. Signing is skipped when no keystore is
 configured; see `gradle.properties.template`.
 
 ## Licence
