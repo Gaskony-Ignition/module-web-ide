@@ -58,7 +58,7 @@ Reset.*
 | Area | What it does |
 | --- | --- |
 | Editing | Project Library and Gateway event scripts (timer, message, startup, shutdown, scheduled, tag change), written through the platform's own resource API — no file stamping, no project scan |
-| Execution | Run a buffer, a selection, or the active tab on the gateway, against the console's own project picker (independent of whichever project the IDE has open); streamed output, real tracebacks that open the failing frame, best-effort Stop, per-user isolation |
+| Execution | Run a buffer, a selection, or the active tab on the gateway, against the console's own project picker; streamed output, real tracebacks that open the failing frame, best-effort Stop, per-user isolation |
 | Intelligence | Autocomplete and signature help from the running gateway's script registry; live error checking against the real Jython parser for Python, and CSS/JS/JSON/SQL/HTML by their own parsers |
 | Navigation | Outline, go to definition (F12), quick open (Ctrl+P), project-wide search and replace, name-based find-references (Shift+F12), a Problems panel |
 | Web Dev | All eight HTTP methods per endpoint, per-method settings, create and delete, plus the endpoint's static HTML/JS/CSS files |
@@ -74,10 +74,10 @@ Reset.*
 | Authoring aids | Eighteen snippets, six new-script templates, organise imports, live tag/schema completion inside strings, seven AST-based style checks |
 | Console | ANSI colour, each run folds under its own header, export to a text file, optional timestamps |
 | Collaboration | Presence — who else has a file open, from another browser or the Designer — and read-only git status in the tree |
-| Chrome | A VS Code-shaped shell: activity bar, side bar, outline, editor tabs and a bottom panel for problems, the terminal and tests |
+| Chrome | A VS Code-shaped shell: activity bar, side bar, editor tabs and a bottom panel |
 
-Breakpoint debugging is deliberately **not** included: the only serious Ignition
-debugger requires a running Designer, which defeats the point of a browser IDE.
+Breakpoint debugging is deliberately **not** included: Ignition's only serious
+debugger needs a running Designer.
 
 The IDE's own chrome meets WCAG 2.1 AA except reflow below laptop width; press
 **Escape then Tab** to leave the code editor. Details are in
