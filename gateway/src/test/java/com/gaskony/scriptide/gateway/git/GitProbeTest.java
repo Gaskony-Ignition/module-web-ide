@@ -42,6 +42,12 @@ class GitProbeTest {
         Files.writeString(folder.resolve("resource.json"), "{\"scope\":\"G\"}");
     }
 
+    /** Put a file's mtime well after the commit, so a same-length rewrite is not racily clean. */
+    private static void touchLater(Path file) throws IOException {
+        Files.setLastModifiedTime(file, java.nio.file.attribute.FileTime.fromMillis(
+            System.currentTimeMillis() + 10_000));
+    }
+
     @Test
     void aDirectoryThatIsNotARepoIsNotAnError(@TempDir Path dir) {
         // Most projects on a gateway are not repositories, so this is the common
@@ -77,6 +83,12 @@ class GitProbeTest {
         try (Git git = projectWithScript(dir)) {
             writeScript(dir, SCRIPT, "def value():\n\treturn 2\n");
             Files.writeString(dir.resolve(SCRIPT).resolve("resource.json"), "{\"scope\":\"A\"}");
+            // Both rewrites are the committed length, and can land in the commit's mtime tick: git's
+            // index cannot tell such a file from an unchanged one ("racy git"), and this test failed
+            // once in ~36 runs with marks {} (GAS-456). Move the mtimes on, as a real save later would,
+            // the same remedy as GitStatusRegistryTest.
+            touchLater(dir.resolve(SCRIPT).resolve("code.py"));
+            touchLater(dir.resolve(SCRIPT).resolve("resource.json"));
             assertNotNull(git);
         }
         GitSnapshot snapshot = GitProbe.read(dir);
