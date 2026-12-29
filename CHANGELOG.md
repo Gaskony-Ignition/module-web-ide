@@ -132,6 +132,10 @@ Fixes from the independent review of 2.1.0 (GAS-636).
   definition (the flows, editor-buffer and editor-library suites expect the module path where a message names one);
   `docker_rig.py down` removes its Postgres and MySQL volumes, and `rig_teardown.sh` its Postgres volume; the 2027 suites run on
   2027.2.0-beta5.
+- Tests: in the flows check that a setting only somebody else changed will be taken, the other user now writes the text
+  before the setting. Setting first, the page's 20 s watch could take that setting into the tab between the two writes
+  (correctly: nothing of yours conflicted with it), leaving the conflict nothing to name; the check was red in about one
+  run in six.
 
 ## [2.1.0] — 2026-12-24
 

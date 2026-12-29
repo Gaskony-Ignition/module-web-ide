@@ -705,8 +705,11 @@ def checks(context, page, frames, csrf, project):
         field.wait_for(timeout=15000)
         theirs = another_scope(field.input_value())
         edit(page, "m = 'mine'", "mixkeep")
-        other_writes("attributes", "mixkeep", lambda now: {"attributes": {**now, "hintScope": int(theirs)}})
+        # Their text first. A look by the page's 20 s watch between the two writes then finds their text against my
+        # unsaved text, which it does not take silently. Setting first, the watch could take the setting alone into
+        # the tab before the save (nothing of mine conflicts with it), and the conflict had no setting left to name.
         other_writes("content", "mixkeep", lambda _now: {"source": "m = 'theirs'"})
+        other_writes("attributes", "mixkeep", lambda now: {"attributes": {**now, "hintScope": int(theirs)}})
         save_leaf("mixkeep")
         dialog.wait_for()
         said = " ".join(dialog.get_by_role("note").all_inner_texts())
