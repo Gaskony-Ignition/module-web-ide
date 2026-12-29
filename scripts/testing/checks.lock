@@ -732,6 +732,7 @@ validate_tag_editor.py	XML import of broken XML never 500s
 validate_tag_editor.py	XML import under a base path succeeds
 validate_tag_editor.py	a UDT definition (parameter, member, alarm) survives XML export then import into _types_
 validate_tag_editor.py	a UDT definition shows a Parameters section with its existing parameter
+validate_tag_editor.py	a UDT parameter of type Double is shown as Double with a note that the gateway treats it as Integer, only the gateway's types are offered, and one picked from them is saved
 validate_tag_editor.py	a child folder row is level 2
 validate_tag_editor.py	a delete whose outcome is unknown says so in the gateway's words and re-reads the tree
 validate_tag_editor.py	a folder cannot be dropped into itself or its children
@@ -742,6 +743,7 @@ validate_tag_editor.py	a memory tag's Properties tab (the default) shows Basic, 
 validate_tag_editor.py	a mode that needs a second setpoint shows High Setpoint
 validate_tag_editor.py	a move of two tags under Abort where one name is taken says so, overwrites nothing and loses neither
 validate_tag_editor.py	a move of two tags where only one moves takes along the tab of the one that moved, leaves the other's, and each saves where its tag is
+validate_tag_editor.py	a new parameter changed to Integer and saved with no value is on the gateway with none, not 0
 validate_tag_editor.py	a new-tag name with / is refused as you type and Create stays disabled
 validate_tag_editor.py	a pre-8 flat XML import lands under the base path, nested
 validate_tag_editor.py	a read with no paths is a 400

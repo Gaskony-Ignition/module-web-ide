@@ -344,6 +344,53 @@ describe('TagPropertyForm', () => {
     expect(h.last().parameters).toEqual({ Rate: { dataType: 'String', value: '' } });
   });
 
+  describe('the data type of a UDT parameter', () => {
+    const udt = (parameters: Record<string, unknown>) => {
+      mockModel.mockResolvedValue([prop('parameters', 'BoundPropertySet', 'parameters')]);
+      return harness(doc({ name: 'T', tagType: 'UdtType', parameters }, {}, 'UdtType'));
+    };
+    const options = () => within(screen.getByLabelText('P data type')).getAllByRole('option').map((o) => o.textContent);
+
+    it('is offered from what the gateway has', async () => {
+      udt({ P: { dataType: 'Integer', value: 1 } });
+      await screen.findByLabelText('P data type');
+      expect(options()).toEqual(['String', 'Integer', 'Float']);
+      expect(screen.queryByText(/treats this as Integer/)).toBeNull();
+    });
+
+    it.each(['Double', 'Long', 'Boolean'])('%s, which the gateway does not have, is shown as stored with what becomes of it', async (type) => {
+      const h = udt({ P: { dataType: type, value: 1 } });
+      const select = await screen.findByLabelText('P data type');
+      expect(select).toHaveValue(type);
+      expect(options()).toEqual([type, 'String', 'Integer', 'Float']);
+      expect(screen.getByText(`The gateway has no ${type} type and treats this as Integer.`)).toBeTruthy();
+      expect(h.onChange).not.toHaveBeenCalled();
+      // Kept as an Integer, so a fraction is refused here too.
+      fireEvent.change(screen.getByLabelText('P value'), { target: { value: '4.7' } });
+      expect(screen.getByRole('alert')).toHaveTextContent('it holds whole numbers');
+
+      fireEvent.change(select, { target: { value: 'Float' } });
+      expect(screen.queryByText(/treats this as Integer/)).toBeNull();
+      fireEvent.change(screen.getByLabelText('P value'), { target: { value: '4.7' } });
+      expect(h.last().parameters).toEqual({ P: { dataType: 'Float', value: 4.7 } });
+    });
+
+    it('is read whatever its case, as the gateway does', async () => {
+      const h = udt({ P: { dataType: 'float', value: 1 } });
+      fireEvent.change(await screen.findByLabelText('P value'), { target: { value: '4.7' } });
+      expect(h.last().parameters).toEqual({ P: { dataType: 'float', value: 4.7 } });
+      expect(screen.queryByText(/treats this as Integer/)).toBeNull();
+    });
+
+    it.each(['Integer', 'Float'])('changed to %s leaves empty text out, and any other value in', async (type) => {
+      const h = udt({ P: { dataType: 'String', value: '' }, Q: { dataType: 'String', value: '42' } });
+      fireEvent.change(await screen.findByLabelText('P data type'), { target: { value: type } });
+      fireEvent.change(screen.getByLabelText('Q data type'), { target: { value: type } });
+      expect(h.last().parameters).toEqual({ P: { dataType: type }, Q: { dataType: type, value: '42' } });
+      expect(screen.getByLabelText('P value')).toHaveValue('');
+    });
+  });
+
   it('points to the JSON tab when the buffer does not parse', () => {
     const broken = { ...doc({ name: 'M' }), text: '{"name": ' };
     render(<TagPropertyForm doc={broken} onChange={vi.fn()} readOnly={false} csrfToken="t" />);

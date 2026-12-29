@@ -1804,6 +1804,36 @@ def editor_checks():
     page.locator(".workspace-save").click()
     ok = wait_saved(UDT_PATH, lambda e: "e2eparam" not in e["local_obj"].get("parameters", {}))
     record("removing the parameter and saving drops it", bool(ok))
+    section("Parameters").get_by_label("New parameter", exact=True).fill("e2enone")
+    section("Parameters").get_by_role("button", name="Add parameter", exact=True).click()
+    section("Parameters").get_by_label("e2enone data type", exact=True).select_option("Integer")
+    page.locator(".workspace-save").click()
+    ok = wait_saved(UDT_PATH, lambda e: "e2enone" in e["local_obj"].get("parameters", {}))
+    pr = ok["local_obj"]["parameters"]["e2enone"] if ok else {}
+    record("a new parameter changed to Integer and saved with no value is on the gateway with none, not 0",
+           bool(ok) and pr.get("dataType") == "Integer" and pr.get("value") is None, [pr, notice()])
+    # The gateway never answers with a type it does not have, so the JSON tab puts one in front of the form.
+    json_tab()
+    typed = json.loads(json_buffer())
+    typed["parameters"]["e2enone"] = {"dataType": "Double", "value": 1}
+    set_json(json.dumps(typed, indent=2))
+    props_tab()
+    kind = section("Parameters").get_by_label("e2enone data type", exact=True)
+    opened = [kind.input_value(), kind.locator("option").all_inner_texts(),
+              "The gateway has no Double type and treats this as Integer." in section("Parameters").inner_text()]
+    json_tab()
+    opened.append(json.loads(json_buffer())["parameters"]["e2enone"].get("dataType"))
+    props_tab()
+    kind.select_option("Float")
+    section("Parameters").get_by_label("e2enone value", exact=True).fill("4.7")
+    page.locator(".workspace-save").click()
+    ok = wait_saved(UDT_PATH, lambda e: e["local_obj"].get("parameters", {}).get("e2enone", {}).get("value") == 4.7)
+    record("a UDT parameter of type Double is shown as Double with a note that the gateway treats it as Integer, only the gateway's types are offered, and one picked from them is saved",  # noqa: E501 - one literal, read by check_inventory.py
+           opened == ["Double", ["Double", "String", "Integer", "Float"], True, "Double"] and bool(ok)
+           and ok["local_obj"]["parameters"]["e2enone"].get("dataType") == "Float", [opened, ok and ok["local_obj"], notice()])
+    section("Parameters").get_by_role("button", name="Remove parameter e2enone", exact=True).click()
+    page.locator(".workspace-save").click()
+    wait_saved(UDT_PATH, lambda e: "e2enone" not in e["local_obj"].get("parameters", {}))
     close_all_tabs()
 
     # ---- JSON tab

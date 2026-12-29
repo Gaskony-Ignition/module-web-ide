@@ -965,7 +965,13 @@ function AlarmList({ idBase, label, alarms, overridden, readOnly, onSet, onReset
 
 // ==================== UDT parameters ====================
 
-const PARAM_TYPES = ['String', 'Integer', 'Long', 'Float', 'Double', 'Boolean'];
+/** The types a parameter can have that this form can edit; the gateway also has DateTime and DataSet. */
+const PARAM_TYPES = ['String', 'Integer', 'Float'];
+
+/** The type the gateway takes this name for: it ignores case, and keeps a name it does not have as an Integer. */
+function gatewayParamType(name: string): string | undefined {
+  return [...PARAM_TYPES, 'DateTime', 'DataSet'].find((t) => t.toLowerCase() === name.toLowerCase());
+}
 
 function Parameters({ idBase, label, params, overridden, readOnly, onSet, onReset }: {
   idBase: string;
@@ -1000,22 +1006,29 @@ function Parameters({ idBase, label, params, overridden, readOnly, onSet, onRese
               const typeId = `${idBase}-${name}-type`;
               const valueId = `${idBase}-${name}-value`;
               const type = String(entry.dataType ?? 'String');
+              const known = gatewayParamType(type);
+              const kept = known ?? 'Integer';
               const put = (key: string, v: unknown) => onSet(withKey(params, name, withKey(entry, key, v)));
+              const putType = (v: unknown) => {
+                const next = withKey(entry, 'dataType', v);
+                // Empty text is a String's value, but no number: the gateway would keep it as 0.
+                onSet(withKey(params, name, v !== 'String' && entry.value === '' ? withoutKey(next, 'value') : next));
+              };
               return (
                 <tr key={name}>
                   <th scope="row" className="tag-form-param-name">{name}</th>
                   <td>
                     <label className="tag-form-sr" htmlFor={typeId}>{`${name} data type`}</label>
                     <SelectField id={typeId} value={type} options={PARAM_TYPES} readOnly={readOnly}
-                      onSet={(v) => put('dataType', v)} />
+                      onSet={putType} />
+                    {!known && <p className="tag-form-hint">The gateway has no {type} type and treats this as Integer.</p>}
                   </td>
                   <td>
                     <label className="tag-form-sr" htmlFor={valueId}>{`${name} value`}</label>
                     {entry.value !== null && typeof entry.value === 'object'
                       ? <JsonField id={valueId} value={entry.value} readOnly={readOnly} onSet={(v) => put('value', v)} />
                       : <TypedValueField id={valueId} value={entry.value ?? ''} readOnly={readOnly}
-                          dataType={type === 'Integer' || type === 'Long' ? 'Int8'
-                            : type === 'Float' || type === 'Double' ? 'Float8' : type}
+                          dataType={kept === 'Integer' ? 'Int8' : kept === 'Float' ? 'Float8' : kept}
                           onSet={(v) => put('value', v)} />}
                   </td>
                   <td>

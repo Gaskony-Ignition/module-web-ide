@@ -17,6 +17,11 @@ All notable changes to this module (Script IDE until 1.28.0). Format follows [Ke
 - A UDT parameter's data type is now read as the platform reads it, whatever its case. The platform keeps every type but
   Float, String, DateTime and DataSet as a 64-bit whole number, `Double` included, so 4.7 for one is refused where it
   was stored as 4 (GAS-650).
+- The Properties form offered `Long`, `Double` and `Boolean` as UDT parameter types, which the gateway does not have. It
+  now offers String, Integer and Float. A parameter that names another type keeps it, with a note that the gateway
+  treats it as Integer, until you pick one (GAS-650).
+- A UDT parameter with no value, changed to Integer or Float and saved, was stored as 0. It is now saved with no value
+  (GAS-650).
 
 ## [2.1.1] — 2026-12-29
 

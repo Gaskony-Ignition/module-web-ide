@@ -166,7 +166,7 @@ Beyond that:
 
 To prove a live check can fail, put the old product behaviour back in the source, build, and run the suite: the check
 must fail. Say in the commit which source change was used. No suite or product switch does this. The changes for
-`live-shell`, and nine for `live-tag-editor`, are listed below.
+`live-shell`, and eleven for `live-tag-editor`, are listed below.
 
 `route_probe.py`, the ROUTES check in `deploy_gate.py` and the FRONTEND check only show that a route is mounted or
 the bundle is current. They do not check what a route returns, so they carry no row here except the SPA
@@ -265,6 +265,8 @@ Read as the table above, with `live-tag-editor` as the suite.
 | ...and 7 sent as text is kept as 7 | Gateway, `TagRouteHandler.misfit` with `primitive.isString()` added as the first alternative of its `return` | not run |
 | a save and a write of 1e3, of 0x10 and of empty text to an Int4 are a 400 saying it is not a whole number, and leave its value | Gateway, `TagRouteHandler.WHOLE_TEXT` with the pattern `.*`. The check on 4.7 and 3000000000 as text fails too: 4.7 then passes as whole | not run |
 | a save of 4.7 as text to a tag whose data type is bound to a UDT parameter is accepted, and the stored configuration holds the text as typed | Gateway, `TagRouteHandler.valueRangeProblem` with `"Int4"` in place of the `null` after `named.getAsString()` | not run |
+| a UDT parameter of type Double is shown as Double with a note that the gateway treats it as Integer, only the gateway's types are offered, and one picked from them is saved | `components/TagPropertyForm.tsx`, `PARAM_TYPES` with `'Long'`, `'Double'` and `'Boolean'` added | not run |
+| a new parameter changed to Integer and saved with no value is on the gateway with none, not 0 | `components/TagPropertyForm.tsx`, the data type's `SelectField` with `onSet={(v) => put('dataType', v)}`, and `putType` removed | not run |
 
 ## Action inventory
 
@@ -556,6 +558,7 @@ the signed 8.3 and 2027 files.
 | Tag editor: history settings | Web page | `scripts/testing/validate_tag_editor.py`, saving history: historyEnabled true with the chosen provider and sample mode on the gateway | live-tag-editor, live-release, live-release-2027 |
 | Tag editor: event scripts | Web page | `scripts/testing/validate_tag_editor.py`, saving a valueChanged script: the gateway holds its body, tab-indented | live-tag-editor, live-release, live-release-2027 |
 | Tag editor: UDT parameters (add and remove) | Web page | `scripts/testing/validate_tag_editor.py`, adding a parameter and saving: name, type and value are on the gateway | live-tag-editor, live-release, live-release-2027 |
+| Tag editor: change the data type of a UDT parameter | Web page | `scripts/testing/validate_tag_editor.py`, a UDT parameter of type Double is shown as Double with a note that the gateway treats it as Integer, only the gateway's types are offered, and one picked from them is saved; a new parameter changed to Integer and saved with no value is on the gateway with none, not 0; unit: web/src/components/TagPropertyForm.test.tsx | live-tag-editor, live-release, live-release-2027 |
 | Tag editor: JSON tab edit and save | Web page | `scripts/testing/validate_tag_editor.py`, saving from the JSON tab writes it | live-tag-editor, live-release, live-release-2027 |
 | Tag editor: type a number a property cannot hold on the JSON tab | Web page | `scripts/testing/validate_tag_editor.py`, 3000000000 typed on the JSON tab for a whole-number property is refused on saving, naming the property and the range, and the tag on the gateway is unchanged; ...and the most it holds is saved from there; unit: TagRouteHandlerTest | live-tag-editor, live-release, live-release-2027 |
 | Header: names the gateway and its site label (production style when marked production) | Web page | `scripts/testing/validate_shell.py`, header: names the gateway the gateway itself reports, with no label while none is set | live-shell, live-release, live-release-2027 |
