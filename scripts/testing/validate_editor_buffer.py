@@ -636,7 +636,8 @@ def t_sync(page, wire):
     page.wait_for_selector(f".cm-content[aria-label='Code editor: {LIB}{PKG}/other']")
     wait_for(lambda: editor(page).inner_text() == "y = 'orphan'", "the draft text in the tab")
     expect("drafts: one whose script is gone opens as a new unsaved script, and nothing is created",
-           ["Not on the gateway: other" in notice(page), page.locator(".tab-dirty").count(), disk_exists(PROJECT, f"{PKG}/other")],
+           [f"Not on the gateway: {PKG}/other" in notice(page), page.locator(".tab-dirty").count(),
+            disk_exists(PROJECT, f"{PKG}/other")],
            [True, 1, False])
     page.get_by_role("button", name="Save script").click()
     wait_saved(page)
@@ -691,9 +692,38 @@ def t_two_windows(page, wire):
                 opened.close()
 
 
+# The first window's side of the BroadcastChannel the windows ask each other on, held while __siHold(true):
+# nothing it is sent is handled and nothing it sends goes, until __siHold(false) lets both go, in order.
+HOLD_CHANNEL_JS = """(() => {
+  const Native = window.BroadcastChannel;
+  const waiting = [];
+  window.__siChannelHeld = false;
+  window.__siHold = (on) => {
+    window.__siChannelHeld = on;
+    if (!on) waiting.splice(0).forEach((run) => run());
+  };
+  window.BroadcastChannel = class extends Native {
+    set onmessage(fn) {
+      super.onmessage = fn && ((ev) => (window.__siChannelHeld ? waiting.push(() => fn.call(this, ev)) : fn.call(this, ev)));
+    }
+    get onmessage() { return super.onmessage; }
+    postMessage(message) {
+      if (window.__siChannelHeld) waiting.push(() => super.postMessage(message));
+      else super.postMessage(message);
+    }
+  };
+})();"""
+
+
 def t_frozen_window(page, wire):
-    """A window the browser has frozen cannot answer when another asks who is open. Frozen over CDP; no
-    Playwright call may touch it until it is running again, because its page cannot answer that either."""
+    """A window the browser has frozen cannot answer when another asks who is open. Here its channel to the
+    other windows is held in the page while the other window asks, and let go afterwards.
+
+    Not frozen over CDP: Chromium (159 and 161, headless and headed) takes Page.setWebLifecycleState "frozen"
+    for a page it shows and does nothing: no freeze event, timers run on, and the page answers on the channel
+    at once. Nor paused in the debugger: a message that arrives during a pause is dropped, where a frozen page
+    is handed it once it runs again. So what reaches the page on the channel, and what it sends, waits while it
+    is held and goes in order when it is let go, as the browser does for a frozen page."""
     put_fixtures(page, {"shared": "s = 1"})
     open_ide(page)      # clears the store the two pages below share
 
@@ -703,7 +733,17 @@ def t_frozen_window(page, wire):
             ".map(([, v]) => JSON.parse(v).text)")
 
     first, second = page.context.new_page(), page.context.new_page()
-    cdp = page.context.new_cdp_session(first)
+    first.add_init_script(HOLD_CHANNEL_JS)
+    held = []
+
+    def freeze():
+        first.evaluate("() => window.__siHold(true)")
+        held.append(True)
+
+    def thaw():
+        if held:
+            held.clear()
+            first.evaluate("() => window.__siHold(false)")
     try:
         first.goto(GATEWAY_URL + SPA, wait_until="load", timeout=30000)
         first.wait_for_selector("text=Language server connected", timeout=30000)
@@ -712,22 +752,22 @@ def t_frozen_window(page, wire):
         set_buffer(first, "s = 'frozen'")
         wait_for(lambda: kept() == ["s = 'frozen'"], "the first window's draft")
 
-        cdp.send("Page.setWebLifecycleState", {"state": "frozen"})
+        freeze()
         second.goto(GATEWAY_URL + SPA, wait_until="load", timeout=30000)
         second.wait_for_selector("text=Language server connected", timeout=30000)
         select_project(second, PROJECT)
         bar = second.locator(".workspace-recover")
         bar.wait_for()      # it did not answer, so it is taken for closed
-        cdp.send("Page.setWebLifecycleState", {"state": "active"})
+        thaw()
         bar.wait_for(state="detached")
         expect("frozen window: its unsaved text is offered in another while it cannot answer, and no longer once it does",
                [bar.count(), kept()], [0, ["s = 'frozen'"]])
 
-        cdp.send("Page.setWebLifecycleState", {"state": "frozen"})
+        freeze()
         reload_ide(second)
         bar.get_by_role("button", name="Discard").click()
         wait_for(lambda: kept() == [], "the draft to be discarded in the other window")
-        cdp.send("Page.setWebLifecycleState", {"state": "active"})
+        thaw()
         # Its process hears of the change to the store separately, and until then takes its draft for kept.
         wait_for(lambda: first.evaluate("() => !Object.keys(localStorage).some((k) => k.startsWith('scriptide.draft.'))"),
                  "the first window to see its draft gone")
@@ -738,7 +778,7 @@ def t_frozen_window(page, wire):
         expect("frozen window: a draft another window discarded meanwhile is kept again once it has the focus",
                [editor(first).inner_text(), first.locator(".tab-dirty").count()], ["s = 'frozen'", 1])
     finally:
-        cdp.send("Page.setWebLifecycleState", {"state": "active"})
+        thaw()
         for opened in (first, second):
             opened.close()
 
