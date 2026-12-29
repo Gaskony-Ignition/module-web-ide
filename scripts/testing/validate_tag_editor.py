@@ -229,7 +229,7 @@ def make_fixture():
     cleanup()
     r = create(TYPES, {"name": UDT, "tagType": "UdtType",
                        "parameters": {"unit": {"dataType": "String", "value": "rpm"}},
-                       "tags": [atomic("Speed", "Float8", 3.5), atomic("Run", "Boolean", False)]}, "Abort")
+                       "tags": [atomic("Speed", "Float8", 3.5, deadband=0.5), atomic("Run", "Boolean", False)]}, "Abort")
     assert r["json"]["ok"], r["text"]
     r = create(ROOT, {"name": F, "tagType": "Folder", "tags": [
         atomic("a1", "Int4", 1),
@@ -1519,7 +1519,7 @@ def editor_checks():
         atomic("e1", "Int4", 10),
         {"name": "eo", "tagType": "AtomicTag", "valueSource": "opc", "dataType": "Int4", "opcServer": "Ignition OPC UA Server", "opcItemPath": "ns=1;s=x"},
         {"name": "ee", "tagType": "AtomicTag", "valueSource": "expr", "dataType": "Int4", "expression": "1 + 1"},
-        {"name": "m1", "tagType": "UdtInstance", "typeId": UDT, "tags": [{"name": "Speed", "value": 7.5}]},
+        {"name": "m1", "tagType": "UdtInstance", "typeId": UDT, "tags": [{"name": "Speed", "value": 7.5, "deadband": 0.25}]},
         {"name": "sub", "tagType": "Folder"},
     ]}, "Abort")
     page.reload(wait_until="load")
@@ -1628,6 +1628,23 @@ def editor_checks():
     page.locator(".workspace-save").click()
     ok = wait_saved(FP + "/m1/Speed", lambda e: "value" not in e["local_obj"])
     record("...and saving makes the gateway agree", bool(ok) and ok["resolved_obj"]["value"] == 3.5, ok and ok["resolved_obj"])
+    # Reset after text the number field refuses: the refused text must not stay in the box.
+    rowd = section("Numeric").locator(".tag-form-row", has=page.locator("label", has_text=re.compile(r"^Deadband$")))
+    field("Deadband", "Numeric").fill("abc")
+    record("text a number field refuses, typed over a member's overridden Deadband (0.25), is marked invalid",
+           field("Deadband", "Numeric").get_attribute("aria-invalid") == "true" and "is-overridden" in rowd.get_attribute("class"),
+           [field("Deadband", "Numeric").input_value(), rowd.get_attribute("class")])
+    page.get_by_role("button", name="Reset Deadband to inherited/default", exact=True).click()
+    record("Reset after refused text shows the definition's Deadband 0.5 dimmed, not the refused text",
+           until(lambda: field("Deadband", "Numeric").input_value() == "0.5", 6) is True
+           and "is-inherited" in rowd.get_attribute("class")
+           and field("Deadband", "Numeric").evaluate("e => getComputedStyle(e).fontStyle") == "italic"
+           and field("Deadband", "Numeric").get_attribute("aria-invalid") is None,
+           [field("Deadband", "Numeric").input_value(), rowd.get_attribute("class"), field("Deadband", "Numeric").get_attribute("aria-invalid")])
+    page.locator(".workspace-save").click()
+    ok = wait_saved(FP + "/m1/Speed", lambda e: "deadband" not in e["local_obj"])
+    record("...and saving reverts the override on the gateway (deadband gone from local, resolved 0.5)",
+           bool(ok) and ok["resolved_obj"].get("deadband") == 0.5, ok and ok["resolved_obj"])
     close_all_tabs()
 
     # ---- alarms

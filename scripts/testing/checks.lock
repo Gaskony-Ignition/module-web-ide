@@ -610,6 +610,7 @@ validate_tag_editor.py	...and nothing was changed
 validate_tag_editor.py	...and nothing was written
 validate_tag_editor.py	...and removes them all
 validate_tag_editor.py	...and saving makes the gateway agree
+validate_tag_editor.py	...and saving reverts the override on the gateway (deadband gone from local, resolved 0.5)
 validate_tag_editor.py	...and the console component itself fills that body
 validate_tag_editor.py	...and the cut is used up by its paste
 validate_tag_editor.py	...and the definition's members survived the save
@@ -684,6 +685,7 @@ validate_tag_editor.py	Reload on a dirty tab raises the conflict dialog; 'Reload
 validate_tag_editor.py	Rename (F2 then Enter) renames
 validate_tag_editor.py	Rename (menu) renames on the gateway
 validate_tag_editor.py	Reset + save puts the member back to inherited on the gateway (value false again)
+validate_tag_editor.py	Reset after refused text shows the definition's Deadband 0.5 dimmed, not the refused text
 validate_tag_editor.py	Reset removes the override from the buffer (dirty, key gone from the JSON tab)
 validate_tag_editor.py	Save and close in the close prompt writes the tag
 validate_tag_editor.py	Script Console opens as an editor-area tab (not in the bottom panel)
@@ -861,6 +863,7 @@ validate_tag_editor.py	scaleMode other than Off adds the scaling properties
 validate_tag_editor.py	self-test A: with a tab forced 1px taller than the strip, the shipped CSS (overflow-y: hidden) shows no scroll bar there
 validate_tag_editor.py	self-test B: ...and with the pre-fix CSS (overflow-y: auto) the same audit flags a vertical scroll bar on the strip
 validate_tag_editor.py	splitting a tag tab opens a second pane
+validate_tag_editor.py	text a number field refuses, typed over a member's overridden Deadband (0.25), is marked invalid
 validate_tag_editor.py	the 20-item context menu fits inside the 1366x640 window (every item reachable)
 validate_tag_editor.py	the CSRF-refused requests changed nothing
 validate_tag_editor.py	the Delete key (then confirm) deletes the selected tag
