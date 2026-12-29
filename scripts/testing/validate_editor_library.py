@@ -5,7 +5,7 @@ history, script settings, inherited scripts, and the REST routes behind them.
 Every check clicks the real page on a real gateway and reads the result where it lands: the
 resource file in the container (`docker exec cat`), or the REST route's own answer. Fixtures
 are made by the suite and removed by it (scratch package `edlib`, event scripts on Template,
-and a script in EdParent/EdChild, a scratch parent and child project the suite writes into the
+and a script and a timer in EdParent/EdChild, a scratch parent and child project the suite writes into the
 gateway's projects folder when they are missing).
 """
 import json
@@ -25,6 +25,7 @@ A_PATH = LIB + A
 B = f"{PKG}/beta"
 SHARED = "edinh/shared"        # lives in EdParent, overridden in EdChild
 SHARED_PATH = LIB + SHARED
+INH_TIMER = "ignition/timer/EdInhTick"   # a parent timer, overridden in EdChild
 TREE = "nav[aria-label='Scripting']"
 
 
@@ -296,9 +297,24 @@ def t_edit(page):
            ["x = 2  # typed before the rename", str(before), False])
 
 
+def set_attributes(page, project, path, attributes):
+    """Set a script's resource.json settings through the IDE's own attributes route."""
+    cur = api(page, "GET", script_route(path, project))
+    r = api(page, "POST", f"api/scripts/attributes/{enc(path)}?project={project}",
+            {"attributes": attributes}, {"If-Match": cur["etag"]})
+    assert r["status"] == 200, f"attributes {path}: {r['status']} {r['text'][:200]}"
+
+
+def disk_attributes(project, path):
+    """The `attributes` of a resource's resource.json, read off the gateway's disk."""
+    _, out = sh(f"cat {PROJECTS_DIR}/{project}/{path}/resource.json")
+    return json.loads(out).get("attributes") if out.strip() else None
+
+
 def t_inherit(page):
     """An inherited script: GET inherited, Override in <project>, Compare with parent, discard."""
     write_script(page, PARENT, SHARED_PATH, "def shared():\n\treturn 'parent'")
+    set_attributes(page, PARENT, SHARED_PATH, {"hintScope": 1})   # Gateway: not the default a create gets
     open_ide(page, CHILD)
     group_header(page, "Project Library").click()
     page.locator(f"{TREE} button.file-tree-package", has_text="edinh").click()
@@ -333,6 +349,8 @@ def t_inherit(page):
     page.wait_for_function("() => document.querySelector('.workspace-notice')?.innerText.startsWith('Saved')")
     expect("inherit: saving creates the child's own copy on the gateway",
            read_disk(CHILD, "edinh/shared"), "def shared():\n\treturn 'child'")
+    expect("inherit: the child's copy keeps the parent's hint scope (Gateway), read from the gateway",
+           (disk_attributes(CHILD, SHARED_PATH) or {}).get("hintScope"), 1)
     expect("inherit: the parent's copy is untouched",
            read_disk(PARENT, "edinh/shared"), "def shared():\n\treturn 'parent'")
     expect("inherit: the tree now marks it override",
@@ -375,6 +393,24 @@ def t_inherit(page):
            [disk_exists(CHILD, "edinh/shared"), disk_exists(PARENT, "edinh/shared")], [False, True])
     expect("inherit: the tree shows it inherited again",
            row(page, "shared").locator(".badge-inherited").count(), 1)
+
+    # A timer overridden by saving its text keeps the parent's settings.
+    settings = {"delay": 12345, "enabled": False, "fixedDelay": True, "sharedThread": False}
+    write_script(page, PARENT, INH_TIMER, "print 'parent tick'")
+    set_attributes(page, PARENT, INH_TIMER, settings)
+    open_ide(page, CHILD)
+    group_header(page, "Gateway Events").click()
+    timer_group = page.locator(f"{TREE} button.file-tree-package", has_text=re.compile("^Timer"))
+    if timer_group.get_attribute("aria-expanded") != "true":
+        timer_group.click()
+    row(page, "EdInhTick").click()
+    page.wait_for_selector(".cm-content")
+    page.get_by_role("button", name=f"Override in {CHILD}").click()
+    type_into_editor(page, "print 'child tick'")
+    page.get_by_role("button", name="Save script").click()
+    page.wait_for_function("() => document.querySelector('.workspace-notice')?.innerText.startsWith('Saved')")
+    expect("inherit: the child's timer keeps the parent's delay, enabled and thread settings, read from the gateway",
+           disk_attributes(CHILD, INH_TIMER), settings)
 
 
 def t_events(page):

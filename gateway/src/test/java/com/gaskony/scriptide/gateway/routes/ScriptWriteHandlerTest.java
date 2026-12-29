@@ -137,4 +137,48 @@ class ScriptWriteHandlerTest {
             (ChangeOperation) push.getValue().getChanges().get(0));
         assertThat(written.getAttribute("hintScope").map(Object::toString)).contains("0");
     }
+
+    private Resource pushedOverride(String path, String key, Resource parent)
+            throws IOException, PushException {
+        when(req.getParameter("path")).thenReturn(path);
+        when(req.readBody()).thenReturn("{\"source\":\"x = 1\\n\",\"key\":\"" + key + "\"}");
+        Resource inherited = Mockito.spy(parent);
+        Mockito.doReturn(signature("parent")).when(inherited).getResourceSignature();
+        when(collection.getResource(HandlerSupport.decodePath(path))).thenReturn(Optional.of(inherited));
+
+        write(signature("parent").toString());
+
+        ArgumentCaptor<PushOperation> push = ArgumentCaptor.forClass(PushOperation.class);
+        verify(projectManager).push(push.capture());
+        ChangeOperation change = (ChangeOperation) push.getValue().getChanges().get(0);
+        assertThat(change).isInstanceOf(ChangeOperation.CreateResourceOperation.class);
+        return ChangeOperation.getResourceFromChange(change);
+    }
+
+    @Test
+    @DisplayName("the first save of an override keeps the inherited copy's hint scope, not the platform's default")
+    void overrideKeepsTheInheritedHintScope() throws IOException, PushException {
+        Resource written = pushedOverride(PATH, "code.py", Resource.newBuilder()
+            .setResourceCollectionName("Parent").setResourcePath(HandlerSupport.decodePath(PATH))
+            .putData("code.py", "x = 0\n").putAttribute("hintScope", 1).build());
+
+        assertThat(written.getAttribute("hintScope").map(Object::toString)).contains("1");
+    }
+
+    @Test
+    @DisplayName("the first save of an overridden timer keeps the inherited copy's settings")
+    void timerOverrideKeepsTheInheritedSettings() throws IOException, PushException {
+        String timer = "ignition/timer/Tick";
+        Resource written = pushedOverride(timer, "handleTimerEvent.py", Resource.newBuilder()
+            .setResourceCollectionName("Parent").setResourcePath(HandlerSupport.decodePath(timer))
+            .putData("handleTimerEvent.py", "pass").putAttribute("delay", 12345)
+            .putAttribute("enabled", false).putAttribute("fixedDelay", true).build());
+
+        assertThat(written.getAttributes().keySet())
+            .containsExactlyInAnyOrder("delay", "enabled", "fixedDelay");
+        assertThat(written.getAttribute("delay").map(Object::toString)).contains("12345");
+        assertThat(written.getAttribute("enabled").map(Object::toString)).contains("false");
+        assertThat(written.getData("handleTimerEvent.py").map(b -> b.getBytesAsString()))
+            .contains("x = 1\n");
+    }
 }

@@ -603,8 +603,9 @@ public final class ScriptResourceRouteHandler {
 
         ChangeOperation op;
         if (existingOpt.isEmpty()) {
-            Object gone = HandlerSupport.refuseUnlessCreating(resp, expected,
-                projectManager.find(project).flatMap(c -> c.getResource(resourcePath)),
+            Optional<Resource> inheritedOpt =
+                projectManager.find(project).flatMap(c -> c.getResource(resourcePath));
+            Object gone = HandlerSupport.refuseUnlessCreating(resp, expected, inheritedOpt,
                 "script", resourcePath, project);
             if (gone != null) {
                 return gone;
@@ -612,8 +613,13 @@ public final class ScriptResourceRouteHandler {
             ResourceBuilder builder = Resource.newBuilder()
                 .setResourceCollectionName(project)
                 .setResourcePath(resourcePath);
+            // The first save of an override keeps the inherited copy's settings (a library
+            // script's hint scope, a timer's delay and enabled flag, ...), as the Designer's
+            // override does; only the text is the child's. A new script has none to keep.
+            inheritedOpt.ifPresent(inherited -> builder.setAttributes(inherited.getAttributes()));
             try {
-                applyScriptBody(builder, resourcePath, body.key, body.source, newBytes, null);
+                applyScriptBody(builder, resourcePath, body.key, body.source, newBytes,
+                    inheritedOpt.orElse(null));
             } catch (IllegalArgumentException e) {
                 return HandlerSupport.error(resp, HttpServletResponse.SC_BAD_REQUEST,
                     e.getMessage());
@@ -1242,10 +1248,11 @@ public final class ScriptResourceRouteHandler {
                                         Resource existing) {
         String typeId = path.getResourceType().typeId();
         if (ScriptResourceTypes.TYPE_SCRIPT_PYTHON.equals(typeId)) {
-            // Preserve the resource's existing hint scope on a modify; a new script
-            // gets the platform's own default rather than a guess of ours. serializeScript
-            // writes the attribute either way, so passing the default on a modify would
-            // put back a setting saved since (read by the platform's own reader).
+            // Preserve the hint scope of the resource being modified, or of the inherited
+            // copy an override replaces; a new script gets the platform's own default rather
+            // than a guess of ours. serializeScript writes the attribute either way, so
+            // passing the default would put back a setting saved since (read by the
+            // platform's own reader).
             ModuleLibrary.ScriptHintScope hintScope = existing == null
                 ? ModuleLibrary.DEFAULT_HINT_SCOPE
                 : ModuleLibrary.getScope(existing);

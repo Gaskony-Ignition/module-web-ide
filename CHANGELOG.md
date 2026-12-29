@@ -101,8 +101,12 @@ Fixes from the independent review of 2.1.0 (GAS-636).
   was not saved. It now says which part was and was not.
 - When a save puts somebody else's text or settings in your tab, the message saying so now stays until you dismiss it.
 - Saving the text of a Project Library script put its **Script Hint Scope** back to the default (Designer), so a scope
-  saved before it, by you or by somebody else, was lost on the next text save. This was so in 2.1.0 too. The text is now
-  written with the scope the script has.
+  saved before it, by you or by somebody else, was lost on the next text save, and the first save of an override of an
+  inherited script gave the child's copy the default, not the parent's scope. This was so in 2.1.0 too. The text is now
+  written with the scope the script has, and an override starts with the scope of the copy it overrides.
+- The first save of an override of an inherited gateway event script (a timer, message handler, startup script and so
+  on) wrote the child's copy with none of the parent's settings, such as a timer's delay and enabled flag. This was so in
+  2.1.0 too. The override now keeps them; only the text is the child's.
 - The message after a settings save said "Saved settings." without naming the script. It now names it, which matters
   when it also says what was taken from the gateway: that message stays until dismissed.
 - Tests: the flows suite sends **Script Hint Scope** as a number, as the page does (the gateway refuses text, as in

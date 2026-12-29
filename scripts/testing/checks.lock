@@ -182,6 +182,8 @@ validate_editor_library.py	inherit: discarding the override removes only the chi
 validate_editor_library.py	inherit: opening an inherited script reads the parent's source through the child's content route
 validate_editor_library.py	inherit: saving creates the child's own copy on the gateway
 validate_editor_library.py	inherit: the child lists the parent's script with an inherited badge
+validate_editor_library.py	inherit: the child's copy keeps the parent's hint scope (Gateway), read from the gateway
+validate_editor_library.py	inherit: the child's timer keeps the parent's delay, enabled and thread settings, read from the gateway
 validate_editor_library.py	inherit: the discard dialog says the script returns to the parent's version
 validate_editor_library.py	inherit: the listing names the parent an override returns to (owner is the open project)
 validate_editor_library.py	inherit: the parent's copy is untouched
