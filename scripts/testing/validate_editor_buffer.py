@@ -817,8 +817,8 @@ def t_frozen_window(page, wire):
     Not frozen over CDP: Chromium (159 and 161, headless and headed) takes Page.setWebLifecycleState "frozen"
     for a page it shows and does nothing: no freeze event, timers run on, and the page answers on the channel
     at once. Nor paused in the debugger: a message that arrives during a pause is dropped, where a frozen page
-    is handed it once it runs again. So what reaches the page on the channel, and what it sends, waits while it
-    is held and goes in order when it is let go.
+    is expected (by the Page Lifecycle design, not seen here) to be handed it once it runs again. So what reaches
+    the page on the channel, and what it sends, waits while it is held and goes in order when it is let go.
 
     What this proves: the product offers a window's draft in another while that window does not answer,
     withdraws the offer when the late answer comes, and keeps the draft again once the window has the focus.
