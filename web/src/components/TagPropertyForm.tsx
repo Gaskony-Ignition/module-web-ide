@@ -19,6 +19,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type Reac
 import { Compartment, EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { fetchTagModel, parseTagInput, type TagPropertyDescriptor } from '../api/tags';
+import { exactNumber, parseJson, stringifyJson } from '../lib/exactJson';
 import type { OpenDoc } from '../workspace/documents';
 import { byteFidelity, editorTheme, pythonKeymap, pythonSurface } from './editorCore';
 import './TagPropertyForm.css';
@@ -157,7 +158,7 @@ function orderOf(name: string): number {
 
 function parseObject(text: string): Json | null {
   try {
-    const parsed: unknown = JSON.parse(text);
+    const parsed: unknown = parseJson(text);
     return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as Json : null;
   } catch {
     return null;
@@ -184,7 +185,7 @@ export function withoutKey(obj: Json, key: string): Json {
 /** A type guess for a key the model did not describe, so it can still be edited. */
 function guessed(name: string, value: unknown): TagPropertyDescriptor {
   const type = typeof value === 'boolean' ? 'Boolean'
-    : typeof value === 'number' ? 'Double'
+    : typeof value === 'number' || typeof value === 'bigint' ? 'Double'
       : typeof value === 'string' ? 'String'
         : 'Object';
   return { name, type, default: null, allowedValues: null, category: FALLBACK_SECTION[name] ?? 'other', label: null };
@@ -206,7 +207,7 @@ export default function TagPropertyForm({ doc, onChange, readOnly, csrfToken }: 
     delete merged.tags;
     return merged;
   }, [resolved, inherited, local]);
-  const triggerKey = JSON.stringify(MODEL_TRIGGERS.map((k) => effective[k] ?? null));
+  const triggerKey = stringifyJson(MODEL_TRIGGERS.map((k) => effective[k] ?? null));
   const effectiveRef = useRef(effective);
   effectiveRef.current = effective;
 
@@ -221,7 +222,7 @@ export default function TagPropertyForm({ doc, onChange, readOnly, csrfToken }: 
     // First ask at once; after that, wait for a pause so a run of selects in a
     // row costs one round trip.
     const timer = setTimeout(() => {
-      fetchTagModel(doc.path, JSON.stringify(effectiveRef.current), csrfToken)
+      fetchTagModel(doc.path, stringifyJson(effectiveRef.current), csrfToken)
         .then((props) => {
           if (!live) return;
           setModel(props);
@@ -293,7 +294,7 @@ export default function TagPropertyForm({ doc, onChange, readOnly, csrfToken }: 
     .map((k) => ({ ...guessed(k, local[k]), category: 'other' }));
   const all = [...described.filter((p) => !HIDDEN.has(p.name)), ...stray];
 
-  const commit = (next: Json) => onChange(JSON.stringify(next, null, 2));
+  const commit = (next: Json) => onChange(stringifyJson(next, 2));
   const set = (name: string, value: unknown) => commit(withKey(local, name, value));
   const reset = (name: string) => commit(withoutKey(local, name));
   /** What the property is without a local override. */
@@ -522,6 +523,11 @@ function SelectField({ id, value, options, readOnly, onSet }: {
   );
 }
 
+/** Whether what is typed is the value held. `1e16` is held as a whole number once it is in the JSON. */
+function isHeld(typed: unknown, value: unknown): boolean {
+  return typed === value || (typeof typed === 'number' && typeof value === 'bigint' && typed === Number(value));
+}
+
 /**
  * A number held as typed text, committed only when it parses — an empty box or
  * a half-typed "1e" is not written to the tag.
@@ -537,7 +543,7 @@ function NumberField({ id, value, integer, readOnly, onSet }: {
   const [draft, setDraft] = useState(shown);
   const [bad, setBad] = useState(false);
   useEffect(() => {
-    setDraft((d) => (Number(d) === value && d.trim() !== '' ? d : shown));
+    setDraft((d) => (d.trim() !== '' && isHeld(exactNumber(d.trim()), value) ? d : shown));
     setBad(false);
   }, [shown, value]);
   return (
@@ -549,7 +555,7 @@ function NumberField({ id, value, integer, readOnly, onSet }: {
         const n = Number(text.trim());
         const ok = text.trim() !== '' && Number.isFinite(n) && (!integer || Number.isInteger(n));
         setBad(!ok);
-        if (ok) onSet(n);
+        if (ok) onSet(exactNumber(text.trim()));
       }} />
   );
 }
@@ -566,7 +572,7 @@ function TypedValueField({ id, value, dataType, readOnly, onSet }: {
   const [draft, setDraft] = useState(shown);
   const [bad, setBad] = useState(false);
   useEffect(() => {
-    setDraft((d) => (parseTagInput(d, dataType) === value ? d : shown));
+    setDraft((d) => (isHeld(parseTagInput(d, dataType), value) ? d : shown));
     setBad(false);
   }, [shown, value, dataType]);
   if ((dataType ?? '').toLowerCase() === 'boolean') {
@@ -591,13 +597,13 @@ function JsonField({ id, value, readOnly, onSet }: {
   readOnly: boolean;
   onSet: (value: unknown) => void;
 }) {
-  const shown = value === undefined ? '' : JSON.stringify(value, null, 1).replace(/\n\s*/g, ' ');
+  const shown = value === undefined ? '' : stringifyJson(value, 1).replace(/\n\s*/g, ' ');
   const [draft, setDraft] = useState(shown);
   const [bad, setBad] = useState(false);
   const lastSet = useRef<string | null>(null);
   useEffect(() => {
     // Our own commit echoes back reformatted; keep what was typed.
-    if (lastSet.current !== null && JSON.stringify(value) === lastSet.current) return;
+    if (lastSet.current !== null && stringifyJson(value) === lastSet.current) return;
     setDraft(shown);
     setBad(false);
   }, [shown, value]);
@@ -607,9 +613,9 @@ function JsonField({ id, value, readOnly, onSet }: {
       onChange={(e) => {
         setDraft(e.target.value);
         try {
-          const parsed: unknown = JSON.parse(e.target.value);
+          const parsed: unknown = parseJson(e.target.value);
           setBad(false);
-          lastSet.current = JSON.stringify(parsed);
+          lastSet.current = stringifyJson(parsed);
           onSet(parsed);
         } catch {
           setBad(true);

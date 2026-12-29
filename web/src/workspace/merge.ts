@@ -14,6 +14,7 @@
  */
 import type { AttributeValue } from '../api/scripts';
 import type { NamedQuerySettings } from '../api/namedQueries';
+import { parseJson, stringifyJson } from '../lib/exactJson';
 import type { OpenDoc } from './documents';
 
 /** Attribute editing state for one open document. */
@@ -66,7 +67,7 @@ export interface Comparison {
 
 /** JSON with object keys sorted: a query's rows are rebuilt by the form in another key order. */
 export function canonical(value: unknown): string {
-  return JSON.stringify(value, (_key, v: unknown) => (
+  return stringifyJson(value, undefined, (v) => (
     v && typeof v === 'object' && !Array.isArray(v)
       ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => a.localeCompare(b)))
       : v
@@ -114,7 +115,7 @@ function mergeSettings<T extends object>(base: T, mine: T, theirs: T, side: Side
 export function comparable(doc: OpenDoc, text: string): string {
   if (doc.kind !== 'tag') return text;
   try {
-    return canonical(JSON.parse(text));
+    return canonical(parseJson(text));
   } catch {
     return text;
   }

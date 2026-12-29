@@ -7,6 +7,7 @@
  * can drift out of step with the buffer.
  */
 import { languageFor, type DocLanguage } from './docLanguage';
+import { parseJson, stringifyJson } from '../lib/exactJson';
 import type { ScriptEntry, ScriptOrigin } from '../api/scripts';
 import type { NamedQueryEntry, NamedQuerySettings } from '../api/namedQueries';
 
@@ -505,7 +506,7 @@ export const TAG_DATA_KEY = 'tag.json';
  */
 export function prettyTagJson(json: string): string {
   try {
-    return JSON.stringify(JSON.parse(json), null, 2);
+    return stringifyJson(parseJson(json), 2);
   } catch {
     return json;
   }

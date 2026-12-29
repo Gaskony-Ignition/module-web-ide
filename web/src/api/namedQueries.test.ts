@@ -294,6 +294,15 @@ describe('settings', () => {
     expect(read.databases).toEqual([]);
   });
 
+  it('writes back a maximum return size too big for a double digit for digit', async () => {
+    const text = JSON.stringify({ settings, signature: 's' }).replace('"maxReturnSize":100', '"maxReturnSize":9223372036854775807');
+    fetchMock.mockResolvedValue(new Response(text));
+    const read = await readNamedQuerySettings('P', PATH);
+    fetchMock.mockResolvedValue(jsonResponse({ ok: true }));
+    await saveNamedQuerySettings({ project: 'P', path: PATH, settings: read.settings, baseSignature: 's' });
+    expect(String((fetchMock.mock.lastCall?.[1] as RequestInit).body)).toContain('"maxReturnSize":9223372036854775807,');
+  });
+
   it('writes the settings against the same signature the SQL uses', async () => {
     fetchMock.mockResolvedValue(jsonResponse({ ok: true, signature: 'sig-10' }));
     await saveNamedQuerySettings({
@@ -399,6 +408,12 @@ describe('testRunNamedQuery', () => {
       sql: 'SELECT :orderId',
       settings,
     });
+  });
+
+  it('keeps every digit of a whole number in the result', async () => {
+    fetchMock.mockResolvedValue(new Response('{"ok":true,"type":"ScalarQuery","value":9007199254740993}'));
+    await expect(testRunNamedQuery({ project: 'P', path: PATH, parameters: {} }))
+      .resolves.toMatchObject({ value: 9007199254740993n });
   });
 
   it('returns a failed query as a RESULT, not a thrown error', async () => {

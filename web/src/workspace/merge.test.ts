@@ -51,6 +51,13 @@ describe('text', () => {
   });
 });
 
+it('a tag value changed only in digits a double rounds away is still a change', () => {
+  const at = (value: string) => `{"value":${value},"name":"N"}`;
+  const doc = tab({ kind: 'tag', settings: undefined, baseText: at('9007199254740993'), text: at('9007199254740993') });
+  expect(compare(doc, undefined, { text: at('9007199254740992'), etag: 's9' })).toMatchObject({ taken: ['text'] });
+  expect(compare(doc, undefined, { text: '{"name": "N", "value": 9007199254740993}', etag: 's9' }).taken).toEqual([]);
+});
+
 describe('settings, one by one', () => {
   it('merges a query setting changed here with another changed there', () => {
     const doc = tab({ settings: { ...emptySettings(), description: 'mine' } });

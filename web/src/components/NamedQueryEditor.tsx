@@ -42,6 +42,7 @@ import {
 } from '../api/namedQueries';
 import { Traceback } from './ScriptConsole';
 import { confirmProduction } from '../lib/environment';
+import { exactNumber } from '../lib/exactJson';
 import './NamedQueryEditor.css';
 
 /** Which tab is showing. `authoring` is the one the SQL buffer belongs to. */
@@ -316,9 +317,9 @@ export default function NamedQueryEditor({
               <input
                 type="number"
                 min={0}
-                value={settings.maxReturnSize}
+                value={String(settings.maxReturnSize)}
                 disabled={!canEdit('maxReturnSize') || !settings.useMaxReturnSize}
-                onChange={(e) => set('maxReturnSize', Number(e.target.value))}
+                onChange={(e) => set('maxReturnSize', exactNumber(e.target.value))}
               />
             </label>
           </fieldset>

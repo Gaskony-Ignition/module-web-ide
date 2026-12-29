@@ -115,6 +115,50 @@ describe('TagPropertyForm', () => {
     expect(screen.getByRole('button', { name: 'Reset Tooltip to inherited/default' })).toBeTruthy();
   });
 
+  describe('an Int8 beyond what a double holds', () => {
+    const BIG = '9007199254740993';
+    const value = () => screen.getByRole('textbox', { name: 'Value' });
+    const int8 = (local: string, inherited: Record<string, unknown> = {}) => newTagDoc({
+      path: '[default]N', local, resolved: local, signature: 's1', tagType: 'AtomicTag', inherited,
+    });
+
+    it('is shown, sent to the model and written back digit for digit when another property is edited', async () => {
+      const local = `{"name":"N","dataType":"Int8","value":${BIG},"alarms":[{"name":"A","setpointA":-${BIG}}]}`;
+      const h = harness(int8(local));
+      const tooltip = await screen.findByLabelText('Tooltip');
+      expect(value()).toHaveValue(BIG);
+      expect(screen.getByLabelText('Setpoint')).toHaveValue(`-${BIG}`);
+      expect(mockModel.mock.calls[0][1]).toContain(`"value":${BIG}`);
+      fireEvent.change(tooltip, { target: { value: 'hello' } });
+      expect(h.lastText().replace(/\s/g, '')).toBe(local.replace(/}$/, ',"tooltip":"hello"}'));
+    });
+
+    it('is kept as typed, as a value and as a number', async () => {
+      const h = harness(int8('{"name":"N","dataType":"Int8","value":1}'));
+      fireEvent.change(await screen.findByLabelText('Deadband'), { target: { value: BIG } });
+      fireEvent.change(value(), { target: { value: BIG } });
+      expect(value()).toHaveValue(BIG);
+      expect(h.lastText()).toContain(`"value": ${BIG}`);
+      expect(h.lastText()).toContain(`"deadband": ${BIG}`);
+    });
+
+    it('stays in the inherited parameters when one beside it is edited', async () => {
+      mockModel.mockResolvedValue([prop('parameters', 'Object', 'parameters')]);
+      const h = harness(int8('{"name":"N"}', {
+        parameters: { big: { dataType: 'Long', value: BigInt(BIG) }, other: { dataType: 'Long', value: 1 } },
+      }));
+      fireEvent.change(await screen.findByLabelText('other value'), { target: { value: '2' } });
+      expect(h.lastText()).toContain(`"value": ${BIG}`);
+    });
+
+    it('leaves a double being typed as it is typed', async () => {
+      harness(int8('{"name":"N","dataType":"Float8","value":1}'));
+      await screen.findByLabelText('Tooltip');
+      fireEvent.change(value(), { target: { value: '1e16' } });
+      expect(value()).toHaveValue('1e16');
+    });
+  });
+
   it('reset removes the key from the local JSON', async () => {
     const h = harness(doc({ name: 'M', tooltip: 'mine', enabled: false }, { tooltip: 'theirs' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Reset Tooltip to inherited/default' }));

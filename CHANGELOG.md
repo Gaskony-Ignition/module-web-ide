@@ -85,6 +85,9 @@ Fixes from the independent review of 2.1.0 (GAS-636).
 - A tag rename or move that got no answer but went through, or a move of several tags that only partly worked, left open
   tabs on the old path, where they could not be saved. They now follow.
 - A tag save or rename could ask about a conflict when the gateway had only written the tag's settings in another order.
+- Editing any property of a tag that held a whole number beyond 9,007,199,254,740,991 (an Int8 value, a UDT
+  parameter) also changed that number, by rounding it. So did **Write Value…** with such a number, and editing a named query
+  with a row limit that big, and a named query's test run showed such a result rounded. Every digit is now kept.
 - When the text of a script, or the SQL of a query, was saved but its settings were refused, the message said the whole tab
   was not saved. It now says which part was and was not.
 - When a save puts somebody else's text or settings in your tab, the message saying so now stays until you dismiss it.

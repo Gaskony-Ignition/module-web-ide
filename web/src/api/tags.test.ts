@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  exportTags, fetchTagEdit, moveTags, parseTagInput, qualityCode, renameTag, saveTagConfig, tagPath,
+  exportTags, fetchTagEdit, moveTags, parseTagInput, qualityCode, renameTag, saveTagConfig, tagPath, writeTag,
 } from './tags';
 import { ApiError } from './scripts';
 
@@ -26,6 +26,10 @@ describe('parseTagInput', () => {
     expect(parseTagInput('', 'Float4')).toBeUndefined();
   });
 
+  it('keeps every digit of an Int8', () => {
+    expect(parseTagInput(' 9007199254740993 ', 'Int8')).toBe(9007199254740993n);
+  });
+
   it('passes a string tag through untouched, spaces included', () => {
     expect(parseTagInput(' hello ', 'String')).toBe(' hello ');
   });
@@ -45,6 +49,14 @@ describe('qualityCode', () => {
 });
 
 describe('tag editing clients', () => {
+  it('writes an Int8 value, and reads an inherited one, digit for digit', async () => {
+    const fn = vi.fn(async (_url: string, _init?: RequestInit) => new Response('{"inherited":{"value":9007199254740993}}'));
+    vi.stubGlobal('fetch', fn);
+    await writeTag('[default]T', 9007199254740993n, 'tok');
+    expect(fn.mock.calls[0][1]?.body).toBe('{"path":"[default]T","value":9007199254740993}');
+    expect((await fetchTagEdit('[default]T')).inherited).toEqual({ value: 9007199254740993n });
+  });
+
   it('reads a tag for editing by its full path', async () => {
     const fetchMock = stubFetch(200, { local: '{}', resolved: '{}', signature: 's1', tagType: 'AtomicTag' });
     const info = await fetchTagEdit('[default]A/B');

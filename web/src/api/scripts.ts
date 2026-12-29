@@ -11,6 +11,7 @@
  *    %2F. See {@link scriptRouteUrl}.
  */
 import { apiUrl } from './urls';
+import { stringifyJson } from '../lib/exactJson';
 
 /** Resource types this IDE edits. Mirrors ScriptResourceTypes. */
 export type ScriptTypeId =
@@ -315,7 +316,7 @@ export async function postJson(url: string, body: unknown, csrfToken: string | u
     method: 'POST',
     credentials: 'same-origin',
     headers,
-    body: JSON.stringify(body),
+    body: stringifyJson(body),
   });
   if (!response.ok) {
     throw await toApiError(response);

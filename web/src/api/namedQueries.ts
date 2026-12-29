@@ -29,6 +29,7 @@ import {
 } from './scripts';
 import type { ExecError } from './execClient';
 import { apiUrl } from './urls';
+import { parseJson, stringifyJson } from '../lib/exactJson';
 
 // ==================== The platform's vocabulary ====================
 
@@ -163,7 +164,8 @@ export interface NamedQuerySettings {
   fallbackEnabled: boolean;
   fallbackValue: string;
   useMaxReturnSize: boolean;
-  maxReturnSize: number;
+  /** A `long` on the gateway: a `bigint` beyond what a number holds exactly. */
+  maxReturnSize: number | bigint;
   /** Java field is `cachingEnabled`; the resource KEY is `cacheEnabled`. */
   cacheEnabled: boolean;
   cacheAmount: number;
@@ -311,7 +313,7 @@ export interface TestRunColumn {
 }
 
 /** Anything a cell can hold. `null` is a real SQL value, not "missing". */
-export type TestRunValue = string | number | boolean | null;
+export type TestRunValue = string | number | bigint | boolean | null;
 
 export interface TestRunRows {
   ok: true;
@@ -398,7 +400,7 @@ async function getJson<T>(url: string): Promise<T> {
   if (!response.ok) {
     throw await toApiError(response);
   }
-  return (await response.json()) as T;
+  return parseJson(await response.text()) as T;
 }
 
 /** GET /api/named-queries?project=P */
@@ -555,7 +557,7 @@ export async function createNamedQuery(request: {
       credentials: 'same-origin',
       headers,
       // No baseSignature: absent means create.
-      body: JSON.stringify({ sql: request.sql ?? '', settings: request.settings }),
+      body: stringifyJson({ sql: request.sql ?? '', settings: request.settings }),
     }
   );
   if (!response.ok) {
@@ -705,12 +707,12 @@ async function postWithoutPrecondition(
     method: 'POST',
     credentials: 'same-origin',
     headers,
-    body: JSON.stringify(body),
+    body: stringifyJson(body),
   });
   if (!response.ok) {
     throw await toApiError(response);
   }
-  return await response.json();
+  return parseJson(await response.text());
 }
 
 // ==================== Names ====================

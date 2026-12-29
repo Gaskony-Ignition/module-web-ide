@@ -1,6 +1,7 @@
 package com.gaskony.scriptide.gateway.routes;
 
 import com.google.gson.JsonObject;
+import com.google.gson.JsonPrimitive;
 import com.inductiveautomation.ignition.common.tags.TagUtilities;
 import com.inductiveautomation.ignition.common.tags.config.CollisionPolicy;
 import com.inductiveautomation.ignition.common.tags.config.TagConfigurationModel;
@@ -17,6 +18,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.MockedStatic;
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
@@ -114,6 +116,15 @@ class TagRouteHandlerTest {
         assertThat(TagRouteHandler.plain(Double.NaN).getAsString()).isEqualTo("NaN");
         assertThat(TagRouteHandler.plain(null).isJsonNull()).isTrue();
         assertThat(TagRouteHandler.plain(3).getAsInt()).isEqualTo(3);
+    }
+
+    @Test
+    @DisplayName("a whole number too big for a double is written to a tag digit for digit")
+    void writtenValuesAreExact() {
+        assertThat(TagRouteHandler.plainValue(new JsonPrimitive(new BigDecimal("9007199254740993")))).isEqualTo(9007199254740993L);
+        assertThat(TagRouteHandler.plainValue(new JsonPrimitive(55))).isEqualTo(55);
+        assertThat(TagRouteHandler.plainValue(new JsonPrimitive(4.5))).isEqualTo(4.5);
+        assertThat(TagRouteHandler.plainValue(new JsonPrimitive(new BigDecimal("1e30")))).isEqualTo(1e30);
     }
 
     @Test

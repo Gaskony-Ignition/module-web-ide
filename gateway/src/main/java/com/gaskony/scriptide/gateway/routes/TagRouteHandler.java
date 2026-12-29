@@ -1325,7 +1325,7 @@ public final class TagRouteHandler {
     }
 
     /** The Java object a JSON primitive stands for. */
-    private static Object plainValue(JsonElement element) {
+    static Object plainValue(JsonElement element) {
         if (element.isJsonNull()) {
             return null;
         }
@@ -1338,7 +1338,12 @@ public final class TagRouteHandler {
             try {
                 return number.intValueExact();
             } catch (ArithmeticException notInt) {
-                return number.doubleValue();
+                // An Int8 holds whole numbers a double rounds.
+                try {
+                    return number.longValueExact();
+                } catch (ArithmeticException notLong) {
+                    return number.doubleValue();
+                }
             }
         }
         return primitive.getAsString();

@@ -7,6 +7,7 @@
  */
 import { apiUrl } from './urls';
 import { CSRF_HEADER, toApiError } from './scripts';
+import { exactNumber, parseJson, stringifyJson } from '../lib/exactJson';
 
 export interface TagNode {
   name: string;
@@ -40,7 +41,7 @@ export interface TagMutationResult {
 async function getJson<T>(url: string): Promise<T> {
   const response = await fetch(url, { credentials: 'same-origin', headers: { Accept: 'application/json' } });
   if (!response.ok) throw await toApiError(response);
-  return (await response.json()) as T;
+  return parseJson(await response.text()) as T;
 }
 
 async function postJson<T>(path: string, body: unknown, csrfToken: string | undefined): Promise<T> {
@@ -52,10 +53,10 @@ async function postJson<T>(path: string, body: unknown, csrfToken: string | unde
       Accept: 'application/json',
       ...(csrfToken ? { [CSRF_HEADER]: csrfToken } : {}),
     },
-    body: JSON.stringify(body),
+    body: stringifyJson(body),
   });
   if (!response.ok) throw await toApiError(response);
-  return (await response.json()) as T;
+  return parseJson(await response.text()) as T;
 }
 
 export async function fetchTagProviders(): Promise<string[]> {
@@ -76,7 +77,7 @@ export async function readTags(paths: string[], csrfToken: string | undefined): 
 }
 
 export function writeTag(
-  path: string, value: string | number | boolean, csrfToken: string | undefined
+  path: string, value: string | number | bigint | boolean, csrfToken: string | undefined
 ): Promise<TagMutationResult> {
   return postJson('/api/tags/write', { path, value }, csrfToken);
 }
@@ -184,7 +185,7 @@ export function tagPath(provider: string, path: string): string {
  * Returns `undefined` when the text is not valid for the type, so the caller
  * can refuse rather than send a string to an integer tag.
  */
-export function parseTagInput(text: string, dataType: string | null): string | number | boolean | undefined {
+export function parseTagInput(text: string, dataType: string | null): string | number | bigint | boolean | undefined {
   const type = (dataType ?? '').toLowerCase();
   const trimmed = text.trim();
   if (type === 'boolean') {
@@ -194,7 +195,7 @@ export function parseTagInput(text: string, dataType: string | null): string | n
   }
   if (type.startsWith('int') || type.startsWith('float')) {
     if (trimmed === '' || !Number.isFinite(Number(trimmed))) return undefined;
-    return Number(trimmed);
+    return exactNumber(trimmed);
   }
   return text;
 }
