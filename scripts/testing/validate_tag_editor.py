@@ -572,7 +572,28 @@ def api_checks():
            all(status == 400 and "historyMaxAge" in error and "-2147483648 to 2147483647" in error for status, error in said)
            and after["local_obj"].get("historyMaxAge") == 7 and after["signature"] == before["signature"],
            [said, after["local_obj"]])
-    delete(FP + "/long", FP + "/props")
+    # as text the platform would round the first to 5 and drop the second
+    create(FP, atomic("text4", "Int4", 5), "Overwrite")
+    before = edit(FP + "/text4")
+    said = []
+    for number in ("4.7", "3000000000"):
+        bad = {**before["local_obj"], "value": number}
+        for r in (save(FP + "/text4", bad, before["signature"]),
+                  call("POST", "/api/tags/write", {"path": FP + "/text4", "value": number}),
+                  create(FP, bad, "Overwrite"),
+                  call("POST", "/api/tags/import", {"basePath": FP, "content": json.dumps(bad), "format": "json",
+                                                    "collision": "Overwrite"})):
+            said.append([r["status"], (r["json"] or {}).get("error", "")])
+    record("a save, a write, a create and an import of 4.7 and 3000000000 sent as text to an Int4 are a 400 saying what fits, and leave its value",  # noqa: E501 - one literal, read by check_inventory.py
+           all(status == 400 and "-2147483648 to 2147483647" in error for status, error in said)
+           and read_values(FP + "/text4")[0]["value"] == 5 and edit(FP + "/text4")["signature"] == before["signature"],
+           [said, read_values(FP + "/text4")])
+    before = edit(FP + "/text4")
+    r = save(FP + "/text4", {**before["local_obj"], "value": "7"}, before["signature"])
+    record("...and 7 sent as text is kept as 7",
+           r["status"] == 200 and r["json"]["ok"] is True and edit(FP + "/text4")["local_obj"].get("value") == 7,
+           [r["text"], edit(FP + "/text4")["local_obj"]])
+    delete(FP + "/long", FP + "/props", FP + "/text4")
 
     # ---- export / import round trip
     ex = call("GET", "/api/tags/export?path=" + q(FP + "/sub"))

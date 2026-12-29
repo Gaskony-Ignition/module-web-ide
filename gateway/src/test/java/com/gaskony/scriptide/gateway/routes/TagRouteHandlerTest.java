@@ -486,7 +486,7 @@ class TagRouteHandlerTest {
     @Test
     @DisplayName("a write to a tag's or an alarm's property refuses a number its type cannot hold, and a parameter takes it")
     void writeRefusesPropertyOutOfRange() throws Exception {
-        for (String property : List.of("a.historyMaxAge", "a/Alarms/Hi.bitPosition")) {
+        for (String property : List.of("a.historyMaxAge", "a/Alarms/Hi.bitPosition", "Alarms/P.historyMaxAge")) {
             GatewayTagManager manager = mock(GatewayTagManager.class);
             HttpServletResponse resp = mock(HttpServletResponse.class);
             assertThat(sendTooLong(manager, "Float8", resp,
@@ -539,10 +539,64 @@ class TagRouteHandlerTest {
         for (String fits : List.of("\"historyMaxAge\":2147483647", "\"executionRate\":3000000000", "\"engHigh\":3000000000.5",
             "\"custom\":3000000000", "\"historyMaxAge\":{\"bindType\":\"parameter\",\"binding\":\"{x}\"}", "\"value\":7.5",
             "\"dataType\":\"Float8\",\"value\":7.5", "\"parameters\":{\"p\":{\"value\":7.5}}")) {
-            assertThat(TagRouteHandler.newTagsRangeProblem(TagRouteHandler.parseObject(tag + fits + "}"))).isNull();
+            assertThat(TagRouteHandler.newTagsRangeProblem(tag + fits + "}")).isNull();
         }
-        assertThat(TagRouteHandler.newTagsRangeProblem(TagRouteHandler.parseObject(
-            tag + "\"dataType\":\"Int4\",\"value\":3000000000}"))).isEqualTo(OVER_INT);
+        assertThat(TagRouteHandler.newTagsRangeProblem(tag + "\"dataType\":\"Int4\",\"value\":3000000000}"))
+            .isEqualTo(OVER_INT);
+    }
+
+    @Test
+    @DisplayName("a new tag's value, alarms and children are judged whatever the case of their keys")
+    void newTagsAreJudgedWhateverTheCaseOfTheirKeys() {
+        String tag = "{\"Name\":\"a\",\"tagType\":\"AtomicTag\",";
+        assertThat(TagRouteHandler.newTagsRangeProblem(tag + "\"DataType\":\"Int4\",\"Value\":3000000000}"))
+            .isEqualTo(OVER_INT);
+        assertThat(TagRouteHandler.newTagsRangeProblem(tag + "\"Alarms\":[{\"Name\":\"Hi\",\"bitPosition\":3000000000}]}"))
+            .isEqualTo("alarm \"Hi\", bitPosition: " + OVER_INT);
+        assertThat(TagRouteHandler.newTagsRangeProblem("{\"Tags\":[" + tag + "\"historyMaxAge\":3000000000}]}"))
+            .isEqualTo("tag \"a\", historyMaxAge: " + OVER_INT);
+        // Of two keys that differ only in case the platform keeps the last.
+        assertThat(TagRouteHandler.newTagsRangeProblem(
+            tag + "\"dataType\":\"Int4\",\"Value\":3000000000,\"value\":5}")).isNull();
+    }
+
+    @Test
+    @DisplayName("a tag save judges the value, the alarms and the name whatever the case of their keys")
+    void saveJudgesWhateverTheCaseOfTheKeys() throws Exception {
+        assertThat(savingProperty("\"DataType\":\"Int4\",\"Value\":3000000000")).isEqualTo(OVER_INT);
+        assertThat(savingProperty("\"Alarms\":[{\"name\":\"Hi\",\"bitPosition\":3000000000}]"))
+            .isEqualTo("alarm \"Hi\", bitPosition: " + OVER_INT);
+        assertThat(savingProperty("\"Name\":\"b\"")).contains("use rename");
+    }
+
+    @Test
+    @DisplayName("text that reads as a number is judged as the number, and other text, a bound type and a binding are not")
+    void numbersSentAsTextAreJudged() throws Exception {
+        String over = "\"3000000000\"" + OVER_INT.substring("3000000000".length());
+        String fraction = "\"4.7\" is not a whole number, and only those are kept here: the range is ";
+        assertThat(range("{\"dataType\":\"Int4\",\"value\":\"3000000000\"}")).isEqualTo(over);
+        assertThat(range("{\"dataType\":\"Int4\",\"value\":\"4.7\"}")).startsWith(fraction);
+        assertThat(range("{\"parameters\":{\"p\":{\"dataType\":\"Integer\",\"value\":\"4.7\"}}}")).startsWith(fraction);
+        assertThat(savingProperty("\"historyMaxAge\":\"3000000000\"")).isEqualTo("historyMaxAge: " + over);
+        assertThat(savingProperty("\"historyMaxAge\":\"4.7\"")).startsWith("historyMaxAge: " + fraction);
+        String binding = "{\"bindType\":\"parameter\",\"binding\":\"4.7\"}";
+        for (String kept : List.of("\"Int4\",\"value\":\"7\"", "\"Int4\",\"value\":\"seven\"", "\"Int4\",\"value\":true",
+            "\"String\",\"value\":\"4.7\"", "\"Float8\",\"value\":\"4.7\"", binding + ",\"value\":\"4.7\"",
+            "\"Int4\",\"value\":" + binding, "\"Int4\",\"historyMaxAge\":\"7\"", "\"Int4\",\"historyMaxAge\":" + binding)) {
+            String config = "{\"dataType\":" + kept + "}";
+            assertThat(range(config)).isNull();
+            assertThat(TagRouteHandler.newTagsRangeProblem(config)).isNull();
+        }
+    }
+
+    @Test
+    @DisplayName("Write Value refuses a fraction sent as text for an Int4")
+    void writeRefusesFractionSentAsText() throws Exception {
+        GatewayTagManager manager = mock(GatewayTagManager.class);
+        assertThat(sendTooLong(manager, "Int4", mock(HttpServletResponse.class),
+            "{\"path\":\"[default]a\",\"value\":\"4.7\"}", TagRouteHandler::write).get("error").getAsString())
+            .startsWith("\"4.7\" is not a whole number");
+        verify(manager, never()).writeAsync(anyList(), anyList(), any(SecurityContext.class));
     }
 
     private static String tagOf(String dataType) {

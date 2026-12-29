@@ -617,6 +617,7 @@ validate_tag_editor.py	'Keep mine' overwrites: the gateway now holds my Document
 validate_tag_editor.py	'Reload theirs' discards mine and shows the gateway's copy
 validate_tag_editor.py	...Data Type and Value Source show the definition's values
 validate_tag_editor.py	...a disabled item says why (title)
+validate_tag_editor.py	...and 7 sent as text is kept as 7
 validate_tag_editor.py	...and Copy, Copy Path, Export and Refresh stay enabled
 validate_tag_editor.py	...and Script Console is pressed again, Query not
 validate_tag_editor.py	...and a Float8 takes the same number
@@ -750,6 +751,7 @@ validate_tag_editor.py	a save of a folder nobody else touched answers with the t
 validate_tag_editor.py	a save of an instance's member nobody else touched answers with the tag's signature
 validate_tag_editor.py	a save the gateway could not read back says it was saved and why it could not
 validate_tag_editor.py	a save whose outcome is unknown says so in the gateway's words
+validate_tag_editor.py	a save, a write, a create and an import of 4.7 and 3000000000 sent as text to an Int4 are a 400 saying what fits, and leave its value
 validate_tag_editor.py	a save, a write, a create and an import of a tag property out of its type's range are a 400 naming the property and the range, and leave the tag
 validate_tag_editor.py	a second tag opens in the left pane
 validate_tag_editor.py	a tag rename asked for while a save is under way waits for it: the edit is on the renamed tag and the old one does not come back

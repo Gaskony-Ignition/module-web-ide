@@ -378,7 +378,7 @@ public final class TagRouteHandler {
         if (base == null) {
             return badPath(resp);
         }
-        String problem = newTagsRangeProblem(parseObject(body.json));
+        String problem = newTagsRangeProblem(body.json);
         if (problem != null) {
             return HandlerSupport.error(resp, HttpServletResponse.SC_BAD_REQUEST, problem);
         }
@@ -546,7 +546,7 @@ public final class TagRouteHandler {
         if (provider == null) {
             return noProvider(resp, path);
         }
-        JsonObject edited = parseObject(body.json);
+        JsonObject edited = named(parseObject(body.json));
         if (edited == null) {
             return HandlerSupport.error(resp, HttpServletResponse.SC_BAD_REQUEST,
                 "'json' must be one JSON object, the tag's configuration");
@@ -888,7 +888,7 @@ public final class TagRouteHandler {
             return noProvider(resp, base);
         }
         // JSON only, as for the names below: an XML document's numbers are not checked.
-        String problem = "json".equals(format) ? newTagsRangeProblem(parseObject(body.content)) : null;
+        String problem = "json".equals(format) ? newTagsRangeProblem(body.content) : null;
         if (problem != null) {
             return HandlerSupport.error(resp, HttpServletResponse.SC_BAD_REQUEST, problem);
         }
@@ -1181,16 +1181,35 @@ public final class TagRouteHandler {
      * The same for tags about to be made, their children included. What they would inherit is not read, so a value
      * is judged only where the document names its data type.
      */
-    static String newTagsRangeProblem(JsonObject config) {
-        if (config == null) {
-            return null;
-        }
+    static String newTagsRangeProblem(String document) {
+        JsonObject config = parseObject(document);
+        return config == null ? null : newTagsRangeProblem(config);
+    }
+
+    private static String newTagsRangeProblem(JsonObject typed) {
+        JsonObject config = named(typed);
         String problem = propertyRangeProblem(config);
         if (problem == null) {
             problem = rangeProblem(config, null, null);
         }
         return problem != null ? problem
             : eachRangeProblem(config, "tags", "tag", TagRouteHandler::newTagsRangeProblem);
+    }
+
+    /**
+     * The configuration with its own keys spelled as the platform's, which reads them whatever their case and keeps
+     * the last of two that differ only in it.
+     */
+    private static JsonObject named(JsonObject typed) {
+        if (typed == null) {
+            return null;
+        }
+        JsonObject out = new JsonObject();
+        for (var entry : typed.entrySet()) {
+            Property<?> known = TagPropertyDirectory.getInstance().locate(entry.getKey());
+            out.add(known == null ? entry.getKey() : known.getName(), entry.getValue());
+        }
+        return out;
     }
 
     /**
@@ -1222,7 +1241,7 @@ public final class TagRouteHandler {
             for (JsonElement each : list) {
                 String problem = each instanceof JsonObject object ? check.apply(object) : null;
                 if (problem != null) {
-                    return called + " " + each.getAsJsonObject().get("name") + ", " + problem;
+                    return called + " " + named(each.getAsJsonObject()).get("name") + ", " + problem;
                 }
             }
         }
@@ -1236,8 +1255,12 @@ public final class TagRouteHandler {
             return null;
         }
         String name = path.getProperty().getName();
-        return propertyRangeProblem("Alarms".equalsIgnoreCase(path.getParentPath().getItemName())
-            ? WellKnownAlarmPropertyDirectory.get(name) : TagPropertyDirectory.getInstance().locate(name), value);
+        Property<?> property = TagPropertyDirectory.getInstance().locate(name);
+        // The parent can also be a folder that somebody called Alarms.
+        if (property == null && "Alarms".equalsIgnoreCase(path.getParentPath().getItemName())) {
+            property = WellKnownAlarmPropertyDirectory.get(name);
+        }
+        return propertyRangeProblem(property, value);
     }
 
     private static String rangeProblem(JsonObject config, String untypedTag, String untypedParameter) {
@@ -1265,7 +1288,8 @@ public final class TagRouteHandler {
     }
 
     private static String rangeProblem(JsonElement value, Range range) {
-        JsonPrimitive misfit = misfit(value, range);
+        // An object is a binding, and what it comes to is not known here.
+        JsonPrimitive misfit = value instanceof JsonObject ? null : misfit(value, range);
         if (misfit == null) {
             return null;
         }
@@ -1298,7 +1322,10 @@ public final class TagRouteHandler {
         Integer.class, WHOLE_NUMBERS.get("Int4"),
         Long.class, INT8);
 
-    /** The first number in it that is a fraction or outside the range, or {@code null}. */
+    /**
+     * The first number in it, or text that reads as one, that is a fraction or outside the range, or {@code null}.
+     * The platform rounds text such as "4.7", and drops "3000000000" for an Int4 without a word.
+     */
     private static JsonPrimitive misfit(JsonElement element, Range range) {
         // Only what gson-2.8.9 has (no asMap, no asList): the gateway's own gson is the one this class runs against.
         if (element instanceof JsonObject object) {
@@ -1307,7 +1334,7 @@ public final class TagRouteHandler {
         if (element instanceof JsonArray array) {
             return firstMisfit(StreamSupport.stream(array.spliterator(), false), range);
         }
-        if (!(element instanceof JsonPrimitive primitive) || !primitive.isNumber()) {
+        if (!(element instanceof JsonPrimitive primitive) || primitive.isBoolean()) {
             return null;
         }
         try {
@@ -1315,8 +1342,8 @@ public final class TagRouteHandler {
             return isFraction(primitive) || number.compareTo(range.min()) < 0 || number.compareTo(range.max()) > 0
                 ? primitive : null;
         } catch (NumberFormatException e) {
-            // An exponent too long for Gson to read.
-            return primitive;
+            // An exponent too long for Gson to read, or text that is no number.
+            return primitive.isNumber() ? primitive : null;
         }
     }
 
