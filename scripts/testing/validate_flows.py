@@ -25,7 +25,8 @@ from run_suite_common import (CONTAINER, GATEWAY_URL, SPA, api, delete_script, d
 PROJECTS = "/usr/local/bin/ignition/data/projects"
 PKG = "shellflow"
 # One script each for the refused-twice, merge and rename sections.
-FRESH = ("heldone", "heldtwo", "mixsetting", "mixtext", "mixkeep", "pulled", "over", "early", "gone", "sent", "dupa", "dupb")
+FRESH = ("heldone", "heldtwo", "mixsetting", "mixtext", "mixkeep", "pulled", "over", "early", "gone", "sent", "slow", "dupa",
+         "dupb")
 NQ = "ShellFlow"
 TIMER = "shellx_timer"
 WEBDEV_AUDIT = "com.inductiveautomation.webdev/resources/shellflow_audit"
@@ -101,7 +102,7 @@ REFUSE_ONCE_JS = """(match) => {
 
 def clear(page, csrf, project):
     for mod in ("callee", "caller", "test_flow", "boom", "twice", "lag", "queued", "both", "audit_a", "audit_b", "race", "anyway", "retry", "moved", "loop", "reload",
-                *FRESH, "late", "elsewhere", "arrived", "nowhere"):
+                *FRESH, "late", "elsewhere", "arrived", "landed", "nowhere"):
         delete_script(page, csrf, project, f"{PKG}.{mod}")
     listing = api(page, "GET", f"api/named-queries?project={project}")["json"]["queries"]
     for q in sorted((q for q in listing if q["path"].startswith(NQ)), key=lambda e: -e["path"].count("/")):
@@ -616,6 +617,14 @@ def checks(context, page, frames, csrf, project):
                [dialog.count(), held_scope(), wanted, disk(project, rel("mixsetting")), code.inner_text()])
         if dialog.count():
             page.keyboard.press("Escape")
+        took = page.locator(".workspace-notice", has_text="mixsetting")
+        until(page, lambda: took.count() == 1, 10)
+        said = took.all_inner_texts()
+        page.wait_for_timeout(10000)    # an ordinary notice goes after 8 s
+        stayed = took.all_inner_texts()
+        page.get_by_role("button", name="Dismiss message").click()
+        record("save: the notice that my text was replaced by the gateway's stays until it is dismissed",
+               len(said) == 1 and "from the gateway" in said[0] and stayed == said and took.count() == 0, [said, stayed, took.count()])
         close_leaf("mixsetting")
 
     with section("my text, their setting"):
@@ -784,6 +793,33 @@ def checks(context, page, frames, csrf, project):
                followed == 1 and disk(project, rel("arrived")) == "s = 'mine'" and not on_disk("sent"),
                [followed, disk(project, rel("arrived")), on_disk("sent")])
         close_leaf("arrived")
+
+    with section("a rename that lands after the page gave up on it"):
+        open_library(page, "slow")
+        edit(page, "s = 'late'", "slow")
+        # Not sent on: the page is told there was no answer, and the gateway renames it only afterwards.
+        page.route("**/api/scripts/rename*", lambda route: route.fulfill(
+            status=502, content_type="application/json", body=json.dumps({"error": "The rename got no answer in 30 s"})))
+        try:
+            box = fill_rename("slow", "landed")
+            box.get_by_role("button", name="Rename", exact=True).click()
+            told = until(page, lambda: "Could not rename" in " ".join(page.locator(".workspace-notice").all_inner_texts()), 20)
+        finally:
+            page.unroute("**/api/scripts/rename*")
+        box.get_by_role("button", name="Cancel").click()
+        etag = api(other, "GET", script_url("content", "slow"))["etag"]
+        moved = api(other, "POST", f"api/scripts/rename?project={up.quote(project)}",
+                    {"path": f"ignition/script-python/{PKG}/slow", "newPath": f"ignition/script-python/{PKG}/landed",
+                     "baseSignature": etag}, csrf, {"If-Match": etag})
+        before = [tabs_on("slow"), dirty.count()]
+        save_leaf("slow")
+        until(page, lambda: tabs_on("landed") == 1 and dirty.count() == 0, 20)
+        record("rename: one that lands only after the page reported no answer is followed by the next save, which writes the new path once and brings nothing back",  # noqa: E501 - one literal, read by check_inventory.py
+               bool(told) and moved["status"] == 200 and before == [1, 1] and disk(project, rel("landed")) == "s = 'late'"
+               and not on_disk("slow") and tabs_on("landed") == 1 and dirty.count() == 0 and dialog.count() == 0,
+               [bool(told), moved["status"], before, disk(project, rel("landed")), on_disk("slow"), tabs_on("landed"),
+                dirty.count(), page.locator(".workspace-notice").all_inner_texts()])
+        close_leaf("landed")
 
     with section("a rename onto a name another tab is open on"):
         open_library(page, "dupb")
@@ -1096,11 +1132,79 @@ def race_checks(context, page, csrf, project):
                    theirs2 == 200 and bool(said) and "2345" in disk(project, f"{timer_rel}/resource.json")
                    and "# theirs2" in disk(project, f"{timer_rel}/handleTimerEvent.py") and "# theirs2" in editor.inner_text(),
                    [theirs2, notice.all_inner_texts(), disk(project, f"{timer_rel}/resource.json")[-120:]])
+        signature_checks(page, csrf, project)
     finally:
         listed = api(page, "GET", f"api/scripts?project={up.quote(project)}")["json"]["scripts"]
         for sc in listed:
             if sc["path"] == UPDATE_SCRIPT:
                 api(page, "DELETE", upd, None, csrf, {"If-Match": sc["signature"]})
+
+
+def raced(page, csrf, url, body, etag, landed, theirs):
+    """Send one write, make another user's (`theirs`) once `landed` shows it on disk, and return (its status, my answer).
+    Needs the slow Update script: my answer is still 3 s away when theirs goes out."""
+    page.evaluate("""([url, body, headers]) => {
+        window.__siAnswer = null;
+        fetch(url, {method: 'POST', credentials: 'include', headers, body: JSON.stringify(body)})
+          .then(async (r) => { window.__siAnswer = {status: r.status, json: await r.json()}; });
+    }""", [SPA + url, {**body, "baseSignature": etag},
+           {"Content-Type": "application/json", "X-CSRF-Token": csrf, "If-Match": etag}])
+    on_disk = until(page, landed, 10)
+    waiting = page.evaluate("window.__siAnswer === null")
+    status = theirs()["status"]
+    until(page, lambda: page.evaluate("window.__siAnswer !== null"), 20)
+    return [bool(on_disk) and waiting, status], page.evaluate("window.__siAnswer")
+
+
+def signature_checks(page, csrf, project):
+    """The routes' own answers: a signature after a save nobody touched, none after one somebody saved on top of."""
+    q = up.quote(project)
+    query = up.quote(f"{NQ}/race", safe="")
+    sql, settings = (f"api/named-queries/{half}/{query}?project={q}" for half in ("content", "settings"))
+    query_dir = f"ignition/named-query/{NQ}/race"
+    api(page, "POST", sql, {"sql": "SELECT 1"}, csrf)
+
+    def held(url):
+        now = api(page, "GET", url)
+        return (now["json"] or {}).get("signature") or (now["etag"] or "").strip('"')
+
+    def write(url, body):
+        etag = held(url)
+        return api(page, "POST", url, {**body, "baseSignature": etag}, csrf, {"If-Match": etag})
+
+    alone = write(sql, {"sql": "SELECT 11"})
+    alone_signature = (alone["json"] or {}).get("signature")
+    now = held(settings)
+    made, mine = raced(page, csrf, sql, {"sql": "SELECT 2"}, now,
+                       lambda: disk(project, f"{query_dir}/query.sql") == "SELECT 2",
+                       lambda: write(settings, {"settings": {"description": "theirs"}}))
+    record("a query's SQL save answers with its own signature, and with none when another user's settings landed on top of it",
+           alone_signature == now and made == [True, 200] and mine["status"] == 200 and "signature" not in mine["json"],
+           [alone_signature, now, made, mine])
+
+    alone = write(settings, {"settings": {"description": "alone"}})
+    alone_signature = (alone["json"] or {}).get("signature")
+    now = held(settings)
+    made, mine = raced(page, csrf, settings, {"settings": {"description": "mine"}}, now,
+                       lambda: '"mine"' in disk(project, f"{query_dir}/resource.json"),
+                       lambda: write(sql, {"sql": "SELECT 3"}))
+    record("a query's settings save answers with its own signature, and with none when another user's SQL landed on top of it",
+           alone_signature == now and made == [True, 200] and mine["status"] == 200 and "signature" not in mine["json"],
+           [alone_signature, now, made, mine])
+
+    config = f"api/webdev/config/{up.quote(WEBDEV_AUDIT, safe='')}?project={q}"
+    body = f"api/scripts/content/{up.quote(WEBDEV_AUDIT, safe='')}?project={q}"
+    if api(page, "GET", config)["status"] != 200:
+        api(page, "POST", body, {"source": "def doGet(request, session):\n\treturn {'json': {}}"}, csrf)
+    alone = write(config, {"method": "doGet", "settings": {"enabled": True}})
+    alone_signature = (alone["json"] or {}).get("signature")
+    now = held(config)
+    made, mine = raced(page, csrf, config, {"method": "doGet", "settings": {"enabled": False}}, now,
+                       lambda: json.loads(disk(project, f"{WEBDEV_AUDIT}/config.json"))["doGet"]["enabled"] is False,
+                       lambda: write(body, {"source": "def doGet(request, session):\n\treturn {'html': 'theirs'}"}))
+    record("a Web Dev settings save answers with its own signature, and with none when another user's handler landed on top of it",
+           alone_signature == now and made == [True, 200] and mine["status"] == 200 and "signature" not in mine["json"],
+           [alone_signature, now, made, mine])
 
 
 @contextlib.contextmanager

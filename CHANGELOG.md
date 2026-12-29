@@ -63,6 +63,24 @@ Fixes from the independent review of 2.1.0 (GAS-636).
 - **Save anyway** and **Retry the save** now write unsaved settings with the text.
 - A tag create, delete, save, rename, move or import that got no answer said "Could not …" although it had been sent.
   It now says its outcome is unknown.
+- When somebody saved a named query, a tag or a Web Dev method's settings just as you did, your next save could overwrite
+  theirs without a word. It is now compared with theirs first, as scripts already were.
+- Opening a script before pressing **Restore** deleted its unsaved draft. The draft and the bar now stay until you
+  restore or discard it, or the tab holds the same text. **Restore** no longer replaces other unsaved text in an open tab.
+- A draft of an event script that was never saved, or of a script since renamed or deleted, could not be recovered.
+  **Restore** now opens it as a new unsaved tab.
+- The session-ended banner kept naming a tab with nothing left to save (after **Reload theirs** or a pull), and
+  **Retry the save** sent the gateway's own text back to it.
+- When a rename landed after the page had given up on it, the next save failed and gave a false reason. It now saves to
+  the new path.
+- The bar over a script changed on the gateway said what a pull would do as things stood when the change was noticed. It
+  now goes by what is in the tab at the moment.
+- Renaming or moving a tag while its save was under way could leave its tab on the old path, and the first save after
+  renaming a tag with unsaved edits asked about a conflict with your own rename. Tag renames now wait for the save, and no
+  longer cause that question.
+- When a script's text was saved but its settings were refused, the message said the whole tab was not saved. It now says
+  which part was and was not.
+- When a save puts somebody else's text or settings in your tab, the message saying so now stays until you dismiss it.
 - Tests: no test is skipped. The real-scripts and HTML syntax checks now run over copies held in the repo; the
   queued-save live check marks its save as held when it is sent; the signing rig sends a browser user agent.
 - Tests: `SI_BREAK` is gone from every live suite but `validate_shell.py`. It skipped the action or changed the expected

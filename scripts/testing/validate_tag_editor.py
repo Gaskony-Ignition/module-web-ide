@@ -1768,12 +1768,10 @@ def editor_checks():
            and json.loads(json_buffer()).get("name") == "rt1c" if (json_tab() or True) else False, json_buffer()[:150])
     props_tab()
     page.locator(".workspace-save").click()
-    page.locator(".conflict-dialog").wait_for(state="visible", timeout=8000)
-    record("the first save after a rename under unsaved edits goes through the conflict dialog (by design: the signature covers the name)",
-           "rt1c" in page.locator(".conflict-dialog h2").inner_text())
-    page.get_by_role("button", name="Keep mine (overwrite theirs)", exact=True).click()
     ok = wait_saved(FP + "/rt1c", lambda e: e["local_obj"].get("tooltip") == "dirty over rename")
-    record("...and 'Keep mine' then saves it to the renamed tag", bool(ok), ok and ok["local_obj"])
+    record("the first save after a rename under unsaved edits writes them to the renamed tag, with no conflict over the page's own rename",
+           bool(ok) and page.locator(".conflict-dialog").count() == 0 and until(lambda: not dirty_tab(), 5) is True,
+           ok and ok["local_obj"])
     # move
     ctx(FP + "/rt1c", "Cut")
     ctx(FP + "/sub", "Paste")

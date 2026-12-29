@@ -595,6 +595,53 @@ def t_sync(page, wire):
             page.evaluate("() => Object.keys(localStorage).filter((k) => k.startsWith('scriptide.draft.')).length")], [0, 0])
     expect("drafts: and the gateway copy was never touched", read_disk(PROJECT, f"{PKG}/scratch"), on_disk)
 
+    # ---- drafts: the script opened, saved by somebody else, or deleted before Restore is pressed ----
+    def kept():
+        return page.evaluate("() => Object.entries(localStorage).filter(([k]) => k.startsWith('scriptide.draft.'))"
+                             ".map(([, v]) => JSON.parse(v).text)")
+
+    def leave_draft(text):
+        open_script(page, "other")
+        set_buffer(page, text)
+        wait_for(lambda: text in kept(), f"{text!r} to be kept in the browser")
+        reload_ide(page)
+        recover.wait_for()
+
+    restore = recover.get_by_role("button", name="Restore")
+    leave_draft("y = 'waiting'")
+    open_script(page, "other")
+    page.wait_for_timeout(2000)     # the page tidies what an open tab keeps 0.8 s after a change
+    expect("drafts: opening the script before Restore keeps the draft and the bar",
+           [editor(page).inner_text(), recover.count(), kept()], ["y = 'changed in the Designer'", 1, ["y = 'waiting'"]])
+    restore.click()
+    wait_for(lambda: recover.count() == 0, "the draft to be restored")
+    expect("drafts: Restore then puts it in the open tab, unsaved",
+           [editor(page).inner_text(), page.locator(".tab-dirty").count()], ["y = 'waiting'", 1])
+
+    leave_draft("y = 'older draft'")
+    write_script(page, PROJECT, f"{LIB}{PKG}/other", "y = 'newer'")
+    restore.click()
+    page.wait_for_selector(f".cm-content[aria-label='Code editor: {LIB}{PKG}/other']")
+    wait_for(lambda: editor(page).inner_text() == "y = 'older draft'", "the draft text in the tab")
+    page.get_by_role("button", name="Save script").click()
+    page.locator("#conflict-title").wait_for()
+    expect("drafts: one restored over text saved since is compared with it when saved, and nothing is written",
+           read_disk(PROJECT, f"{PKG}/other"), "y = 'newer'")
+    page.get_by_role("button", name="Reload theirs (discard mine)").click()
+    page.wait_for_function("() => !document.querySelector('.tab-dirty') && !document.querySelector('#conflict-title')")
+
+    leave_draft("y = 'orphan'")
+    delete_script(page, PROJECT, f"{LIB}{PKG}/other")
+    restore.click()
+    page.wait_for_selector(f".cm-content[aria-label='Code editor: {LIB}{PKG}/other']")
+    wait_for(lambda: editor(page).inner_text() == "y = 'orphan'", "the draft text in the tab")
+    expect("drafts: one whose script is gone opens as a new unsaved script, and nothing is created",
+           ["Not on the gateway: other" in notice(page), page.locator(".tab-dirty").count(), disk_exists(PROJECT, f"{PKG}/other")],
+           [True, 1, False])
+    page.get_by_role("button", name="Save script").click()
+    wait_saved(page)
+    expect("drafts: and saving it creates the script with that text", read_disk(PROJECT, f"{PKG}/other"), "y = 'orphan'")
+
 
 def t_session_banner(page, wire):
     """The gateway-session-ended banner, on a context of its own so the others keep their login."""

@@ -41,8 +41,13 @@ validate_editor_buffer.py	definition: and puts the caret on the definition
 validate_editor_buffer.py	diagnostics: the gateway publishes one error on line 3 for the typo
 validate_editor_buffer.py	drafts: Discard removes the bar and forgets the draft
 validate_editor_buffer.py	drafts: Restore reopens it with the unsaved text, still unsaved
+validate_editor_buffer.py	drafts: Restore then puts it in the open tab, unsaved
 validate_editor_buffer.py	drafts: after a reload the bar names the script with unsaved work
+validate_editor_buffer.py	drafts: and saving it creates the script with that text
 validate_editor_buffer.py	drafts: and the gateway copy was never touched
+validate_editor_buffer.py	drafts: one restored over text saved since is compared with it when saved, and nothing is written
+validate_editor_buffer.py	drafts: one whose script is gone opens as a new unsaved script, and nothing is created
+validate_editor_buffer.py	drafts: opening the script before Restore keeps the draft and the bar
 validate_editor_buffer.py	editor: Ctrl+S saves the outdented text
 validate_editor_buffer.py	editor: Ctrl+S saves: the tab character is in the file on the gateway
 validate_editor_buffer.py	editor: Shift+Tab outdents
@@ -246,8 +251,11 @@ validate_flows.py	Save anyway with a setting also unsaved writes the script and 
 validate_flows.py	Save as Named Query writes query.sql, and Open in editor opens that query
 validate_flows.py	Show the call sites opens the search view listing the caller
 validate_flows.py	Tests: Re-run 1 failed runs only the failing test, and it still fails
+validate_flows.py	a Web Dev settings save answers with its own signature, and with none when another user's handler landed on top of it
 validate_flows.py	a disabled event script is marked off in the tree
 validate_flows.py	a disabled named query is marked off in the tree, and the resource says enabled false
+validate_flows.py	a query's SQL save answers with its own signature, and with none when another user's settings landed on top of it
+validate_flows.py	a query's settings save answers with its own signature, and with none when another user's SQL landed on top of it
 validate_flows.py	a script, a query's SQL and a query's settings written with a signature where nothing exists answer 404 and create nothing
 validate_flows.py	a setting changed on the gateway leaves the unsaved setting in the form and says the script changed
 validate_flows.py	a settings save refused because another tab saved first takes what they changed and still writes this tab's own change
@@ -263,6 +271,7 @@ validate_flows.py	audit: a resource zip import through the IDE reaches the audit
 validate_flows.py	pull: Pull it and keep my changes shows their text and keeps my unsaved setting in the form
 validate_flows.py	rename: one asked for while a save is under way waits for it: the text is at the new path and the old script does not come back
 validate_flows.py	rename: one that landed but got no answer still takes the tab with it, and the next save goes to the new path
+validate_flows.py	rename: one that lands only after the page reported no answer is followed by the next save, which writes the new path once and brings nothing back
 validate_flows.py	rename: onto a name another tab still shows leaves one tab there, with the renamed tab's unsaved text, and it saves
 validate_flows.py	results: dragging a column's resize handle widens that column by about the drag distance
 validate_flows.py	save: Create it again writes the script back at its old path, and the renamed one is untouched
@@ -279,6 +288,7 @@ validate_flows.py	save: code that stopped parsing on the last keystroke still ra
 validate_flows.py	save: my setting and somebody else's text both end up on the gateway, with no conflict and no text of mine over theirs
 validate_flows.py	save: my text and somebody else's setting both end up on the gateway, with no conflict and their setting not put back
 validate_flows.py	save: the conflict names the script setting that differs and writes nothing
+validate_flows.py	save: the notice that my text was replaced by the gateway's stays until it is dismissed
 validate_flows.py	save: when another user's save lands while my script and its settings are saving, their text stays, my settings are written and the notice says their text was taken
 validate_flows.py	save: while the verdict on the saved text is still on its way, the page says it is checking that it parses
 validate_flows.py	save: with text and settings both unsaved a second Ctrl+S during the first raises no conflict and the gateway holds the second text and the setting
@@ -570,7 +580,6 @@ validate_tag_editor.py	'Keep mine' overwrites: the gateway now holds my Document
 validate_tag_editor.py	'Reload theirs' discards mine and shows the gateway's copy
 validate_tag_editor.py	...Data Type and Value Source show the definition's values
 validate_tag_editor.py	...a disabled item says why (title)
-validate_tag_editor.py	...and 'Keep mine' then saves it to the renamed tag
 validate_tag_editor.py	...and Copy, Copy Path, Export and Refresh stay enabled
 validate_tag_editor.py	...and Script Console is pressed again, Query not
 validate_tag_editor.py	...and again: dup3
@@ -844,7 +853,7 @@ validate_tag_editor.py	the conflict dialog calls it a tag, not a script
 validate_tag_editor.py	the console is hidden (not in the DOM) while the Query tab is active
 validate_tag_editor.py	the console moved to the right pane with its output intact
 validate_tag_editor.py	the context menu has every documented item
-validate_tag_editor.py	the first save after a rename under unsaved edits goes through the conflict dialog (by design: the signature covers the name)
+validate_tag_editor.py	the first save after a rename under unsaved edits writes them to the renamed tag, with no conflict over the page's own rename
 validate_tag_editor.py	the menu over a multi-selection is headed '2 tags' and Rename is disabled
 validate_tag_editor.py	the original theme is restored
 validate_tag_editor.py	the policy file is restored exactly

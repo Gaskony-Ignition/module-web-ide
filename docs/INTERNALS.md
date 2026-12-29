@@ -154,7 +154,8 @@ from `dialogA11y.ts`, and focus returned to the opener. The opener is read durin
 effect, because an `autoFocus` input has already taken focus by the time effects run. It takes each dialog's own
 class names rather than owning a look, because a class name is a shared claim and the live suites select on them.
 
-A result or an error is `Notice` state in the workspace, drawn as a strip under the toolbar. Errors have no timer;
+A result or an error is `Notice` state in the workspace, drawn as a strip under the toolbar. Errors have no timer,
+nor does a save that took something from the gateway into the tab (`stays`);
 anything else is cleared after `NOTICE_TIMEOUT_MS` (8 s). Live suites read `.workspace-notice` within that window.
 
 `lib/environment.ts` holds the gateway name, the site's environment label and the production flag the session route
@@ -198,7 +199,9 @@ then spins; the repeat is what makes a Stop reliable. It stops being sent when t
 - **A write's answer carries a signature only while the gateway still holds what was written.** Another
   user's write can land between the push and the re-read for the signature; handing theirs back would let
   the next save pass `If-Match` over them. With no signature the client keeps the one it sent, so the next
-  write is refused and merged.
+  write is refused and merged. This holds for scripts, their settings, a query's SQL and settings, and Web Dev settings
+  (`HandlerSupport.signatureIfStillOurs`, which compares the whole resource, since one signature covers it all), and for
+  tags (`TagRouteHandler`, which compares what was sent with what was read back, both through the platform's parser).
 - **A newer copy on the gateway is merged, by one rule** (`workspace/merge.ts`), for the text as a whole and for each
   setting: where mine is still what was last read, take theirs; where theirs is, keep mine; only where both moved, to
   different values, ask. A refused save, the 20 s watch, a pull, Pull all, a rename and both answers of the conflict
@@ -208,9 +211,15 @@ then spins; the repeat is what makes a Stop reliable. It stops being sent when t
 - **A write that names a signature never creates.** With `If-Match` and nothing at the path the gateway answers 404
   (`HandlerSupport.refuseUnlessCreating`): the script or query was renamed or deleted, and writing it would bring it
   back. A create sends no signature. An inherited resource counts as being there, so a first override still works.
-- **Renames and folder moves take the turn of every tab they move**, and the queue is kept by tab (`tabId`), not by path:
+- **An unsaved draft goes only when a tab holds its text, the user discards it, or the store is over its size limit**
+  (`workspace/drafts.ts`, `MAX_TOTAL_CHARS`, oldest first). One left by an
+  earlier session moves to a key of its own when its script is opened, so the tab's own draft cannot replace it, and the
+  Restore bar stays. Restore never writes over other unsaved text in a tab; a draft whose script is not on the gateway
+  opens as a new unsaved one.
+- **Renames and folder moves, tags included, take the turn of every tab they move**, and the queue is kept by tab (`tabId`), not by path:
   a save under way finishes at the old path first and one asked for meanwhile goes to the new one. A rename with no
-  answer is looked for in the listing, then and at the next refused save. `workspace/moves.ts` decides which tabs
+  answer is looked for in the listing, then and at the next refused save. A signature covers the path, so a tab that
+  follows is read again before it is saved. `workspace/moves.ts` decides which tabs
   follow, and never leaves two tabs on one path: a tab at the destination with nothing unsaved closes, and if both hold
   unsaved work the renamed one stays at its old path and the page says so.
 
