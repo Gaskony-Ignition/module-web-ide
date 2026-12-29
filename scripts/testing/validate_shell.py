@@ -8,10 +8,7 @@ WebSocket frames the page sent, the bytes on disk, and the gateway's own reply.
 This suite creates the fixtures it destroys and clears its own first (`shellx/` library scripts, and
 the policy keys it sets are removed again whatever happens).
 
-`SI_BREAK=<id>[,<id>]` (ids: ctrl-b, ctrl-j, prod-run-asks, prod-continue, prod-shell, error-stays, dismiss,
-escape-dialog, problems-click, beforeunload, theme, maximise, close-panel, export-all, import-open, prod-tests, prod-tests-continue, prod-nq-test, prod-nq-continue, one-save, ctrl-s-strip, ctrl-s-nq, doc-menu, pull, more-menus, prod-query-asks, prod-query-continue, tree-menu, tree-f2, tree-delete, tree-arrows, nq-menu, nq-folder-rename, wd-menu, wd-delete) skips the USER ACTION the named check performs (the click, the
-keystroke, the file written), leaving the assertion as it was, so a check that cannot fail shows itself
-by still passing. It never edits the expected value.
+docs/TESTING.md, *Source breaks for live-shell*, names the source change that must turn each check red.
 
 Usage:
     SI_GATEWAY_CONFIG=$PWD/config.local.json PLAYWRIGHT_BROWSERS_PATH=$HOME/.cache/ms-playwright \
@@ -27,12 +24,6 @@ from run_suite_common import (GATEWAY_URL, SPA, CONTAINER, docker, finish, first
 POLICY = "/usr/local/bin/ignition/data/modules/scriptide/policy.properties"
 PROJECTS = "/usr/local/bin/ignition/data/projects"
 PKG = "shellx"
-_BREAK = {b for b in os.environ.get("SI_BREAK", "").split(",") if b}
-
-
-def act(name):
-    """False when SI_BREAK names this check: the caller then skips its user action."""
-    return not ("all" in _BREAK or name in _BREAK)
 
 
 def set_policy(lines):
@@ -110,21 +101,17 @@ def checks(browser, context, page, session, frames, csrf, project):
 
     # ---- shortcuts ---------------------------------------------------------------------------------
     rail = page.locator(".workspace-rail")
-    if act("ctrl-b"):
-        page.locator("body").click(position={"x": 700, "y": 300})
-        page.keyboard.press("Control+b")
+    page.locator("body").click(position={"x": 700, "y": 300})
+    page.keyboard.press("Control+b")
     hidden = rail.count() == 0
-    if act("ctrl-b"):
-        page.keyboard.press("Control+b")
+    page.keyboard.press("Control+b")
     record("shortcut: Ctrl+B hides and shows the side bar",
            hidden and page.locator(".workspace-rail").count() == 1)
     panel_before = page.locator("section.panel").count()
-    if act("ctrl-j"):
-        page.keyboard.press("Control+j")
+    page.keyboard.press("Control+j")
     toggled = page.locator("section.panel").count() != panel_before
-    if act("ctrl-j"):
-        page.keyboard.press("Control+`")
-        page.wait_for_selector(".terminal-host .xterm", timeout=20000)
+    page.keyboard.press("Control+`")
+    page.wait_for_selector(".terminal-host .xterm", timeout=20000)
     record("shortcut: Ctrl+J toggles the panel and Ctrl+` opens the terminal tab",
            toggled and page.get_by_role("tab", name="Terminal").get_attribute("aria-selected") == "true")
 
@@ -147,8 +134,7 @@ def checks(browser, context, page, session, frames, csrf, project):
     # ---- the panel's own Maximise, Restore and Close (no suite clicked these before) ------------------------------
     editor_area = page.locator("section.workspace-editor")
     normal_h = page.locator("section.panel").bounding_box()["height"]
-    if act("maximise"):
-        page.get_by_role("button", name="Maximise panel").click()
+    page.get_by_role("button", name="Maximise panel").click()
     until(page, lambda: editor_area.is_hidden(), 5)
     maxed_h = page.locator("section.panel").bounding_box()["height"]
     record("panel: Maximise hides the editor and the panel takes its height",
@@ -158,8 +144,7 @@ def checks(browser, context, page, session, frames, csrf, project):
     until(page, lambda: editor_area.is_visible(), 5)
     record("panel: Restore brings the editor back at the old panel height",
            editor_area.is_visible() and abs(page.locator("section.panel").bounding_box()["height"] - normal_h) < 4)
-    if act("close-panel"):
-        page.get_by_role("button", name="Close panel").click()
+    page.get_by_role("button", name="Close panel").click()
     until(page, lambda: page.locator("section.panel").count() == 0, 5)
     record("panel: Close removes the panel and un-presses the layout toggle",
            page.locator("section.panel").count() == 0
@@ -184,8 +169,7 @@ def checks(browser, context, page, session, frames, csrf, project):
            f"{gw} (Staging)" in (run.get_attribute("title") or ""), run.get_attribute("title"))
     page2.locator(".console-editor .cm-content").click()
     page2.keyboard.type("print 6*7")
-    if act("prod-run-asks"):
-        run.click()
+    run.click()
     dialog = page2.get_by_role("alertdialog", name="This is a production gateway")
     asked = until(page2, lambda: dialog.count() == 1, 5)
     record("production: the first run asks which gateway, and nothing is sent while it is open",
@@ -195,12 +179,11 @@ def checks(browser, context, page, session, frames, csrf, project):
         page2.keyboard.press("Escape")
     record("production: Escape refuses, the dialog goes and no run is sent",
            dialog.count() == 0 and not frames2.sent_on("exec", action="run"))
-    if act("prod-continue"):
-        run.click()
-        page2.get_by_role("button", name="Continue on production").click()
-        until(page2, lambda: "42" in page2.locator(".console-output").inner_text(), 20)
-        run.click()
-        until(page2, lambda: len(frames2.sent_on("exec", action="run")) >= 2, 20)
+    run.click()
+    page2.get_by_role("button", name="Continue on production").click()
+    until(page2, lambda: "42" in page2.locator(".console-output").inner_text(), 20)
+    run.click()
+    until(page2, lambda: len(frames2.sent_on("exec", action="run")) >= 2, 20)
     out = page2.locator(".console-output").inner_text()
     record("production: Continue runs it on the gateway (output 42), and the second run is not asked again",
            "42" in out and len(frames2.sent_on("exec", action="run")) == 2 and dialog.count() == 0,
@@ -211,8 +194,7 @@ def checks(browser, context, page, session, frames, csrf, project):
     frames3 = Frames(page3)
     page3.goto(GATEWAY_URL + SPA, wait_until="load")
     page3.wait_for_selector(".app-gateway", timeout=20000)
-    if act("prod-shell"):
-        page3.keyboard.press("Control+`")
+    page3.keyboard.press("Control+`")
     asked_shell = until(page3, lambda: page3.get_by_role("alertdialog").count() == 1, 8)
     shell_opens_before = len(frames3.sent_on("term", action="open"))
     if asked_shell:
@@ -232,8 +214,7 @@ def checks(browser, context, page, session, frames, csrf, project):
     page3.keyboard.type("SELECT 41 + 1 AS answer")
     page3.keyboard.press("Escape")
     qb_run = page3.locator(".qb-toolbar button.primary")
-    if act("prod-query-asks"):
-        qb_run.click()
+    qb_run.click()
     q_dialog = page3.get_by_role("alertdialog", name="This is a production gateway")
     q_asked = until(page3, lambda: q_dialog.count() == 1, 5)
     sent_while_open = len(runs)
@@ -242,9 +223,8 @@ def checks(browser, context, page, session, frames, csrf, project):
     until(page3, lambda: q_dialog.count() == 0, 5)
     record("production: a Query Browser run asks first, and Escape sends no query",
            bool(q_asked) and sent_while_open == 0 and len(runs) == 0, [q_asked, sent_while_open, runs])
-    if act("prod-query-continue"):
-        qb_run.click()
-        page3.get_by_role("button", name="Continue on production").click()
+    qb_run.click()
+    page3.get_by_role("button", name="Continue on production").click()
     until(page3, lambda: len(runs) == 1 and "42" in page3.locator(".qb-table").inner_text(), 20)
     record("production: Continue runs the query on the gateway and the result is the database's answer",
            len(runs) == 1 and page3.locator(".qb-table").count() == 1 and "42" in page3.locator(".qb-table").inner_text(),
@@ -254,8 +234,7 @@ def checks(browser, context, page, session, frames, csrf, project):
 
     # ---- messages: wrap, errors stay, successes time out ---------------------------------------------------
     chooser = page.locator('input[aria-label="Choose a resource zip to import"]')
-    if act("error-stays"):
-        chooser.set_input_files(files=[{"name": "broken.zip", "mimeType": "application/zip", "buffer": b"this is not a zip"}])
+    chooser.set_input_files(files=[{"name": "broken.zip", "mimeType": "application/zip", "buffer": b"this is not a zip"}])
     err = page.locator(".workspace-notice.is-error")
     shown = until(page, lambda: err.count() == 1, 10)
     page.wait_for_timeout(10500)  # longer than the 8 s a success stays up
@@ -264,19 +243,16 @@ def checks(browser, context, page, session, frames, csrf, project):
     record("messages: an import error is shown in full, wraps, and is still there after the success timeout",
            bool(shown) and still and "Could not read broken.zip" in err.inner_text()
            and box is not None and err.evaluate("e => e.scrollWidth <= e.clientWidth + 1"), err.inner_text() if err.count() else "")
-    if act("dismiss"):
-        page.get_by_role("button", name="Dismiss message").click()
+    page.get_by_role("button", name="Dismiss message").click()
     record("messages: Dismiss clears it", page.locator(".workspace-notice").count() == 0)
 
     # ---- New library script: dialog focus, Escape, then create; the success message times out ---------------
     new_btn = page.get_by_label("New library script")
-    if act("escape-dialog"):
-        new_btn.click()
+    new_btn.click()
     dlg = page.locator("[role=dialog][aria-labelledby=newscript-title]")
     opened_ok = until(page, lambda: dlg.count() == 1, 5)
     focus_in = page.evaluate("document.activeElement && document.activeElement.id") == "newscript-name"
-    if act("escape-dialog"):
-        page.keyboard.press("Escape")
+    page.keyboard.press("Escape")
     until(page, lambda: dlg.count() == 0, 5)
     record("dialog: Escape closes it and focus returns to the button that opened it",
            bool(opened_ok) and focus_in and dlg.count() == 0
@@ -299,18 +275,15 @@ def checks(browser, context, page, session, frames, csrf, project):
 
     # ---- Import and Export on the side bar header (they were only in the tree's right-click menu) -------------------
     import zipfile
-    export_path = None
-    if act("export-all"):
-        with page.expect_download() as download:
-            page.get_by_title("Download every script in this project as a Designer-compatible resource zip").click()
-        export_path = download.value.path()
-    names = zipfile.ZipFile(export_path).namelist() if export_path else []
+    with page.expect_download() as download:
+        page.get_by_title("Download every script in this project as a Designer-compatible resource zip").click()
+    export_path = download.value.path()
+    names = zipfile.ZipFile(export_path).namelist()
     record("export: Export all… on the side bar header downloads a zip holding the new script's code.py",
            any(n.endswith(f"{PKG}/alpha/code.py") for n in names), names[:8])
-    if export_path and act("import-open"):
-        with page.expect_file_chooser() as chooser:
-            page.get_by_role("button", name="Import…").click()
-        chooser.value.set_files(export_path)
+    with page.expect_file_chooser() as chooser:
+        page.get_by_role("button", name="Import…").click()
+    chooser.value.set_files(export_path)
     import_dialog = page.get_by_role("dialog", name="Import project resources")
     until(page, lambda: import_dialog.count() == 1 and "replaces" in import_dialog.inner_text().lower(), 15)
     record("import: Import… on the side bar header opens the file chooser, and the zip lists alpha as replacing it",
@@ -331,8 +304,7 @@ def checks(browser, context, page, session, frames, csrf, project):
     until(page, lambda: prob.count() == 1 and "No problems" not in prob.inner_text(), 20)
     record("status bar: the problem count reflects the language server's answer", "problem" in prob.inner_text()
            and "No problems" not in prob.inner_text(), prob.inner_text() if prob.count() else "")
-    if act("problems-click"):
-        prob.click()
+    prob.click()
     record("status bar: the problem count opens Problems",
            until(page, lambda: page.get_by_role("tab", name="Problems").get_attribute("aria-selected") == "true", 5))
 
@@ -345,9 +317,8 @@ def checks(browser, context, page, session, frames, csrf, project):
     old_scope = scope.input_value()
     new_scope = next(o for o in scope.locator("option").evaluate_all("e => e.map(x => x.value)") if o != old_scope)
     scope.select_option(new_scope)
-    if act("one-save"):
-        page.locator(".cm-content").first.click()
-        page.keyboard.press("Control+s")
+    page.locator(".cm-content").first.click()
+    page.keyboard.press("Control+s")
     code_path = f"{PROJECTS}/{project}/ignition/script-python/{PKG}/alpha/code.py"
     res_path = f"{PROJECTS}/{project}/ignition/script-python/{PKG}/alpha/resource.json"
     until(page, lambda: docker("exec", CONTAINER, "cat", code_path).stdout == "z = 3", 15)
@@ -363,8 +334,7 @@ def checks(browser, context, page, session, frames, csrf, project):
     newer = next(o for o in scope.locator("option").evaluate_all("e => e.map(x => x.value)") if o not in (new_scope,))
     scope.select_option(newer)
     scope.focus()
-    if act("ctrl-s-strip"):
-        page.keyboard.press("Control+s")
+    page.keyboard.press("Control+s")
     until(page, lambda: (lambda m: m and m.group(1) == newer)(
         _re.search(r'"hintScope"\s*:\s*(\d+)', docker("exec", CONTAINER, "cat", res_path).stdout)), 15)
     again = _re.search(r'"hintScope"\s*:\s*(\d+)', docker("exec", CONTAINER, "cat", res_path).stdout)
@@ -373,8 +343,7 @@ def checks(browser, context, page, session, frames, csrf, project):
     record("one Save: the toolbar Save is clean afterwards and the strip has no Save button",
            page.get_by_role("button", name="Save script").is_disabled()
            and page.locator(".config-strip").get_by_role("button", name="Save settings").count() == 0)
-    if act("doc-menu"):
-        page.get_by_role("button", name="Document actions").click()
+    page.get_by_role("button", name="Document actions").click()
     menu_names = [i.inner_text() for i in page.get_by_role("menuitem").all()]
     record("document menu: History, Organise imports, Compare with parent and Rename live behind one …",
            menu_names[:4] == ["History", "Organise imports", "Compare with parent", "Rename"], menu_names)
@@ -396,12 +365,11 @@ def checks(browser, context, page, session, frames, csrf, project):
                  "requestfailed": lambda r: note("failed", r, str(r.failure))}
     for event, listener in listeners.items():
         page.on(event, listener)
-    if act("pull"):
-        until(page, lambda: pull.count() == 1, 60)
-        if pull.count():
-            clicked.append(time.time())
-            pull.click()
-            clicked.append(time.time())
+    until(page, lambda: pull.count() == 1, 60)
+    if pull.count():
+        clicked.append(time.time())
+        pull.click()
+        clicked.append(time.time())
     until(page, lambda: "z = 99" in page.locator(".cm-content").first.inner_text() and pull.count() == 0, 10)
     for event, listener in listeners.items():
         page.remove_listener(event, listener)
@@ -447,10 +415,9 @@ def checks(browser, context, page, session, frames, csrf, project):
     types = []
     page.on("dialog", lambda d: types.append(d.type))
     waiter = context.new_page()  # the page under test accepts the prompt and closes: wait on another
-    if act("beforeunload"):
-        page.close(run_before_unload=True)
-        # With run_before_unload the call returns at once and the page's prompt arrives as an event.
-        until(waiter, lambda: "beforeunload" in types, 5)
+    page.close(run_before_unload=True)
+    # With run_before_unload the call returns at once and the page's prompt arrives as an event.
+    until(waiter, lambda: "beforeunload" in types, 5)
     waiter.close()
     record("beforeunload: closing the tab with an unsaved edit asks first", "beforeunload" in types, types)
 
@@ -524,22 +491,19 @@ def checks(browser, context, page, session, frames, csrf, project):
         pkg_row.click()
     script_row = paget.locator('[data-tree-key="s:ignition/script-python/shellx/alpha"]')
     script_row.wait_for(timeout=10000)
-    if act("tree-menu"):
-        script_row.click(button="right")
+    script_row.click(button="right")
     items = menu_items()
     record("scripts tree: right-click lists New, Rename, Delete, then Export and Import",
            items[:3] == ["New…", "Rename…", "Delete…"] and "Export…" in items and "Import…" in items, items)
     paget.keyboard.press("Escape")
     script_row.focus()
-    if act("tree-f2"):
-        paget.keyboard.press("F2")
+    paget.keyboard.press("F2")
     rename_dlg = paget.get_by_role("dialog", name="Rename alpha")
     record("scripts tree: F2 on a script opens its Rename dialog",
            until(paget, lambda: rename_dlg.count() == 1, 5) is True)
     paget.keyboard.press("Escape")
     script_row.focus()
-    if act("tree-delete"):
-        paget.keyboard.press("Delete")
+    paget.keyboard.press("Delete")
     confirm = paget.get_by_role("alertdialog")
     asked = until(paget, lambda: confirm.count() == 1, 5)
     still = docker("exec", CONTAINER, "test", "-f",
@@ -548,9 +512,8 @@ def checks(browser, context, page, session, frames, csrf, project):
            bool(asked) and still, f"asked={asked} on_disk={still}")
     if asked:
         paget.keyboard.press("Escape")
-    if act("tree-arrows"):
-        pkg_row.focus()
-        paget.keyboard.press("ArrowDown")
+    pkg_row.focus()
+    paget.keyboard.press("ArrowDown")
     focused = paget.evaluate("document.activeElement && document.activeElement.getAttribute('data-tree-key')")
     record("scripts tree: ArrowDown moves from the package to its first script",
            focused == "s:ignition/script-python/shellx/alpha", focused)
@@ -574,24 +537,21 @@ def checks(browser, context, page, session, frames, csrf, project):
     desc = paget.get_by_label("Description")
     desc.fill("typed in the settings tab")
     desc.focus()
-    if act("ctrl-s-nq"):
-        paget.keyboard.press("Control+s")
+    paget.keyboard.press("Control+s")
     q_res = f"{nq_dir}/{NQ}/Sub/q1/resource.json"
     until(paget, lambda: "typed in the settings tab" in docker("exec", CONTAINER, "cat", q_res).stdout, 15)
     record("one Save: Ctrl+S with the focus in the named query's settings writes them",
            "typed in the settings tab" in docker("exec", CONTAINER, "cat", q_res).stdout)
     qrow = paget.locator(f'[data-tree-key="q:ignition/named-query/{NQ}/Sub/q1"], [data-tree-key="q:{NQ}/Sub/q1"]')
     qrow.first.wait_for(timeout=10000)
-    if act("nq-menu"):
-        qrow.first.click(button="right")
+    qrow.first.click(button="right")
     items = menu_items()
     record("named queries tree: right-click lists New, Rename, Delete in the same order as scripts",
            items[:3] == ["New…", "Rename…", "Delete…"], items)
     paget.keyboard.press("Escape")
     folder = paget.locator(f'[data-tree-key="f:{NQ}"]')
     folder.focus()
-    if act("nq-folder-rename"):
-        paget.keyboard.press("F2")
+    paget.keyboard.press("F2")
     fdlg = paget.get_by_role("dialog")
     until(paget, lambda: fdlg.count() == 1, 5)
     if fdlg.count():
@@ -612,8 +572,7 @@ def checks(browser, context, page, session, frames, csrf, project):
     paget.locator('.activity-item[aria-label="Script Console"]').click()
     paget.wait_for_selector(".console-toolbar", timeout=15000)
     shape = paget.evaluate(one_row, ".console-toolbar")
-    if act("more-menus"):
-        paget.get_by_role("button", name="More console actions").click()
+    paget.get_by_role("button", name="More console actions").click()
     more = menu_items()
     paget.keyboard.press("Escape")
     record("console toolbar: one row at 1366x640 with its occasional controls behind More",
@@ -646,8 +605,7 @@ def checks(browser, context, page, session, frames, csrf, project):
     paget.locator('.activity-item[aria-label="Query"]').click()
     paget.wait_for_selector(".qb-toolbar", timeout=15000)
     shape = paget.evaluate(one_row, ".qb-toolbar")
-    if act("more-menus"):
-        paget.get_by_role("button", name="More Query Browser actions").click()
+    paget.get_by_role("button", name="More Query Browser actions").click()
     more = menu_items()
     paget.keyboard.press("Escape")
     record("query browser toolbar: one row at 1366x640 with its occasional controls behind More",
@@ -663,8 +621,7 @@ def checks(browser, context, page, session, frames, csrf, project):
     wd_row = paget.locator('[data-tree-key$="/shellx_wd"]')
     wd_row.wait_for(timeout=15000)
     wd_row.focus()
-    if act("wd-menu"):
-        wd_row.click(button="right")
+    wd_row.click(button="right")
     items = menu_items()
     renamed_why = paget.get_by_role("menuitem", name="Rename…").get_attribute("title") if items else None
     record("Web Dev tree: right-click lists New, Rename (greyed, with the reason) and Delete",
@@ -673,8 +630,7 @@ def checks(browser, context, page, session, frames, csrf, project):
            and "cannot be renamed" in (renamed_why or ""), [items, renamed_why])
     paget.keyboard.press("Escape")
     wd_row.focus()
-    if act("wd-delete"):
-        paget.keyboard.press("Delete")
+    paget.keyboard.press("Delete")
     wd_confirm = paget.get_by_role("alertdialog")
     until(paget, lambda: wd_confirm.count() == 1, 5)
     if wd_confirm.count():
@@ -710,8 +666,7 @@ def checks(browser, context, page, session, frames, csrf, project):
     open_panel_tab(pageq, "Tests")
     run_all = pageq.locator(".tests-panel-run")
     until(pageq, lambda: run_all.count() == 1 and run_all.is_enabled(), 20)
-    if act("prod-tests"):
-        run_all.click()
+    run_all.click()
     t_dialog = pageq.get_by_role("alertdialog", name="This is a production gateway")
     t_asked = until(pageq, lambda: t_dialog.count() == 1, 5)
     focus_on = pageq.evaluate("document.activeElement && document.activeElement.textContent")
@@ -720,9 +675,8 @@ def checks(browser, context, page, session, frames, csrf, project):
     until(pageq, lambda: t_dialog.count() == 0, 5)
     record("production: Run all in the Tests panel asks first, Cancel has the focus, and Escape sends no run",
            bool(t_asked) and focus_on == "Cancel" and not test_posts, [t_asked, focus_on, test_posts])
-    if act("prod-tests-continue"):
-        run_all.click()
-        pageq.get_by_role("button", name="Continue on production").click()
+    run_all.click()
+    pageq.get_by_role("button", name="Continue on production").click()
     until(pageq, lambda: len(test_posts) == 1 and pageq.locator(".tests-panel").inner_text().lower().count("pass") >= 1, 30)
     record("production: Continue runs the tests on the gateway and the test passes",
            len(test_posts) == 1 and "pass" in pageq.locator(".tests-panel").inner_text().lower(), test_posts)
@@ -743,8 +697,7 @@ def checks(browser, context, page, session, frames, csrf, project):
     pageq2.wait_for_selector(".nq-editor", timeout=15000)
     pageq2.get_by_role("tab", name="Testing").click()
     nq_run = pageq2.locator("button.nq-run")
-    if act("prod-nq-test"):
-        nq_run.click()
+    nq_run.click()
     n_dialog = pageq2.get_by_role("alertdialog", name="This is a production gateway")
     n_asked = until(pageq2, lambda: n_dialog.count() == 1, 5)
     if n_asked:
@@ -752,9 +705,8 @@ def checks(browser, context, page, session, frames, csrf, project):
     until(pageq2, lambda: n_dialog.count() == 0, 5)
     record("production: a named query's test Run asks first, and Escape sends no query",
            bool(n_asked) and not nq_posts, [n_asked, nq_posts])
-    if act("prod-nq-continue"):
-        nq_run.click()
-        pageq2.get_by_role("button", name="Continue on production").click()
+    nq_run.click()
+    pageq2.get_by_role("button", name="Continue on production").click()
     until(pageq2, lambda: len(nq_posts) == 1, 20)
     record("production: Continue sends the named query test to the gateway", len(nq_posts) == 1, nq_posts)
     pageq2.close()
@@ -787,8 +739,7 @@ def checks(browser, context, page, session, frames, csrf, project):
     ids = sel.locator("option").evaluate_all("e => e.map(x => x.value)")
     seen, problems, previous_bg = [], [], None
     for tid in ids:
-        if act("theme"):
-            sel.select_option(tid)
+        sel.select_option(tid)
         state = pagec.evaluate("""() => [document.documentElement.getAttribute('data-theme'),
             ['--bg-primary', '--bg-secondary', '--accent-primary', '--text-primary', '--border-light']
               .map((n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim()).join('|'),

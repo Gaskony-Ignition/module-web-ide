@@ -97,8 +97,9 @@ Fixes from the independent review of 2.1.0 (GAS-636).
 - When a save puts somebody else's text or settings in your tab, the message saying so now stays until you dismiss it.
 - Tests: no test is skipped. The real-scripts and HTML syntax checks now run over copies held in the repo; the
   queued-save live check marks its save as held when it is sent; the signing rig sends a browser user agent.
-- Tests: `SI_BREAK` is gone from every live suite but `validate_shell.py`. It skipped the action or changed the expected
-  value, so it did not show that a check catches a broken product; `docs/TESTING.md` says how that is shown.
+- Tests: `SI_BREAK` is gone from every live suite. It skipped the action or changed the expected value, so it did not show
+  that a check catches a broken product; `docs/TESTING.md` says how that is shown, and names the source change for each
+  check of the shell suite that had a switch.
 - Build: `npm run lint` runs oxlint and is part of `./gradlew build`. It named ESLint, which was never installed.
 
 ## [2.1.0] — 2026-12-24

@@ -152,22 +152,92 @@ Beyond that:
   receives and asserts on them, opens a second logged-in browser for the presence checks and a third, with its cookies cleared,
   for the session-ended banner. Its scripts live in the package `edbuf`. `SI_ONLY=t_sync,t_navigation` runs chosen sections.
 - `live-shell` needs `Template` and `docker exec` access. It writes `policy.properties` (environment label and production
-  on) and removes it again, and creates only `shellx/` library scripts. `SI_BREAK=<id>` skips the user action of one check
-  (ids are in the script's docstring). That shows the check needs the action, not that it catches a broken product.
-- `live-flows` needs `Template` with a Postgres datasource `Postgres_Test`, and `docker exec`. It creates `shellflow/` library scripts, a `ShellFlow/` named query and a timer script `shellx_timer`, and removes them.
+  on) and removes it again, and creates only `shellx/` library scripts.- `live-flows` needs `Template` with a Postgres datasource `Postgres_Test`, and `docker exec`. It creates `shellflow/` library scripts, a `ShellFlow/` named query and a timer script `shellx_timer`, and removes them.
 - `live-tag-editor` needs the `default` tag provider with a writable `[default]` and `[default]_types_`, and
   edits `policy.properties` then restores it. It creates only `ZZ_e2e_*` tags.
 
 To prove a live check can fail, put the old product behaviour back in the source, build, and run the suite: the check
-must fail. Say in the commit which source change was used. No suite or product switch does this. The `SI_BREAK` ids in
-`validate_shell.py`, the only suite that has them, leave the product as it is and skip the check's click, keystroke or
-file write: a check that then fails needs its action, which says nothing about whether it would catch a broken product.
+must fail. Say in the commit which source change was used. No suite or product switch does this. The changes for
+`live-shell` are listed below.
 
 `route_probe.py`, the ROUTES check in `deploy_gate.py` and the FRONTEND check only show that a route is mounted or
 the bundle is current. They do not check what a route returns, so they carry no row here except the SPA
 catch-all. A `<...>` in a Test cell stands for a name the script builds at run time. A covered row means the
 named check does the action on the real gateway, over REST or a socket, or by clicking the real page, and asserts
 the result.
+
+### Source breaks for live-shell
+
+One source change per check. Make it, build, and run `live-shell` on a throwaway gateway: the named check must be the first
+to fail. A later step that needs the missing control can then stop the suite, so changes in different groups are not
+combined. *Run* is the date and commit of the last run that showed it, or "not run". Paths are under `web/src/` unless a
+row says otherwise. Checks not listed have no source change worked out yet.
+
+**Shortcuts** (`workspace/Workspace.tsx`, the window's `onKeyDown`)
+
+| Check | Source change | Run |
+| --- | --- | --- |
+| shortcut: Ctrl+B hides and shows the side bar | The `key === 'b'` branch without `setRailOpen` | not run |
+| shortcut: Ctrl+J toggles the panel and Ctrl+` opens the terminal tab | The `key === 'j'` branch without `setPanelOpen` | not run |
+| one Save: Ctrl+S writes the script's text and its settings, each on the gateway's disk | `saveAll` without the line that calls `saveAttributesNow` | not run |
+| one Save: Ctrl+S with the focus in the script settings strip writes the setting | The `key === 's'` branch without `saveAllRef.current(uri)` | not run |
+| one Save: Ctrl+S with the focus in the named query's settings writes them | The same | not run |
+
+**Production question**
+
+| Check | Source change | Run |
+| --- | --- | --- |
+| production: the first run asks which gateway, and nothing is sent while it is open | `components/ScriptConsole.tsx`, `doRun` without the `productionUnconfirmed()` block | not run |
+| production: Continue runs it on the gateway (output 42), and the second run is not asked again | `components/ScriptConsole.tsx`, `doRun` without `if (ok) runRef.current(selectionOnly)` | not run |
+| production: a shell asks before opening, and Cancel opens none | `components/Terminal.tsx`, `Promise.resolve(true)` in place of `confirmProduction()` | not run |
+| production: a Query Browser run asks first, and Escape sends no query | `components/QueryBrowser.tsx`, `doRun` without the `productionUnconfirmed()` block | not run |
+| production: Continue runs the query on the gateway and the result is the database's answer | `components/QueryBrowser.tsx`, `doRun` without `if (ok) doRunRef.current(...)` | not run |
+| production: Run all in the Tests panel asks first, Cancel has the focus, and Escape sends no run | `components/TestsPanel.tsx`, `start` without the `confirmProduction()` line | not run |
+| production: Continue runs the tests on the gateway and the test passes | `components/TestsPanel.tsx`, that line as `await confirmProduction(); return;` | not run |
+| production: a named query's test Run asks first, and Escape sends no query | `components/NamedQueryEditor.tsx`, the test's `run` without the `confirmProduction()` line | not run |
+| production: Continue sends the named query test to the gateway | `components/NamedQueryEditor.tsx`, that line as `await confirmProduction(); return;` | not run |
+
+**Dialogs and messages**
+
+| Check | Source change | Run |
+| --- | --- | --- |
+| dialog: Escape closes it and focus returns to the button that opened it | `components/NewScriptDialog.tsx`, `onClose={() => {}}` | not run |
+| messages: an import error is shown in full, wraps, and is still there after the success timeout | `workspace/Workspace.tsx`, the notice timer's effect without `notice.kind === 'error'` | not run |
+| messages: Dismiss clears it | `workspace/Workspace.tsx`, the "Dismiss message" button's `onClick` does nothing | not run |
+| beforeunload: closing the tab with an unsaved edit asks first | `workspace/Workspace.tsx`, `onBeforeUnload` with `if (false)` (the check with only settings unsaved fails too) | not run |
+| import: Import… on the side bar header opens the file chooser, and the zip lists alpha as replacing it | `components/ImportDialog.tsx` without the `replaces` badge | not run |
+| export: Export all… on the side bar header downloads a zip holding the new script's code.py | Gateway, `TransferRouteHandler.buildZip` without the loop that writes the data keys | not run |
+
+**Trees**
+
+| Check | Source change | Run |
+| --- | --- | --- |
+| scripts tree: F2 on a script opens its Rename dialog | `components/treeModel.tsx`, `case 'F2'` without its call | not run |
+| scripts tree: Delete on a script asks first, and nothing is deleted yet | `components/treeModel.tsx`, `case 'Delete'` without its call | not run |
+| scripts tree: ArrowDown moves from the package to its first script | `components/treeModel.tsx`, `case 'ArrowDown'` without `go(...)` | not run |
+| named queries tree: F2 on a folder renames it, and the query's files move on the gateway | `components/NamedQueryTree.tsx`, `rename: undefined` for a folder | not run |
+| Web Dev tree: Delete on an endpoint asks, and confirming removes it from the gateway | `components/WebDevTree.tsx`, `remove: undefined` (leaves `shellx_wd` on the gateway) | not run |
+
+**Menus**
+
+| Check | Source change | Run |
+| --- | --- | --- |
+| scripts tree: right-click lists New, Rename, Delete, then Export and Import | `components/treeModel.tsx`, `onContextMenu` without `openFor(...)` | not run |
+| named queries tree: right-click lists New, Rename, Delete in the same order as scripts | The same | not run |
+| Web Dev tree: right-click lists New, Rename (greyed, with the reason) and Delete | The same | not run |
+| document menu: History, Organise imports, Compare with parent and Rename live behind one … | `workspace/Workspace.tsx`, the "Document actions" button's `onClick` does nothing | not run |
+| console toolbar: one row at 1366x640 with its occasional controls behind More | `components/ScriptConsole.tsx`, the More menu without its `Times` item | not run |
+| query browser toolbar: one row at 1366x640 with its occasional controls behind More | `components/QueryBrowser.tsx`, the More menu without its `History` item | not run |
+
+**Panel, status bar, pull and theme**
+
+| Check | Source change | Run |
+| --- | --- | --- |
+| panel: Maximise hides the editor and the panel takes its height | `workspace/Workspace.tsx`, `onToggleMaximise` does nothing | not run |
+| panel: Close removes the panel and un-presses the layout toggle | `workspace/Workspace.tsx`, the Panel's `onClose` does nothing | not run |
+| status bar: the problem count opens Problems | `workspace/Workspace.tsx`, `onShowProblems` does nothing | not run |
+| pull: a script changed on the gateway offers Pull, and pulling puts the new text in the editor | `workspace/Workspace.tsx`, `pullAll` returns at once | not run |
+| theme picker: each theme sets data-theme, changes the palette, is stored, and survives a reload | `components/ThemePicker.tsx`, `applyTheme` without `setAttribute` | not run |
 
 ## Action inventory
 
