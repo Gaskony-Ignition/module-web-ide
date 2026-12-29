@@ -45,6 +45,8 @@ import java.util.Collection;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
@@ -227,7 +229,9 @@ public final class TagRouteHandler {
         if (path == null) {
             return badPath(resp);
         }
-        if (holdsBeyondLong(body.value)) {
+        // A write to one of its properties, such as `a.EngHigh`, is not of the tag's data type.
+        if ((path.getProperty() == null || "value".equalsIgnoreCase(path.getProperty().getName()))
+            && misfit(body.value, INT1) != null) {
             try {
                 TagProvider provider = manager.getTagProvider(path.getSource());
                 TagConfigurationModel local = provider == null ? null : fetch(provider, path, false, true);
@@ -1139,53 +1143,87 @@ public final class TagRouteHandler {
     /**
      * What is wrong with a number in this configuration that a whole-number tag or parameter cannot hold: the
      * platform would keep some other number without a word. {@code null} when nothing is. The data type can be
-     * the UDT definition's, so what the tag inherits is read when there is such a number.
+     * the UDT definition's, so what the tag inherits is read when there is a number not every type holds.
      */
     private static String rangeProblem(TagProvider provider, TagPath path, JsonObject config) throws Exception {
-        return holdsBeyondLong(config.get("value")) || holdsBeyondLong(config.get("parameters"))
+        return misfit(config.get("value"), INT1) != null || misfit(config.get("parameters"), INT1) != null
             ? rangeProblem(merge(inheritedJson(path, fetch(provider, path, false, false)), config)) : null;
     }
 
     static String rangeProblem(JsonObject config) {
-        List<JsonElement> typed = new ArrayList<>(List.of(config));
-        if (config.get("parameters") instanceof JsonObject parameters) {
-            typed.addAll(parameters.asMap().values());
-        }
-        for (JsonElement each : typed) {
-            if (each instanceof JsonObject one && isWhole(one.get("dataType")) && holdsBeyondLong(one.get("value"))) {
-                return one.get("value") + " is too long for a whole number here: the range is "
-                    + Long.MIN_VALUE + " to " + Long.MAX_VALUE;
+        // What the platform takes a tag, and a parameter, that names no data type for.
+        String problem = rangeProblem(config, "Int4");
+        if (problem == null && config.get("parameters") instanceof JsonObject parameters) {
+            for (JsonElement each : parameters.asMap().values()) {
+                if (problem == null && each instanceof JsonObject parameter) {
+                    problem = rangeProblem(parameter, "Integer");
+                }
             }
         }
-        return null;
+        return problem;
     }
 
-    /** Int1 to Int8, a parameter's Integer and Long; a configuration that names no data type is an Int4. */
-    private static boolean isWhole(JsonElement dataType) {
-        return dataType == null || dataType.isJsonNull()
-            || dataType.getAsString().startsWith("Int") || "Long".equals(dataType.getAsString());
+    private static String rangeProblem(JsonObject typed, String untyped) {
+        String dataType = typed.get("dataType") instanceof JsonPrimitive named ? named.getAsString() : untyped;
+        Range range = WHOLE_NUMBERS.get(dataType.replace("Array", ""));
+        JsonPrimitive misfit = range == null ? null : misfit(typed.get("value"), range);
+        if (misfit == null) {
+            return null;
+        }
+        return misfit + (isFraction(misfit) ? " is not a whole number, and only those are kept here"
+            : " is too long for a whole number here") + ": the range is " + range.min() + " to " + range.max();
     }
 
-    private static final BigDecimal LONG_MIN = BigDecimal.valueOf(Long.MIN_VALUE);
-    private static final BigDecimal LONG_MAX = BigDecimal.valueOf(Long.MAX_VALUE);
+    /** The least and the most a whole-number type holds. */
+    private record Range(BigDecimal min, BigDecimal max) {
+        static Range of(long min, long max) {
+            return new Range(BigDecimal.valueOf(min), BigDecimal.valueOf(max));
+        }
+    }
 
-    /** Whether there is a number in it outside the 64 bits of a {@code long}. */
-    private static boolean holdsBeyondLong(JsonElement element) {
+    private static final Range INT1 = Range.of(Byte.MIN_VALUE, Byte.MAX_VALUE);
+    private static final Range INT8 = Range.of(Long.MIN_VALUE, Long.MAX_VALUE);
+
+    /** A tag's Int1 to Int8, and a parameter's Integer and Long, which are both 64 bits. */
+    private static final Map<String, Range> WHOLE_NUMBERS = Map.of(
+        "Int1", INT1,
+        "Int2", Range.of(Short.MIN_VALUE, Short.MAX_VALUE),
+        "Int4", Range.of(Integer.MIN_VALUE, Integer.MAX_VALUE),
+        "Int8", INT8,
+        "Integer", INT8,
+        "Long", INT8);
+
+    /** The first number in it that is a fraction or outside the range, or {@code null}. */
+    private static JsonPrimitive misfit(JsonElement element, Range range) {
         if (element instanceof JsonObject object) {
-            return object.asMap().values().stream().anyMatch(TagRouteHandler::holdsBeyondLong);
+            return firstMisfit(object.asMap().values(), range);
         }
         if (element instanceof JsonArray array) {
-            return array.asList().stream().anyMatch(TagRouteHandler::holdsBeyondLong);
+            return firstMisfit(array.asList(), range);
         }
         if (!(element instanceof JsonPrimitive primitive) || !primitive.isNumber()) {
-            return false;
+            return null;
         }
         try {
             BigDecimal number = primitive.getAsBigDecimal();
-            return number.compareTo(LONG_MIN) < 0 || number.compareTo(LONG_MAX) > 0;
+            return isFraction(primitive) || number.compareTo(range.min()) < 0 || number.compareTo(range.max()) > 0
+                ? primitive : null;
         } catch (NumberFormatException e) {
             // An exponent too long for Gson to read.
-            return true;
+            return primitive;
+        }
+    }
+
+    private static JsonPrimitive firstMisfit(Collection<JsonElement> elements, Range range) {
+        return elements.stream().map(each -> misfit(each, range)).filter(Objects::nonNull).findFirst().orElse(null);
+    }
+
+    /** 4.7, but not 4.0. */
+    private static boolean isFraction(JsonPrimitive number) {
+        try {
+            return number.getAsBigDecimal().stripTrailingZeros().scale() > 0;
+        } catch (NumberFormatException e) {
+            return false;
         }
     }
 

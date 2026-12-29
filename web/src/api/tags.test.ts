@@ -37,7 +37,25 @@ describe('parseTagInput', () => {
     expect(parseTagInput('9223372036854775808', 'Int8')).toBeUndefined();
     expect(parseTagInput('-9223372036854775809', 'Int8')).toBeUndefined();
     expect(tagInputError('Int8')).toContain('-9223372036854775808 to 9223372036854775807');
-    expect(tagInputError('Int4')).toBe('Not a valid Int4 value');
+    expect(tagInputError('Float8')).toBe('Not a valid Float8 value');
+  });
+
+  it.each([
+    ['Int1', '-128', '127', '128', '-129'],
+    ['Int2', '-32768', '32767', '70000', '-32769'],
+    ['Int4', '-2147483648', '2147483647', '3000000000', '-2147483649'],
+  ])('refuses what an %s would wrap to another number, and says what fits', (type, min, max, over, under) => {
+    expect(parseTagInput(min, type)).toBe(Number(min));
+    expect(parseTagInput(max, type)).toBe(Number(max));
+    expect(parseTagInput(over, type)).toBeUndefined();
+    expect(parseTagInput(under, type)).toBeUndefined();
+    expect(tagInputError(type)).toContain(`whole numbers from ${min} to ${max}`);
+  });
+
+  it.each(['Int1', 'Int2', 'Int4', 'Int8'])('refuses a fraction for an %s, which would keep only its whole part', (type) => {
+    expect(parseTagInput('4.7', type)).toBeUndefined();
+    expect(parseTagInput('90071992547409930.5', type)).toBeUndefined();
+    expect(parseTagInput('4.0', type)).toBe(4);
   });
 
   it('gives a float a plain number, as the gateway\'s 1.0E21 is read', () => {

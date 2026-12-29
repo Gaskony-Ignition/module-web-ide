@@ -158,7 +158,7 @@ Beyond that:
 
 To prove a live check can fail, put the old product behaviour back in the source, build, and run the suite: the check
 must fail. Say in the commit which source change was used. No suite or product switch does this. The changes for
-`live-shell` are listed below.
+`live-shell`, and two for `live-tag-editor`, are listed below.
 
 `route_probe.py`, the ROUTES check in `deploy_gate.py` and the FRONTEND check only show that a route is mounted or
 the bundle is current. They do not check what a route returns, so they carry no row here except the SPA
@@ -239,6 +239,15 @@ row says otherwise. Checks not listed have no source change worked out yet.
 | pull: a script changed on the gateway offers Pull, and pulling puts the new text in the editor | `workspace/Workspace.tsx`, `pullAll` returns at once | not run |
 | theme picker: each theme sets data-theme, changes the palette, is stored, and survives a reload | `components/ThemePicker.tsx`, `applyTheme` without `setAttribute` | not run |
 
+### Source breaks for live-tag-editor
+
+Read as the table above, with `live-tag-editor` as the suite.
+
+| Check | Source change | Run |
+| --- | --- | --- |
+| a write and a save of 3000000000 and of 4.7 to an Int4 are a 400 saying what fits, and leave its value | Gateway, `TagRouteHandler.WHOLE_NUMBERS` with `"Int4", INT8` | not run |
+| 3000000000 and 4.7 typed as an Int4's value are refused, saying what fits, and saving leaves the value it had | `api/tags.ts`, `wholeRange` with `int4: 64n` | not run |
+
 ## Action inventory
 
 *Suite* names the 8.3 suite that holds the check, then `live-release` and `live-release-2027`: the same check on
@@ -280,11 +289,11 @@ the signed 8.3 and 2027 files.
 | GET /api/tags/browse | Gateway REST | `scripts/testing/validate_tag_editor.py`, browse returns each child with name, hasChildren, objectType, dataType | live-tag-editor, live-release, live-release-2027 |
 | GET /api/tags/config | Gateway REST | `scripts/testing/validate_tag_editor.py`, config of a folder returns its recursive JSON | live-tag-editor, live-release, live-release-2027 |
 | POST /api/tags/read | Gateway REST | `scripts/testing/validate_tag_editor.py`, write then read back an Int4 | live-tag-editor, live-release, live-release-2027 |
-| POST /api/tags/write | Gateway REST | `scripts/testing/validate_tag_editor.py`, write then read back an Int4; a write and a save of a number longer than 64 bits to an Int8 are a 400 saying so, and leave its value; ...and a Float8 takes the same number; unit: TagRouteHandlerTest | live-tag-editor, live-release, live-release-2027 |
+| POST /api/tags/write | Gateway REST | `scripts/testing/validate_tag_editor.py`, write then read back an Int4; a write and a save of a number longer than 64 bits to an Int8 are a 400 saying so, and leave its value; a write and a save of 3000000000 and of 4.7 to an Int4 are a 400 saying what fits, and leave its value; ...and a Float8 takes the same number; unit: TagRouteHandlerTest | live-tag-editor, live-release, live-release-2027 |
 | POST /api/tags/create | Gateway REST | `scripts/testing/validate_tag_editor.py`, each new tag shows in the tree and opens in an editor tab (the New Tag menu items create through this route) | live-tag-editor, live-release, live-release-2027 |
 | POST /api/tags/delete | Gateway REST | `scripts/testing/validate_tag_editor.py`, delete removes several paths in one call | live-tag-editor, live-release, live-release-2027 |
 | GET /api/tags/edit | Gateway REST | `scripts/testing/validate_tag_editor.py`, edit of an atomic tag: local, resolved, 64-hex signature, tagType, not inherited, not a member | live-tag-editor, live-release, live-release-2027 |
-| POST /api/tags/save | Gateway REST | `scripts/testing/validate_tag_editor.py`, save writes the edited properties and returns the new signature; a write and a save of a number longer than 64 bits to an Int8 are a 400 saying so, and leave its value; unit: TagRouteHandlerTest | live-tag-editor, live-release, live-release-2027 |
+| POST /api/tags/save | Gateway REST | `scripts/testing/validate_tag_editor.py`, save writes the edited properties and returns the new signature; a write and a save of a number longer than 64 bits to an Int8 are a 400 saying so, and leave its value; a write and a save of 3000000000 and of 4.7 to an Int4 are a 400 saying what fits, and leave its value; unit: TagRouteHandlerTest | live-tag-editor, live-release, live-release-2027 |
 | POST /api/tags/model | Gateway REST | `scripts/testing/validate_tag_editor.py`, model returns descriptors with name, type, default, allowedValues, category, label | live-tag-editor, live-release, live-release-2027 |
 | POST /api/tags/rename | Gateway REST | `scripts/testing/validate_tag_editor.py`, rename moves the tag to its new name | live-tag-editor, live-release, live-release-2027 |
 | POST /api/tags/move | Gateway REST | `scripts/testing/validate_tag_editor.py`, move relocates the tag: gone from the source, present in the destination; a move of two tags under Abort where one name is taken says so, overwrites nothing and loses neither (the run prints whether the other tag moved) | live-tag-editor, live-release, live-release-2027 |
@@ -501,6 +510,7 @@ the signed 8.3 and 2027 files.
 | Tags tree: drag a tag onto a folder to move | Web page | `scripts/testing/validate_tag_editor.py`, drag-and-drop onto a folder moves the tag | live-tag-editor, live-release, live-release-2027 |
 | Tags tree: Ctrl-drag a tag onto a folder to copy | Web page | `scripts/testing/validate_tag_editor.py`, Ctrl-drag onto a folder copies (the source stays) | live-tag-editor, live-release, live-release-2027 |
 | Tag editor: Properties form edit and Save tag | Web page | `scripts/testing/validate_tag_editor.py`, the Save tag button saves too (Documentation) | live-tag-editor, live-release, live-release-2027 |
+| Tag editor: type a value the tag's whole-number type cannot hold | Web page | `scripts/testing/validate_tag_editor.py`, 3000000000 and 4.7 typed as an Int4's value are refused, saying what fits, and saving leaves the value it had; unit: web/src/api/tags.test.ts, TagRouteHandlerTest | live-tag-editor, live-release, live-release-2027 |
 | Tag editor: edit one property of a tag whose value JavaScript's numbers round | Web page | `scripts/testing/validate_tag_editor.py`, editing only the tooltip of an Int8 tag holding 9007199254740993 leaves its value exact on the gateway; unit: web/src/lib/exactJson.test.ts, web/src/components/TagPropertyForm.test.tsx, web/src/workspace/merge.test.ts. Unit only: the same for an inherited UDT parameter, and for an unsaved value carried through a rename | live-tag-editor, live-release, live-release-2027 |
 | Tag editor: Ctrl+S saves | Web page | `scripts/testing/validate_tag_editor.py`, Ctrl+S saves: the gateway's local config has value 20 | live-tag-editor, live-release, live-release-2027 |
 | Tag editor: Reset an overridden field | Web page | `scripts/testing/validate_tag_editor.py`, saving after Reset reverts it on the gateway (key gone from local AND resolved) | live-tag-editor, live-release, live-release-2027 |

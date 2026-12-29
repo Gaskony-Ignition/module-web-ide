@@ -529,7 +529,8 @@ def api_checks():
     delete(FP + "/ab_src", FP + "/ab_dest")
 
     # ---- whole numbers longer than the 64 bits the platform keeps
-    create(FP, {"name": "long", "tagType": "Folder", "tags": [atomic("i8", "Int8", 5), atomic("f8", "Float8", 5)]})
+    create(FP, {"name": "long", "tagType": "Folder",
+                "tags": [atomic("i8", "Int8", 5), atomic("f8", "Float8", 5), atomic("i4", "Int4", 5)]})
     long_write = call("POST", "/api/tags/write", {"path": FP + "/long/i8", "value": 1e19})
     before = edit(FP + "/long/i8")
     long_save = save(FP + "/long/i8", {**before["local_obj"], "value": 2**64 + 1}, before["signature"])
@@ -542,6 +543,17 @@ def api_checks():
     v = read_values(FP + "/long/f8")
     record("...and a Float8 takes the same number", w["status"] == 200 and w["json"]["ok"] is True
            and float(v[0]["value"]) == 1e19, [w["text"], v])
+    # an Int4 would wrap the first to -1294967296 and cut the second to 4
+    before = edit(FP + "/long/i4")
+    said = []
+    for number in (3000000000, 4.7):
+        for r in (call("POST", "/api/tags/write", {"path": FP + "/long/i4", "value": number}),
+                  save(FP + "/long/i4", {**before["local_obj"], "value": number}, before["signature"])):
+            said.append([r["status"], (r["json"] or {}).get("error", "")])
+    record("a write and a save of 3000000000 and of 4.7 to an Int4 are a 400 saying what fits, and leave its value",
+           all(status == 400 and "-2147483648 to 2147483647" in error for status, error in said)
+           and read_values(FP + "/long/i4")[0]["value"] == 5 and edit(FP + "/long/i4")["signature"] == before["signature"],
+           [said, read_values(FP + "/long/i4")])
     delete(FP + "/long")
 
     # ---- export / import round trip
@@ -1975,6 +1987,25 @@ def editor_checks():
     record("Write Value refuses a number too long for an Int8, saying what fits, and the tag keeps its value",
            "from -9223372036854775808 to 9223372036854775807" in said and held
            and read_values(FP + "/big8")[0].get("value") == "9007199254740995", [said, held, read_values(FP + "/big8")])
+
+    # a number the tag's type would change
+    create(FP, atomic("small4", "Int4", 5), "Overwrite")
+    page.get_by_role("button", name="Refresh", exact=True).click()
+    until(lambda: row(FP + "/small4").count() == 1, 6)
+    open_tag(FP + "/small4")
+    said = []
+    for typed in ("3000000000", "4.7"):
+        field("Value", "Value").fill(typed)
+        said.append(until(lambda: page.locator(".tag-form-error").count() == 1, 4) is True
+                    and page.locator(".tag-form-error").inner_text())
+    field("Tooltip", "Metadata").fill("still 5")
+    page.locator(".workspace-save").click()
+    ok = wait_saved(FP + "/small4", lambda e: e["local_obj"].get("tooltip") == "still 5")
+    record("3000000000 and 4.7 typed as an Int4's value are refused, saying what fits, and saving leaves the value it had",
+           all(text and "from -2147483648 to 2147483647" in text for text in said) and bool(ok)
+           and ok["local_obj"].get("value") == 5 and read_values(FP + "/small4")[0].get("value") == 5,
+           [said, ok and ok["local_obj"], read_values(FP + "/small4")])
+    close_all_tabs()
 
 
 def save_ctrl_s_in_form():

@@ -7,7 +7,7 @@
  */
 import { apiUrl } from './urls';
 import { CSRF_HEADER, toApiError } from './scripts';
-import { exactNumber, fitsLong, parseJson, stringifyJson } from '../lib/exactJson';
+import { exactNumber, parseJson, stringifyJson } from '../lib/exactJson';
 
 export interface TagNode {
   name: string;
@@ -180,6 +180,12 @@ export function tagPath(provider: string, path: string): string {
   return `[${provider}]${path}`;
 }
 
+/** The least and the most a whole-number type holds. */
+function wholeRange(type: string): [bigint, bigint] {
+  const bits = { int1: 8n, int2: 16n, int4: 32n }[type.toLowerCase().replace('array', '')] ?? 64n;
+  return [-(2n ** (bits - 1n)), 2n ** (bits - 1n) - 1n];
+}
+
 /**
  * Coerces what was typed into the JSON primitive the tag's data type implies.
  * Returns `undefined` when the text is not valid for the type, so the caller
@@ -197,13 +203,16 @@ export function parseTagInput(text: string, dataType: string | null): string | n
     if (trimmed === '' || !Number.isFinite(Number(trimmed))) return undefined;
     if (type.startsWith('float')) return Number(trimmed);
     const whole = exactNumber(trimmed);
-    return fitsLong(whole) ? whole : undefined;
+    const [min, max] = wholeRange(type);
+    // `exactNumber` leaves a long fraction a number, so 90071992547409930.5 is not a safe integer.
+    const isWhole = typeof whole === 'bigint' || Number.isSafeInteger(whole);
+    return isWhole && whole >= min && whole <= max ? whole : undefined;
   }
   return text;
 }
 
 /** What to say of text `parseTagInput` refuses. */
 export function tagInputError(dataType: string | null): string {
-  return `Not a valid ${dataType} value${dataType === 'Int8'
-    ? ': it holds whole numbers from -9223372036854775808 to 9223372036854775807' : ''}`;
+  return `Not a valid ${dataType} value${/^int/i.test(dataType ?? '')
+    ? `: it holds whole numbers from ${wholeRange(dataType ?? '').join(' to ')}` : ''}`;
 }

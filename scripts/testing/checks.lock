@@ -627,6 +627,7 @@ validate_tag_editor.py	...the tab is clean again and the notice says Saved
 validate_tag_editor.py	...the tree shows the new name and the open tab followed it
 validate_tag_editor.py	...then the tab is clean
 validate_tag_editor.py	...while every read route (incl. edit, export, model) still works
+validate_tag_editor.py	3000000000 and 4.7 typed as an Int4's value are refused, saying what fits, and saving leaves the value it had
 validate_tag_editor.py	Add alarm adds one and selects it
 validate_tag_editor.py	ArrowDown moves the selection down the rows
 validate_tag_editor.py	ArrowLeft on a child moves back to the parent
@@ -726,6 +727,7 @@ validate_tag_editor.py	a second tag opens in the left pane
 validate_tag_editor.py	a tag rename asked for while a save is under way waits for it: the edit is on the renamed tag and the old one does not come back
 validate_tag_editor.py	a tag rename that lands only after the page reported no answer is followed by the next save, which writes the new path and brings nothing back
 validate_tag_editor.py	a tag with no alarms says so
+validate_tag_editor.py	a write and a save of 3000000000 and of 4.7 to an Int4 are a 400 saying what fits, and leave its value
 validate_tag_editor.py	a write and a save of a number longer than 64 bits to an Int8 are a 400 saying so, and leave its value
 validate_tag_editor.py	a write to a missing tag reports not ok
 validate_tag_editor.py	a write with no value is a 400

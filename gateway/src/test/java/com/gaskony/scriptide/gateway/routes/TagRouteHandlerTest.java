@@ -38,6 +38,7 @@ import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -333,18 +334,50 @@ class TagRouteHandlerTest {
     @Test
     @DisplayName("a number longer than 64 bits is refused where the tag or the parameter holds whole numbers")
     void tooLongNumbersAreFound() {
-        for (String type : List.of("\"dataType\":\"Int8\",", "\"dataType\":\"Int4\",", "")) {
-            assertThat(range("{" + type + "\"value\":9223372036854775808}")).contains("9223372036854775808 is too long");
-            assertThat(range("{" + type + "\"value\":-9223372036854775809}")).contains("is too long");
-            assertThat(range("{" + type + "\"value\":1e99999}")).contains("is too long");
-            assertThat(range("{" + type + "\"value\":9223372036854775807}")).isNull();
-            assertThat(range("{" + type + "\"value\":-9223372036854775808}")).isNull();
-        }
+        assertThat(range("{\"dataType\":\"Int8\",\"value\":9223372036854775808}")).contains("9223372036854775808 is too long");
+        assertThat(range("{\"dataType\":\"Int8\",\"value\":-9223372036854775809}")).contains("is too long");
+        assertThat(range("{\"dataType\":\"Int8\",\"value\":1e99999}")).contains("is too long");
+        assertThat(range("{\"dataType\":\"Int8\",\"value\":9223372036854775807}")).isNull();
+        assertThat(range("{\"dataType\":\"Int8\",\"value\":-9223372036854775808}")).isNull();
         assertThat(range("{\"dataType\":\"Int8Array\",\"value\":[1,18446744073709551617]}")).contains("is too long");
         assertThat(range("{\"dataType\":\"Float8\",\"value\":10000000000000000000}")).isNull();
         assertThat(range("{\"parameters\":{\"p\":{\"dataType\":\"Integer\",\"value\":18446744073709551617}}}"))
             .contains("is too long");
         assertThat(range("{\"parameters\":{\"p\":{\"dataType\":\"Float\",\"value\":10000000000000000000}}}")).isNull();
+    }
+
+    @Test
+    @DisplayName("a number a smaller whole-number tag would wrap is refused, and the range is that type's")
+    void numbersThatWouldWrapAreFound() {
+        assertRange("\"dataType\":\"Int1\",", -128, 127);
+        assertRange("\"dataType\":\"Int2\",", -32768, 32767);
+        assertRange("\"dataType\":\"Int4\",", -2147483648, 2147483647);
+        assertRange("", -2147483648, 2147483647);
+        assertThat(range("{\"dataType\":\"Int2Array\",\"value\":[1,70000]}")).contains("70000 is too long");
+        assertThat(range("{\"dataType\":{\"bindType\":\"parameter\"},\"value\":70000}")).isNull();
+        for (String type : List.of("Integer", "Long")) {
+            assertThat(range("{\"parameters\":{\"p\":{\"dataType\":\"" + type + "\",\"value\":3000000000}}}")).isNull();
+        }
+    }
+
+    private static void assertRange(String type, long min, long max) {
+        assertThat(range("{" + type + "\"value\":" + min + "}")).isNull();
+        assertThat(range("{" + type + "\"value\":" + max + "}")).isNull();
+        for (long wraps : new long[] {min - 1, max + 1}) {
+            assertThat(range("{" + type + "\"value\":" + wraps + "}"))
+                .isEqualTo(wraps + " is too long for a whole number here: the range is " + min + " to " + max);
+        }
+    }
+
+    @Test
+    @DisplayName("a fraction is refused where the tag or the parameter holds whole numbers")
+    void fractionsAreFound() {
+        for (String type : List.of("Int1", "Int2", "Int4", "Int8")) {
+            assertThat(range("{\"dataType\":\"" + type + "\",\"value\":4.7}")).contains("4.7 is not a whole number");
+            assertThat(range("{\"dataType\":\"" + type + "\",\"value\":4.0}")).isNull();
+        }
+        assertThat(range("{\"parameters\":{\"p\":{\"dataType\":\"Long\",\"value\":4.7}}}")).contains("not a whole number");
+        assertThat(range("{\"dataType\":\"Float8\",\"value\":4.7}")).isNull();
     }
 
     private static String range(String config) {
@@ -367,6 +400,32 @@ class TagRouteHandlerTest {
             TagRouteHandler::write).get("ok").getAsBoolean()).isTrue();
         verify(manager).writeAsync(anyList(),
             argThat(values -> ((QualifiedValue) values.get(0)).getValue().equals(1e19)), any(SecurityContext.class));
+    }
+
+    @Test
+    @DisplayName("Write Value and a tag save refuse 3000000000 and 4.7 for an Int4, and a property of it takes them")
+    void int4RefusesWhatItWouldChange() throws Exception {
+        for (String number : List.of("3000000000", "4.7")) {
+            GatewayTagManager manager = mock(GatewayTagManager.class);
+            HttpServletResponse resp = mock(HttpServletResponse.class);
+            assertThat(sendTooLong(manager, "Int4", resp, "{\"path\":\"[default]a\",\"value\":" + number + "}",
+                TagRouteHandler::write).get("error").getAsString()).contains("-2147483648 to 2147483647");
+            verify(manager, never()).writeAsync(anyList(), anyList(), any(SecurityContext.class));
+
+            JsonObject body = new JsonObject();
+            body.addProperty("path", "[default]a");
+            body.addProperty("json", "{\"tagType\":\"AtomicTag\",\"value\":" + number + ",\"dataType\":\"Int4\"}");
+            body.addProperty("signature", TagRouteHandler.signature(
+                TagUtilities.jsonToString(TagUtilities.stringToJson(tagOf("Int4")))));
+            assertThat(sendTooLong(manager, "Int4", resp, body.toString(), TagRouteHandler::save)
+                .get("error").getAsString()).contains("-2147483648 to 2147483647");
+            verify(resp, times(2)).setStatus(HttpServletResponse.SC_BAD_REQUEST);
+
+            doReturn(CompletableFuture.completedFuture(List.of(QualityCode.Good))).when(manager)
+                .writeAsync(anyList(), anyList(), any(SecurityContext.class));
+            assertThat(sendTooLong(manager, "Int4", resp, "{\"path\":\"[default]a.EngHigh\",\"value\":" + number + "}",
+                TagRouteHandler::write).get("ok").getAsBoolean()).isTrue();
+        }
     }
 
     @Test

@@ -90,6 +90,9 @@ Fixes from the independent review of 2.1.0 (GAS-636).
   with a row limit that big, and a named query's test run showed such a result rounded. Every digit is now kept.
 - A number too long for an Int8 tag, an Integer or Long UDT parameter or a query's row limit was stored as a different
   number without a word. It is now refused, and the message says what fits.
+- A number too big for an Int1, Int2 or Int4 tag was stored as another number without a word (3000000000 in an Int4 became
+  -1294967296), and 4.7 in a whole-number tag or UDT parameter was stored as 4. Both are now refused, and the message
+  says what fits.
 - The Query Browser's cell viewer rounded long whole numbers and dropped trailing zeros inside a JSON value, and **Copy**
   copied them so. It now shows and copies the numbers as they are in the database.
 - When the text of a script, or the SQL of a query, was saved but its settings were refused, the message said the whole tab
