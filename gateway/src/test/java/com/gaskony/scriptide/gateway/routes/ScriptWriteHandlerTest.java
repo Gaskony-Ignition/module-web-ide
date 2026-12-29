@@ -6,6 +6,7 @@ import com.inductiveautomation.ignition.common.ImmutableBytes;
 import com.inductiveautomation.ignition.common.resourcecollection.ChangeOperation;
 import com.inductiveautomation.ignition.common.resourcecollection.PushException;
 import com.inductiveautomation.ignition.common.resourcecollection.Resource;
+import com.inductiveautomation.ignition.common.resourcecollection.ResourceBuilder;
 import com.inductiveautomation.ignition.common.resourcecollection.ResourceId;
 import com.inductiveautomation.ignition.common.resourcecollection.ResourcePath;
 import com.inductiveautomation.ignition.common.resourcecollection.ResourceSignature;
@@ -18,12 +19,16 @@ import jakarta.servlet.http.HttpServletResponse;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 
 import java.io.IOException;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -200,20 +205,42 @@ class ScriptWriteHandlerTest {
         assertThat(written.getData("doGet.py").map(b -> b.getBytesAsString())).contains("x = 1\n");
     }
 
-    @Test
-    @DisplayName("the first save of an overridden timer keeps the inherited copy's settings")
-    void timerOverrideKeepsTheInheritedSettings() throws IOException, PushException {
-        String timer = "ignition/timer/Tick";
-        Resource written = pushedOverride(timer, "handleTimerEvent.py", Resource.newBuilder()
-            .setResourceCollectionName("Parent").setResourcePath(HandlerSupport.decodePath(timer))
-            .putData("handleTimerEvent.py", "pass").putAttribute("delay", 12345)
-            .putAttribute("enabled", false).putAttribute("fixedDelay", true).build());
+    /**
+     * Each gateway event type with the settings its resource.json really carries
+     * (the allowlists in ScriptResourceTypes, each measured off a real resource):
+     * a timer, a message handler, a scheduled script, a tag change script and the
+     * Startup singleton, whose path has no name.
+     */
+    static Stream<Arguments> eventTypes() {
+        return Stream.of(
+            Arguments.of("ignition/timer/Tick", "handleTimerEvent.py",
+                "{\"delay\": 12345, \"enabled\": false, \"fixedDelay\": true, \"sharedThread\": false}"),
+            Arguments.of("ignition/message/Ping", "handleMessage.py",
+                "{\"enabled\": false, \"threadType\": \"Shared\"}"),
+            Arguments.of("ignition/scheduled/Nightly", "handleScheduleEvent.py",
+                "{\"enabled\": false, \"cronExpression\": \"0 2 * * *\"}"),
+            Arguments.of("ignition/tag-change/Watch", "onTagChange.py",
+                "{\"enabled\": false, \"paths\": [\"[default]A201\", \"[default]B7\"],"
+                    + " \"changeTypes\": [\"ValueChange\", \"QualityChange\"]}"),
+            Arguments.of("ignition/startup", "onStartup.py", "{\"enabled\": false}"));
+    }
 
-        assertThat(written.getAttributes().keySet())
-            .containsExactlyInAnyOrder("delay", "enabled", "fixedDelay");
-        assertThat(written.getAttribute("delay").map(Object::toString)).contains("12345");
-        assertThat(written.getAttribute("enabled").map(Object::toString)).contains("false");
-        assertThat(written.getData("handleTimerEvent.py").map(b -> b.getBytesAsString()))
-            .contains("x = 1\n");
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("eventTypes")
+    @DisplayName("the first save of an overridden event script keeps the inherited copy's settings")
+    void eventOverrideKeepsTheInheritedSettings(String path, String key, String settingsJson)
+            throws IOException, PushException {
+        com.inductiveautomation.ignition.common.gson.JsonObject settings =
+            com.inductiveautomation.ignition.common.gson.JsonParser.parseString(settingsJson).getAsJsonObject();
+        ResourceBuilder parent = Resource.newBuilder()
+            .setResourceCollectionName("Parent").setResourcePath(HandlerSupport.decodePath(path))
+            .putData(key, "pass");
+        settings.entrySet().forEach(e -> parent.putAttribute(e.getKey(), e.getValue()));
+
+        Resource written = pushedOverride(path, key, parent.build());
+
+        assertThat(written.getAttributes()).isEqualTo(settings.asMap());
+        assertThat(written.getDataKeys()).containsExactly(key);
+        assertThat(written.getData(key).map(b -> b.getBytesAsString())).contains("x = 1\n");
     }
 }
