@@ -119,7 +119,7 @@ Fixes from the independent review of 2.1.0 (GAS-636).
   carries 2.10.1), and the module no longer ships its own Gson 2.15, which the gateway never used. A newer Gson call
   now fails the build. One such call had made every UDT save answer 500 in this release's testing.
 - Tests: live checks for **Reset** on a number field holding text it refused, and for a window whose browser refuses the
-  channel to other windows; `docker_rig.py down` removes its Postgres and MySQL volumes; the 2027 suites run on
+  channel to other windows; `docker_rig.py down` removes its Postgres and MySQL volumes, and `rig_teardown.sh` its Postgres volume; the 2027 suites run on
   2027.2.0-beta5.
 
 ## [2.1.0] — 2026-12-24
