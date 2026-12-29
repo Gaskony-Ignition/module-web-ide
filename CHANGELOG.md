@@ -107,6 +107,9 @@ Fixes from the independent review of 2.1.0 (GAS-636).
 - The first save of an override of an inherited gateway event script (a timer, message handler, startup script and so
   on) wrote the child's copy with none of the parent's settings, such as a timer's delay and enabled flag. This was so in
   2.1.0 too. The override now keeps them; only the text is the child's.
+- That fix, while this release was being tested, also copied the parent's modification stamp (who last saved it, and
+  when) into the child's copy, where the gateway then stamped it again; a new script gets no stamp. The child's copy now
+  starts with none, like a new script. This was not so in 2.1.0, which copied no settings at all.
 - A Project Library script's tab showed its last name when opened from the tree, but its full module path when opened by
   **Restore**, go to definition, the Problems panel, search or quick open. The tab now always shows the last name, as the
   tree does, with the full path in its tooltip. Messages, the session banner, the recovery bar, the Problems panel and the

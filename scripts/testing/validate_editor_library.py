@@ -311,10 +311,30 @@ def disk_attributes(project, path):
     return json.loads(out).get("attributes") if out.strip() else None
 
 
+MODIFICATION_STAMP = ("lastModification", "lastModificationSignature")
+
+
+def stamp_on_disk(page, project, path):
+    """Give a resource the modification stamp a Designer save leaves, written to its resource.json and scanned in."""
+    _, out = sh(f"cat {PROJECTS_DIR}/{project}/{path}/resource.json")
+    meta = json.loads(out)
+    meta["attributes"].update({"lastModification": {"actor": "designer-user", "timestamp": "2026-01-02T03:04:05Z"},
+                               "lastModificationSignature": "deadbeef" * 8})
+    sh(f"cat > {PROJECTS_DIR}/{project}/{path}/resource.json <<'EOF'\n{json.dumps(meta)}\nEOF", check=True)
+    run_jython(page, "system.project.requestScan()\n")
+    wait_for(lambda: "lastModification" in (disk_attributes(project, path) or {}), "the stamp on disk")
+    page.wait_for_timeout(1500)
+
+
+def stamp_keys(project, path):
+    return sorted(k for k in (disk_attributes(project, path) or {}) if k in MODIFICATION_STAMP)
+
+
 def t_inherit(page):
     """An inherited script: GET inherited, Override in <project>, Compare with parent, discard."""
     write_script(page, PARENT, SHARED_PATH, "def shared():\n\treturn 'parent'")
     set_attributes(page, PARENT, SHARED_PATH, {"hintScope": 1})   # Gateway: not the default a create gets
+    stamp_on_disk(page, PARENT, SHARED_PATH)   # as a Designer save leaves it
     open_ide(page, CHILD)
     group_header(page, "Project Library").click()
     page.locator(f"{TREE} button.file-tree-package", has_text="edinh").click()
@@ -351,6 +371,9 @@ def t_inherit(page):
            read_disk(CHILD, "edinh/shared"), "def shared():\n\treturn 'child'")
     expect("inherit: the child's copy keeps the parent's hint scope (Gateway), read from the gateway",
            (disk_attributes(CHILD, SHARED_PATH) or {}).get("hintScope"), 1)
+    write_script(page, CHILD, LIB + "edinh/plain", "x = 'a new script'")
+    expect("inherit: the child's copy has the modification stamp a new script gets, not the parent's",
+           stamp_keys(CHILD, SHARED_PATH), stamp_keys(CHILD, LIB + "edinh/plain"))
     expect("inherit: the parent's copy is untouched",
            read_disk(PARENT, "edinh/shared"), "def shared():\n\treturn 'parent'")
     expect("inherit: the tree now marks it override",

@@ -166,6 +166,20 @@ class ScriptWriteHandlerTest {
     }
 
     @Test
+    @DisplayName("the first save of an override does not carry the parent's modification stamp")
+    void overrideDropsTheInheritedModificationStamp() throws IOException, PushException {
+        Resource written = pushedOverride(PATH, "code.py", Resource.newBuilder()
+            .setResourceCollectionName("Parent").setResourcePath(HandlerSupport.decodePath(PATH))
+            .putData("code.py", "x = 0\n").putAttribute("hintScope", 1)
+            .putAttribute("lastModification", "designer, 02/01/2026")
+            .putAttribute("lastModificationSignature", "deadbeef").build());
+
+        assertThat(written.getAttributes()).doesNotContainKeys(
+            HandlerSupport.MODIFICATION_ATTRIBUTES.toArray(String[]::new));
+        assertThat(written.getAttribute("hintScope").map(Object::toString)).contains("1");
+    }
+
+    @Test
     @DisplayName("the first save of an overridden timer keeps the inherited copy's settings")
     void timerOverrideKeepsTheInheritedSettings() throws IOException, PushException {
         String timer = "ignition/timer/Tick";
