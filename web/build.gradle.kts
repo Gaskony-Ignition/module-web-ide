@@ -121,6 +121,23 @@ val frontendTest by tasks.registering(Exec::class) {
     doFirst { requireNpm("frontendTest") }
 }
 
+val frontendLint by tasks.registering(Exec::class) {
+    group = "verification"
+    description = "Lint the frontend with oxlint"
+
+    workingDir = project.projectDir
+    commandLine = if (System.getProperty("os.name").lowercase().contains("windows")) {
+        listOf("cmd", "/c", "npm", "run", "lint")
+    } else {
+        listOf("npm", "run", "lint")
+    }
+
+    dependsOn(npmInstall)
+    onlyIf { !skipWeb }
+
+    doFirst { requireNpm("frontendLint") }
+}
+
 tasks {
     processResources {
         dependsOn(viteBuild, npmInstall)
@@ -129,7 +146,7 @@ tasks {
     // Wired from the FIRST commit, deliberately. On web-designer `frontendTest`
     // was registered but depended on by nothing for 40+ versions, so release
     // builds packaged the frontend without ever running its tests.
-    check { dependsOn(frontendTest) }
+    check { dependsOn(frontendLint, frontendTest) }
 
     clean {
         delete(file("build"))

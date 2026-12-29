@@ -163,6 +163,7 @@ export default function ProblemRuler({
     // `layoutVersion` is a dependency deliberately: it is the only signal
     // that the editor's geometry moved under us, since the function's
     // identity does not change when the layout does.
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- as above
   }, [diagnostics, lineCount, offsetOfLine, layoutVersion]);
 
   const copy = useCallback((key: string, text: string) => {

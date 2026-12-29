@@ -28,7 +28,7 @@
  * React state, so moving focus around the grid never re-renders it.
  */
 import {
-  useEffect, useLayoutEffect, useMemo, useRef, useState,
+  useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState,
 } from 'react';
 import Resizer from './Resizer';
 import { makeDialogKeyDown, useDialogOpener } from './dialogA11y';
@@ -139,7 +139,7 @@ export default function ResultsGrid({
     return sortedRowIndices(filteredIndices, result.rows, sortColumn, sortDirection, columnIsNumeric);
   }, [filteredIndices, sortColumn, sortDirection, result.rows, result.columns]);
 
-  function toggleSort(columnIndex: number) {
+  const toggleSort = useCallback((columnIndex: number) => {
     if (sortColumn !== columnIndex) {
       setSortColumn(columnIndex);
       setSortDirection('ascending');
@@ -148,7 +148,7 @@ export default function ResultsGrid({
     } else {
       setSortColumn(null);
     }
-  }
+  }, [sortColumn, sortDirection]);
 
   // The last-measured width of a column with no EXPLICIT width yet, kept in
   // a ref (not state) and refreshed in a layout effect — i.e. AFTER the DOM
@@ -171,9 +171,9 @@ export default function ResultsGrid({
     });
   });
 
-  function beginResize(columnIndex: number): number {
-    return colWidths[columnIndex] ?? measuredWidthsRef.current[columnIndex] ?? DEFAULT_COLUMN_WIDTH;
-  }
+  const beginResize = useCallback((columnIndex: number): number => (
+    colWidths[columnIndex] ?? measuredWidthsRef.current[columnIndex] ?? DEFAULT_COLUMN_WIDTH
+  ), [colWidths]);
 
   const tableStyle = Object.keys(colWidths).length > 0 ? { tableLayout: 'fixed' as const } : undefined;
 
@@ -225,7 +225,8 @@ export default function ResultsGrid({
     // cells, cheap to rebuild on every resize step, and it is the only place
     // a column's width is actually set (table-layout: fixed carries it to
     // every <td> below without them needing their own width style at all).
-  ), [result.columns, sortColumn, sortDirection, colWidths, measureNonce]);
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- measureNonce says a width in measuredWidthsRef moved
+  ), [result.columns, sortColumn, sortDirection, colWidths, measureNonce, toggleSort, beginResize]);
 
   function openCellViewer(row: number, col: number) {
     setCellViewer({ row, col });

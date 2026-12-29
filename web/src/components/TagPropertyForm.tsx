@@ -194,7 +194,7 @@ function guessed(name: string, value: unknown): TagPropertyDescriptor {
 
 export default function TagPropertyForm({ doc, onChange, readOnly, csrfToken }: TagPropertyFormProps) {
   const local = useMemo(() => parseObject(doc.text), [doc.text]);
-  const inherited = doc.tag?.inherited ?? {};
+  const inherited = useMemo(() => doc.tag?.inherited ?? {}, [doc.tag?.inherited]);
   const resolved = useMemo(() => parseObject(doc.tag?.resolved ?? '') ?? {}, [doc.tag?.resolved]);
   const idBase = useId();
 
