@@ -125,6 +125,8 @@ validate_editor_buffer.py	suggestions: and removes that offer from the bar
 validate_editor_buffer.py	suggestions: dismissing the last offer closes the bar, with no Widget import added
 validate_editor_buffer.py	suggestions: nothing was written to the gateway
 validate_editor_buffer.py	suggestions: the bar lists both
+validate_editor_buffer.py	tab labels: a library script opened from the tree, by Restore and by go to definition shows the tree's name
+validate_editor_buffer.py	tab labels: and its tooltip gives the project and the full path
 validate_editor_buffer.py	tabs: Save and close closes the tab once text and settings are all on the gateway
 validate_editor_buffer.py	tabs: Save and close keeps the tab open while text typed during the save is unsaved
 validate_editor_buffer.py	tabs: Save and close writes the settings and the text being saved to the gateway

@@ -301,7 +301,7 @@ def checks(context, page, frames, csrf, project):
         edit(page, "x = 1 +", "lag")
         page.keyboard.press("Control+s")
         # While the verdict is held, the save says what it is waiting for.
-        checking = until(page, lambda: "Checking that lag parses before saving" in " ".join(notice.all_inner_texts()), 1.2,
+        checking = until(page, lambda: f"Checking that {PKG}/lag parses before saving" in " ".join(notice.all_inner_texts()), 1.2,
                          step=0.05)
         asked = until(page, lambda: parse_bar.count() == 1, 20)
         record("save: while the verdict on the saved text is still on its way, the page says it is checking that it parses",
@@ -365,7 +365,7 @@ def checks(context, page, frames, csrf, project):
         if asked:
             parse_bar.get_by_role("button", name="Keep editing").click()
         # Leave nothing unsaved behind for the sections after this one.
-        page.get_by_role("button", name=re.compile("^Close queued")).click()
+        page.get_by_role("button", name=re.compile(f"^Close {PKG}\\/queued")).click()
         discard = page.get_by_role("button", name="Discard changes")
         if discard.count():
             discard.click()
@@ -405,7 +405,7 @@ def checks(context, page, frames, csrf, project):
         page.evaluate("window.__siSlowSave = null")
         if conflicts:
             page.keyboard.press("Escape")
-        page.get_by_role("button", name=re.compile("^Close both")).click()
+        page.get_by_role("button", name=re.compile(f"^Close {PKG}\\/both")).click()
         discard = page.get_by_role("button", name="Discard changes")
         if discard.count():     # only when the check above failed
             discard.click()
@@ -428,7 +428,7 @@ def checks(context, page, frames, csrf, project):
         return held_scope, wanted
 
     def close_leaf(leaf):
-        page.get_by_role("button", name=re.compile(f"^Close {leaf}")).click()
+        page.get_by_role("button", name=re.compile(f"^Close {PKG}\\/{leaf}")).click()
         discard = page.get_by_role("button", name="Discard changes")
         if discard.count():     # only when the check above failed
             discard.click()
@@ -482,7 +482,7 @@ def checks(context, page, frames, csrf, project):
         open_library(page, "heldtwo")
         edit(page, "h = 2", "heldtwo")
         page.keyboard.press("Control+s")
-        named = until(page, lambda: "heldone, heldtwo were not saved" in banner.inner_text(), 20)
+        named = until(page, lambda: f"{PKG}/heldone, {PKG}/heldtwo were not saved" in banner.inner_text(), 20)
         banner.get_by_role("button", name="Retry the save").click()
         asked = until(page, lambda: parse_bar.count() == 1, 20)
         page.wait_for_timeout(1000)     # a second tab saved too early would be on disk, and in front, by now
@@ -621,7 +621,7 @@ def checks(context, page, frames, csrf, project):
             page.unroute(re.compile(r"/api/scripts/attributes/.*twicesettings"))
         said = " ".join(notice.all_inner_texts())
         record("save: when only the settings are refused twice, the page says the text was saved and the settings were not, and keeps them",
-               landed == [1, 2] and "The text of twicesettings was saved, but its settings were not" in said
+               landed == [1, 2] and f"The text of {PKG}/twicesettings was saved, but its settings were not" in said
                and held_scope() == before and page.locator(".config-strip select").first.input_value() == wanted
                and dialog.count() == 0, [landed, said, held_scope(), before, wanted, dialog.count()])
         close_leaf("twicesettings")

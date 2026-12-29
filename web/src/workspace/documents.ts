@@ -359,7 +359,29 @@ export function labelFor(entry: ScriptEntry): string {
     }
     return `${entry.name}/${entry.scriptKey.replace(/\.py$/, '')}`;
   }
+  // A library script is named by its module path from the listing's path, not
+  // `name`: the tree hands in the leaf, every other opener the full name, and
+  // both must give one label. The tab shows the leaf (`tabName`).
+  const library = libraryName(entry.path);
+  if (library !== null) return library;
   return entry.name && entry.name.length > 0 ? entry.name : entry.typeLabel;
+}
+
+const LIBRARY_PREFIX = 'ignition/script-python/';
+
+/** `ignition/script-python/util/helpers` → `util/helpers`; null for anything else. */
+export function libraryName(path: string): string | null {
+  return path.startsWith(LIBRARY_PREFIX) && path.length > LIBRARY_PREFIX.length
+    ? path.slice(LIBRARY_PREFIX.length) : null;
+}
+
+/**
+ * What a tab shows: a library script's last name, as the tree lists it; the
+ * label for anything else. Messages name the document by `label`, the full
+ * module path, so one shown while another tab is in front is not ambiguous.
+ */
+export function tabName(doc: Pick<OpenDoc, 'path' | 'label'>): string {
+  return libraryName(doc.path) === null ? doc.label : namedQueryLabel(doc.path);
 }
 
 /** Build a document from a tree entry and the body just read for it. */

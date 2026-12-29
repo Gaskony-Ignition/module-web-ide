@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { emptySettings, type NamedQueryEntry, type NamedQuerySettings } from '../api/namedQueries';
+import type { ScriptEntry } from '../api/scripts';
 import {
   docUri,
   isDirty,
@@ -17,7 +18,10 @@ import {
   tagLabel,
   isProjectResourceDoc,
   isToolDoc,
+  labelFor,
+  libraryName,
   newToolDoc,
+  tabName,
   outlineVisible,
   toolDocUri,
   toolOf,
@@ -413,5 +417,33 @@ describe('outlineVisible', () => {
     expect(outlineVisible(false, scriptDoc())).toBe(false);
     expect(outlineVisible(false, null)).toBe(false);
     expect(outlineVisible(true, null)).toBe(true);
+  });
+});
+
+describe('library script labels (one label, whichever way the tab was opened)', () => {
+  const listed: ScriptEntry = {
+    path: 'ignition/script-python/edbuf/other', typeId: 'script-python', name: 'edbuf/other', signature: 's',
+    dataKeys: ['code.py'], scriptKey: 'code.py', typeLabel: 'Project Library', singleton: false,
+    origin: 'local', owner: 'P',
+  };
+
+  it('labels the listing entry (Restore, go-to-definition, Problems) as the tree row does', () => {
+    // FileTree hands openScript the entry with `name` cut to the leaf.
+    expect(labelFor({ ...listed, name: 'other' })).toBe('edbuf/other');
+    expect(labelFor(listed)).toBe('edbuf/other');
+  });
+
+  it('shows the leaf on the tab and keeps the module path for messages', () => {
+    expect(tabName({ path: listed.path, label: labelFor(listed) })).toBe('other');
+    expect(tabName({ path: 'ignition/script-python/top', label: 'top' })).toBe('top');
+    // Not a library script: the label as it is.
+    expect(tabName({ path: 'ignition/webdev/cell3d', label: 'cell3d/doGet' })).toBe('cell3d/doGet');
+    expect(tabName({ path: 'ignition/named-query/a/b', label: 'b' })).toBe('b');
+  });
+
+  it('names nothing but a library script', () => {
+    expect(libraryName('ignition/script-python/a/b')).toBe('a/b');
+    expect(libraryName('ignition/script-python/')).toBeNull();
+    expect(libraryName('ignition/event-scripts')).toBeNull();
   });
 });

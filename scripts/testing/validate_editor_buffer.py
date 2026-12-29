@@ -468,6 +468,49 @@ def reload_ide(page):
     select_project(page, PROJECT)
 
 
+def t_tab_labels(page, wire):
+    """One library script opened three ways (the tree, Restore of a draft, go to definition) gets one tab label."""
+    put_fixtures(page)
+    wait_indexed(page)
+    open_ide(page)
+    tab = page.locator(".tab.is-active")
+    shown = {}
+
+    def look(how):
+        # The tab shows the name; its close button carries the name messages use for the script.
+        shown[how] = [tab.locator(".tab-name").inner_text(), tab.locator(".tab-close").get_attribute("aria-label")]
+
+    open_script(page, "util")
+    look("tree")
+    tab.locator(".tab-close").click()
+
+    open_script(page, "util")
+    set_buffer(page, "x = 'labelled'")
+    wait_for(lambda: "labelled" in page.evaluate("() => Object.entries(localStorage).filter(([k]) => k.startsWith('scriptide.draft.'))"
+                                                 ".map(([, v]) => v).join('')"), "the draft to be kept in the browser")
+    reload_ide(page)
+    page.locator(".workspace-recover").get_by_role("button", name="Restore").click()
+    page.wait_for_selector(f".cm-content[aria-label='Code editor: {LIB}{PKG}/util']")
+    look("restore")
+    set_buffer(page, UTIL)          # the gateway's text again: nothing unsaved, so the tab closes with no question
+    page.wait_for_function("() => !document.querySelector('.tab-dirty')")
+    tab.locator(".tab-close").click()
+
+    open_script(page, "main")
+    editor(page).click()
+    page.keyboard.press("Control+End")
+    for _ in range(12):
+        page.keyboard.press("ArrowLeft")
+    page.keyboard.press("F12")
+    page.wait_for_selector(f".cm-content[aria-label='Code editor: {LIB}{PKG}/util']")
+    look("definition")
+    expect("tab labels: a library script opened from the tree, by Restore and by go to definition shows the tree's name "
+           "on its tab, and its module path on the close button",
+           [shown["tree"], shown["restore"], shown["definition"]], [["util", f"Close {PKG}/util"]] * 3)
+    expect("tab labels: and its tooltip gives the project and the full path",
+           tab.locator(".tab-label").get_attribute("title"), f"{PROJECT} \u00b7 {LIB}{PKG}/util")
+
+
 def t_sync(page, wire):
     """Save conflict, pulling changed documents, organise imports, import suggestions, drafts."""
     put_fixtures(page, {"scratch": "x = 1", "other": "y = 1"})
@@ -485,7 +528,7 @@ def t_sync(page, wire):
     expect("conflict: the dialog's two copies are shown as the 'Differences'", dialog.get_by_label("Differences").count(), 1)
     expect("conflict: saving over a changed gateway copy raises the dialog and writes nothing",
            [dialog.locator("#conflict-title").inner_text(), read_disk(PROJECT, f"{PKG}/scratch")],
-           ["scratch changed on the gateway", "x = 'theirs'"])
+           [f"{PKG}/scratch changed on the gateway", "x = 'theirs'"])
     sides = dialog.locator(".conflict-row.conflict-changed code, .conflict-row:not(.conflict-same) code").all_inner_texts()
     expect("conflict: the diff shows both sides", [("mine" in " ".join(sides)), ("theirs" in " ".join(sides))], [True, True])
     dialog.get_by_role("button", name="Cancel").click()
@@ -516,12 +559,12 @@ def t_sync(page, wire):
     wait_for(lambda: stale.count() == 2, "both open tabs to be marked changed on the gateway")
     expect("pull: both tabs show the changed-on-the-gateway arrow",
            sorted(stale.evaluate_all("els => els.map(e => e.getAttribute('aria-label'))")),
-           ["other changed on the gateway \u2014 pull", "scratch changed on the gateway \u2014 pull"])
+           [f"{PKG}/other changed on the gateway \u2014 pull", f"{PKG}/scratch changed on the gateway \u2014 pull"])
     expect("pull: the toolbar offers Pull 2 changes",
            page.get_by_role("button", name="Pull 2 changes").count(), 1)
     expect("pull: nothing is pulled until asked", editor(page).inner_text(), "y = 1")
     page.get_by_label("scratch changed on the gateway \u2014 pull").click()
-    wait_for(lambda: notice(page) == "Pulled the gateway copy of scratch.", "the pull notice")
+    wait_for(lambda: notice(page) == f"Pulled the gateway copy of {PKG}/scratch.", "the pull notice")
     page.locator(".tab-label[title$='edbuf/scratch']").click()
     expect("pull: the tab arrow pulls that document's current text", editor(page).inner_text(), "x = 'changed in the Designer'")
     expect("pull: and the other tab is still marked", [stale.count(), page.get_by_role("button", name="Pull 1 change").count()], [1, 1])
@@ -577,7 +620,7 @@ def t_sync(page, wire):
     recover = page.locator(".workspace-recover")
     recover.wait_for()
     expect("drafts: after a reload the bar names the script with unsaved work",
-           recover.inner_text().startswith("Unsaved work in scratch from a previous session."), True)
+           recover.inner_text().startswith(f"Unsaved work in {PKG}/scratch from a previous session."), True)
     recover.get_by_role("button", name="Restore").click()
     page.wait_for_selector(f".cm-content[aria-label='Code editor: {LIB}{PKG}/scratch']")
     expect("drafts: Restore reopens it with the unsaved text, still unsaved",
@@ -967,7 +1010,7 @@ def main():
         cleanup(page)
         try:
             only = os.environ.get("SI_ONLY")
-            for fn in [f for f in (t_editor, t_navigation, t_sync, t_two_windows, t_refused_channel, t_frozen_window, t_session_banner, t_presence_and_git, t_lsp_wire,
+            for fn in [f for f in (t_editor, t_navigation, t_tab_labels, t_sync, t_two_windows, t_refused_channel, t_frozen_window, t_session_banner, t_presence_and_git, t_lsp_wire,
                                    t_close)
                        if not only or f.__name__ in only.split(",")]:
                 try:

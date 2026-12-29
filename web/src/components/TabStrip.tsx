@@ -9,7 +9,7 @@ import type { ReactNode } from 'react';
 import { IconSplit } from './Icons';
 import { PresenceBadge } from './Presence';
 import type { Peer } from '../api/presence';
-import { isDirty, readOnlyReason, type OpenDoc } from '../workspace/documents';
+import { isDirty, readOnlyReason, tabName, type OpenDoc } from '../workspace/documents';
 import './TabStrip.css';
 
 export interface TabStripProps {
@@ -102,7 +102,7 @@ export default function TabStrip({
               onClick={() => onSelect(doc.uri)}
             >
               <span className="tab-name">
-                {doc.label}
+                {tabName(doc)}
                 {locked && <span className="tab-readonly"> ({locked})</span>}
               </span>
               {/* Rendered as a marker with a text alternative: a bare bullet is

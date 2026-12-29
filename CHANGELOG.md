@@ -107,11 +107,16 @@ Fixes from the independent review of 2.1.0 (GAS-636).
 - The first save of an override of an inherited gateway event script (a timer, message handler, startup script and so
   on) wrote the child's copy with none of the parent's settings, such as a timer's delay and enabled flag. This was so in
   2.1.0 too. The override now keeps them; only the text is the child's.
+- A Project Library script's tab showed its last name when opened from the tree, but its full module path when opened by
+  **Restore**, go to definition, the Problems panel, search or quick open. The tab now always shows the last name, as the
+  tree does, with the full path in its tooltip. Messages, the session banner, the recovery bar, the Problems panel and the
+  conflict, history and compare dialogs name it by its module path (`util/helpers`) whichever way it was opened, so one
+  read while another tab is in front cannot be taken for a script of the same name in another package.
 - The message after a settings save said "Saved settings." without naming the script. It now names it, which matters
   when it also says what was taken from the gateway: that message stays until dismissed.
 - Tests: the flows suite sends **Script Hint Scope** as a number, as the page does (the gateway refuses text, as in
   2.1.0), builds its "copy which is not there" URLs without `%` formatting, and lets a held request go before it removes
-  the route. The editor-buffer suite expects the gone-script notice to name the tab as **Restore** opened it, and holds
+  the route. The editor-buffer suite expects the gone-script notice to name the script by its module path, and holds
   the frozen window's channel to the other windows in the page: Chromium ignores a CDP freeze of a page it shows.
 - Tests: no test is skipped. The real-scripts and HTML syntax checks now run over copies held in the repo; the
   queued-save live check marks its save as held when it is sent; the signing rig sends a browser user agent.
@@ -122,8 +127,10 @@ Fixes from the independent review of 2.1.0 (GAS-636).
 - Build: the gateway code compiles and is tested against Gson 2.8.9, the copy Ignition loads (8.3.10; 2027.2.0-beta5 also
   carries 2.10.1), and the module no longer ships its own Gson 2.15, which the gateway never used. A newer Gson call
   now fails the build.
-- Tests: live checks for **Reset** on a number field holding text it refused, and for a window whose browser refuses the
-  channel to other windows; `docker_rig.py down` removes its Postgres and MySQL volumes, and `rig_teardown.sh` its Postgres volume; the 2027 suites run on
+- Tests: live checks for **Reset** on a number field holding text it refused, for a window whose browser refuses the
+  channel to other windows, and for one tab label per library script, opened from the tree, by **Restore** and by go to
+  definition (the flows, editor-buffer and editor-library suites expect the module path where a message names one);
+  `docker_rig.py down` removes its Postgres and MySQL volumes, and `rig_teardown.sh` its Postgres volume; the 2027 suites run on
   2027.2.0-beta5.
 
 ## [2.1.0] — 2026-12-24

@@ -128,6 +128,7 @@ import {
   isPythonDoc,
   isReadOnlyDoc,
   isStale,
+  libraryName,
   namedQueryLabel,
   newDoc,
   newQueryDoc,
@@ -1833,7 +1834,7 @@ export default function Workspace({ session }: WorkspaceProps) {
       ...doc,
       uri: docUri(doc.project, to, doc.scriptKey),
       path: to,
-      label: doc.label === namedQueryLabel(doc.path) ? namedQueryLabel(to) : doc.label,
+      label: libraryName(to) ?? (doc.label === namedQueryLabel(doc.path) ? namedQueryLabel(to) : doc.label),
     };
   }), [moveTabs]);
 

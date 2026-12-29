@@ -190,7 +190,7 @@ def t_edit(page):
     resp = clicked_response(page, "/api/scripts/content/", "POST", save.click)
     expect("save: Save script POSTs the buffer and the gateway accepts it", resp.status, 200)
     page.wait_for_selector(".workspace-notice")
-    expect("save: the toolbar says Saved", toolbar_notice(page), "Saved gamma.")
+    expect("save: the toolbar says Saved", toolbar_notice(page), f"Saved {PKG}/gamma.")
     expect("save: the bytes on the gateway are exactly the typed text, tab kept, no trailing newline",
            read_disk(PROJECT, f"{PKG}/gamma"), "def gamma():\n\treturn 2")
     expect("save: the button is disabled again once saved", save.is_disabled(), True)
@@ -208,7 +208,7 @@ def t_edit(page):
     versions = hist.json()
     expect("history: GET /api/history lists the versions this IDE saved, newest first",
            [v["size"] for v in versions["versions"]], [len("def gamma():\n\treturn 3"), len("def gamma():\n\treturn 2"), len("x = 1")])
-    dialog = page.get_by_role("dialog", name="Local history for gamma")
+    dialog = page.get_by_role("dialog", name=f"Local history for {PKG}/gamma")
     expect("history: the dialog opens", dialog.count(), 1)
     oldest = dialog.locator(".history-version").nth(2)
     oldest_id = versions["versions"][2]["id"]
@@ -361,7 +361,7 @@ def t_inherit(page):
     expect("compare: GET /api/scripts/inherited returns the parent's source and names the parent",
            [inh.status, inh.text(), inh.headers.get("x-parent-project")],
            [200, "def shared():\n\treturn 'parent'", PARENT])
-    dialog = page.get_by_role("dialog", name="Compare shared with the parent project")
+    dialog = page.get_by_role("dialog", name=f"Compare {SHARED} with the parent project")
     expect("compare: the dialog opens", dialog.count(), 1)
     page.wait_for_selector(".parentdiff-row")
     rows = dialog.locator(".parentdiff-row")
@@ -374,7 +374,7 @@ def t_inherit(page):
     expect("compare: the status counts the differing lines",
            dialog.locator(".parentdiff-status").inner_text().startswith("2 lines differ from " + PARENT), True)
     dialog.locator(".parentdiff-foot").get_by_role("button", name="Close").click()
-    expect("compare: Close dismisses it", page.get_by_role("dialog", name="Compare shared with the parent project").count(), 0)
+    expect("compare: Close dismisses it", page.get_by_role("dialog", name=f"Compare {SHARED} with the parent project").count(), 0)
 
     # discard the override: the delete route on an override only removes the child's copy
     listed = next(x for x in api(page, "GET", f"api/scripts?project={CHILD}")["json"]["scripts"] if x["path"] == SHARED_PATH)
