@@ -9,6 +9,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
 import com.google.gson.JsonPrimitive;
+import com.inductiveautomation.ignition.common.alarming.config.WellKnownAlarmPropertyDirectory;
 import com.inductiveautomation.ignition.common.browsing.BrowseFilter;
 import com.inductiveautomation.ignition.common.browsing.Results;
 import com.inductiveautomation.ignition.common.config.ConfigurationPropertyModel;
@@ -22,6 +23,7 @@ import com.inductiveautomation.ignition.common.tags.browsing.NodeDescription;
 import com.inductiveautomation.ignition.common.tags.config.CollisionPolicy;
 import com.inductiveautomation.ignition.common.tags.config.TagConfiguration;
 import com.inductiveautomation.ignition.common.tags.config.TagConfigurationModel;
+import com.inductiveautomation.ignition.common.tags.config.TagPropertyDirectory;
 import com.inductiveautomation.ignition.common.tags.model.SecurityContext;
 import com.inductiveautomation.ignition.common.tags.model.TagPath;
 import com.inductiveautomation.ignition.common.tags.model.TagProvider;
@@ -52,6 +54,7 @@ import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
 import java.util.stream.StreamSupport;
@@ -251,6 +254,10 @@ public final class TagRouteHandler {
                 return failure(resp, "Could not write '" + body.path + "'", e);
             }
         }
+        String propertyProblem = writtenPropertyProblem(path, body.value);
+        if (propertyProblem != null) {
+            return HandlerSupport.error(resp, HttpServletResponse.SC_BAD_REQUEST, propertyProblem);
+        }
         audit(req, "tag-write:" + body.path, body.value.toString());
         try {
             // 8.3 answers a list of QualityCode; 2027 answers a list of WriteResult (a record that
@@ -370,6 +377,10 @@ public final class TagRouteHandler {
         TagPath base = parse(body.basePath);
         if (base == null) {
             return badPath(resp);
+        }
+        String problem = newTagsRangeProblem(parseObject(body.json));
+        if (problem != null) {
+            return HandlerSupport.error(resp, HttpServletResponse.SC_BAD_REQUEST, problem);
         }
         CollisionPolicy policy = collisionPolicy(body.collision);
         audit(req, "tag-create:" + body.basePath, body.json);
@@ -876,6 +887,11 @@ public final class TagRouteHandler {
         if (provider == null) {
             return noProvider(resp, base);
         }
+        // JSON only, as for the names below: an XML document's numbers are not checked.
+        String problem = "json".equals(format) ? newTagsRangeProblem(parseObject(body.content)) : null;
+        if (problem != null) {
+            return HandlerSupport.error(resp, HttpServletResponse.SC_BAD_REQUEST, problem);
+        }
         audit(req, "tag-import:" + body.basePath, format + " " + body.content.length() + " chars");
         try {
             String content = body.content;
@@ -1148,18 +1164,89 @@ public final class TagRouteHandler {
      * the UDT definition's, so what the tag inherits is read when there is a number not every type holds.
      */
     private static String rangeProblem(TagProvider provider, TagPath path, JsonObject config) throws Exception {
+        String problem = propertyRangeProblem(config);
+        if (problem != null) {
+            return problem;
+        }
         return misfit(config.get("value"), INT1) != null || misfit(config.get("parameters"), INT1) != null
             ? rangeProblem(merge(inheritedJson(path, fetch(provider, path, false, false)), config)) : null;
     }
 
     static String rangeProblem(JsonObject config) {
         // What the platform takes a tag, and a parameter, that names no data type for.
-        String problem = rangeProblem(config, "Int4");
+        return rangeProblem(config, "Int4", "Integer");
+    }
+
+    /**
+     * The same for tags about to be made, their children included. What they would inherit is not read, so a value
+     * is judged only where the document names its data type.
+     */
+    static String newTagsRangeProblem(JsonObject config) {
+        if (config == null) {
+            return null;
+        }
+        String problem = propertyRangeProblem(config);
+        if (problem == null) {
+            problem = rangeProblem(config, null, null);
+        }
+        return problem != null ? problem
+            : eachRangeProblem(config, "tags", "tag", TagRouteHandler::newTagsRangeProblem);
+    }
+
+    /**
+     * What is wrong with a number given for one of the tag's own properties, or its alarms'. The types are the ones
+     * the platform parses the document with, whether or not the property applies to the tag as it is set.
+     */
+    private static String propertyRangeProblem(JsonObject config) {
+        String problem = propertyRangeProblem(config, TagPropertyDirectory.getInstance()::locate);
+        return problem != null ? problem : eachRangeProblem(config, "alarms", "alarm",
+            alarm -> propertyRangeProblem(alarm, WellKnownAlarmPropertyDirectory::get));
+    }
+
+    private static String propertyRangeProblem(JsonObject config, Function<String, Property<?>> properties) {
+        return config.entrySet().stream()
+            .map(each -> propertyRangeProblem(properties.apply(each.getKey()), each.getValue()))
+            .filter(Objects::nonNull).findFirst().orElse(null);
+    }
+
+    private static String propertyRangeProblem(Property<?> property, JsonElement value) {
+        Range range = property == null ? null : WHOLE_PROPERTIES.get(property.getType());
+        String problem = range == null ? null : rangeProblem(value, range);
+        return problem == null ? null : property.getName() + ": " + problem;
+    }
+
+    /** The first problem in this list of the configuration's, saying which one of them it is in. */
+    private static String eachRangeProblem(JsonObject config, String key, String called,
+                                           Function<JsonObject, String> check) {
+        if (config.get(key) instanceof JsonArray list) {
+            for (JsonElement each : list) {
+                String problem = each instanceof JsonObject object ? check.apply(object) : null;
+                if (problem != null) {
+                    return called + " " + each.getAsJsonObject().get("name") + ", " + problem;
+                }
+            }
+        }
+        return null;
+    }
+
+    /** What is wrong with a number written to {@code tag.property} or {@code tag/Alarms/name.property}. */
+    private static String writtenPropertyProblem(TagPath path, JsonElement value) {
+        // A UDT parameter may have the name of a tag property.
+        if (path.getProperty() == null || "Parameters".equalsIgnoreCase(path.getItemName())) {
+            return null;
+        }
+        String name = path.getProperty().getName();
+        return propertyRangeProblem("Alarms".equalsIgnoreCase(path.getParentPath().getItemName())
+            ? WellKnownAlarmPropertyDirectory.get(name) : TagPropertyDirectory.getInstance().locate(name), value);
+    }
+
+    private static String rangeProblem(JsonObject config, String untypedTag, String untypedParameter) {
+        String problem = rangeProblem(config, untypedTag);
         if (problem == null && config.get("parameters") instanceof JsonObject parameters) {
             for (Map.Entry<String, JsonElement> each : parameters.entrySet()) {
                 // entrySet, not asMap: the gateway's own gson-2.8.9 is the one loaded, and it has no asMap.
                 if (problem == null && each.getValue() instanceof JsonObject parameter) {
-                    problem = rangeProblem(parameter, "Integer");
+                    problem = rangeProblem(parameter, untypedParameter);
                 }
             }
         }
@@ -1168,13 +1255,17 @@ public final class TagRouteHandler {
 
     private static String rangeProblem(JsonObject typed, String untyped) {
         JsonElement dataType = typed.get("dataType");
-        if (dataType == null || dataType.isJsonNull()) {
+        if ((dataType == null || dataType.isJsonNull()) && untyped != null) {
             dataType = new JsonPrimitive(untyped);
         }
         // One bound to a UDT parameter is an object, and what it comes to is not known here.
         Range range = dataType instanceof JsonPrimitive named
             ? WHOLE_NUMBERS.get(named.getAsString().replace("Array", "")) : null;
-        JsonPrimitive misfit = range == null ? null : misfit(typed.get("value"), range);
+        return range == null ? null : rangeProblem(typed.get("value"), range);
+    }
+
+    private static String rangeProblem(JsonElement value, Range range) {
+        JsonPrimitive misfit = misfit(value, range);
         if (misfit == null) {
             return null;
         }
@@ -1200,6 +1291,12 @@ public final class TagRouteHandler {
         "Int8", INT8,
         "Integer", INT8,
         "Long", INT8);
+
+    /** The same ranges by the Java type of a tag's or an alarm's property. */
+    private static final Map<Class<?>, Range> WHOLE_PROPERTIES = Map.of(
+        Short.class, WHOLE_NUMBERS.get("Int2"),
+        Integer.class, WHOLE_NUMBERS.get("Int4"),
+        Long.class, INT8);
 
     /** The first number in it that is a fraction or outside the range, or {@code null}. */
     private static JsonPrimitive misfit(JsonElement element, Range range) {

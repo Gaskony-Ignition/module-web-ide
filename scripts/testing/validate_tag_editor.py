@@ -557,7 +557,22 @@ def api_checks():
            all(status == 400 and "-2147483648 to 2147483647" in error for status, error in said)
            and read_values(FP + "/long/i4")[0]["value"] == 5 and edit(FP + "/long/i4")["signature"] == before["signature"],
            [said, read_values(FP + "/long/i4")])
-    delete(FP + "/long")
+    # the platform reads a property's number into its own type: 3000000000 would be kept as -1294967296
+    create(FP, atomic("props", historyMaxAge=7), "Overwrite")
+    before = edit(FP + "/props")
+    bad = {**before["local_obj"], "historyMaxAge": 3000000000}
+    said = [[r["status"], (r["json"] or {}).get("error", "")] for r in (
+        save(FP + "/props", bad, before["signature"]),
+        call("POST", "/api/tags/write", {"path": FP + "/props.historyMaxAge", "value": 3000000000}),
+        create(FP, bad, "Overwrite"),
+        call("POST", "/api/tags/import", {"basePath": FP, "content": json.dumps(bad), "format": "json",
+                                          "collision": "Overwrite"}))]
+    after = edit(FP + "/props")
+    record("a save, a write, a create and an import of a tag property out of its type's range are a 400 naming the property and the range, and leave the tag",  # noqa: E501 - one literal, read by check_inventory.py
+           all(status == 400 and "historyMaxAge" in error and "-2147483648 to 2147483647" in error for status, error in said)
+           and after["local_obj"].get("historyMaxAge") == 7 and after["signature"] == before["signature"],
+           [said, after["local_obj"]])
+    delete(FP + "/long", FP + "/props")
 
     # ---- export / import round trip
     ex = call("GET", "/api/tags/export?path=" + q(FP + "/sub"))
@@ -2025,6 +2040,26 @@ def editor_checks():
            all(text and "from -2147483648 to 2147483647" in text for text in said) and bool(ok)
            and ok["local_obj"].get("value") == 5 and read_values(FP + "/small4")[0].get("value") == 5,
            [said, ok and ok["local_obj"], read_values(FP + "/small4")])
+    close_all_tabs()
+
+    # a property's number its type would change, typed as JSON
+    create(FP, atomic("json4", historyMaxAge=7), "Overwrite")
+    page.get_by_role("button", name="Refresh", exact=True).click()
+    until(lambda: row(FP + "/json4").count() == 1, 6)
+    before = edit(FP + "/json4")
+    open_tag(FP + "/json4")
+    json_tab()
+    set_json(json.dumps({**json.loads(json_buffer()), "historyMaxAge": 3000000000}, indent=2))
+    page.locator(".workspace-save").click()
+    told = until(lambda: "historyMaxAge" in notice() and "-2147483648 to 2147483647" in notice(), 8)
+    after = edit(FP + "/json4")
+    record("3000000000 typed on the JSON tab for a whole-number property is refused on saving, naming the property and the range, and the tag on the gateway is unchanged",  # noqa: E501 - one literal, read by check_inventory.py
+           told is True and dirty_tab() and after["local_obj"].get("historyMaxAge") == 7
+           and after["signature"] == before["signature"], [notice(), after["local_obj"]])
+    set_json(json.dumps({**json.loads(json_buffer()), "historyMaxAge": 2147483647}, indent=2))
+    page.locator(".workspace-save").click()
+    ok = wait_saved(FP + "/json4", lambda e: e["local_obj"].get("historyMaxAge") == 2147483647)
+    record("...and the most it holds is saved from there", bool(ok), [notice(), edit(FP + "/json4")["local_obj"]])
     close_all_tabs()
 
 

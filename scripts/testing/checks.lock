@@ -639,6 +639,7 @@ validate_tag_editor.py	...and the console component itself fills that body
 validate_tag_editor.py	...and the cut is used up by its paste
 validate_tag_editor.py	...and the definition's members survived the save
 validate_tag_editor.py	...and the instance inherits the new parameter
+validate_tag_editor.py	...and the most it holds is saved from there
 validate_tag_editor.py	...and the secondary side bar toggle is pressed and enabled again
 validate_tag_editor.py	...and the secondary side bar toggle reads not pressed, aria-disabled, with the reason in its name
 validate_tag_editor.py	...and the stale write changed nothing
@@ -653,6 +654,7 @@ validate_tag_editor.py	...the tree shows the new name and the open tab followed 
 validate_tag_editor.py	...then the tab is clean
 validate_tag_editor.py	...while every read route (incl. edit, export, model) still works
 validate_tag_editor.py	3000000000 and 4.7 typed as an Int4's value are refused, saying what fits, and saving leaves the value it had
+validate_tag_editor.py	3000000000 typed on the JSON tab for a whole-number property is refused on saving, naming the property and the range, and the tag on the gateway is unchanged
 validate_tag_editor.py	Add alarm adds one and selects it
 validate_tag_editor.py	ArrowDown moves the selection down the rows
 validate_tag_editor.py	ArrowLeft on a child moves back to the parent
@@ -748,6 +750,7 @@ validate_tag_editor.py	a save of a folder nobody else touched answers with the t
 validate_tag_editor.py	a save of an instance's member nobody else touched answers with the tag's signature
 validate_tag_editor.py	a save the gateway could not read back says it was saved and why it could not
 validate_tag_editor.py	a save whose outcome is unknown says so in the gateway's words
+validate_tag_editor.py	a save, a write, a create and an import of a tag property out of its type's range are a 400 naming the property and the range, and leave the tag
 validate_tag_editor.py	a second tag opens in the left pane
 validate_tag_editor.py	a tag rename asked for while a save is under way waits for it: the edit is on the renamed tag and the old one does not come back
 validate_tag_editor.py	a tag rename that lands only after the page reported no answer is followed by the next save, which writes the new path and brings nothing back

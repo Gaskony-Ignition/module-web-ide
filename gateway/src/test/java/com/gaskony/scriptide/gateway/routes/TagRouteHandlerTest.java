@@ -451,6 +451,100 @@ class TagRouteHandlerTest {
         verify(resp).setStatus(HttpServletResponse.SC_BAD_REQUEST);
     }
 
+    private static final String OVER_INT = "3000000000 is too long for a whole number here: "
+        + "the range is -2147483648 to 2147483647";
+
+    @Test
+    @DisplayName("a tag save, from the JSON tab or REST, refuses a property's number its type cannot hold, naming both")
+    void saveRefusesPropertyOutOfRange() throws Exception {
+        String longs = " is too long for a whole number here: the range is -9223372036854775808 to 9223372036854775807";
+        assertThat(savingProperty("\"historyMaxAge\":3000000000")).isEqualTo("historyMaxAge: " + OVER_INT);
+        // The platform reads a property's name whatever its case.
+        assertThat(savingProperty("\"HistoryMaxAge\":3000000000")).isEqualTo("historyMaxAge: " + OVER_INT);
+        assertThat(savingProperty("\"historySampleRate\":4.7")).isEqualTo("historySampleRate: 4.7 is not a whole number, "
+            + "and only those are kept here: the range is -2147483648 to 2147483647");
+        assertThat(savingProperty("\"executionRate\":9223372036854775808"))
+            .isEqualTo("executionRate: 9223372036854775808" + longs);
+        assertThat(savingProperty("\"alarms\":[{\"name\":\"Low\"},{\"name\":\"Hi\",\"bitPosition\":3000000000}]"))
+            .isEqualTo("alarm \"Hi\", bitPosition: " + OVER_INT);
+    }
+
+    /** What a save of this property over tag [default]a is refused with. */
+    private static String savingProperty(String property) throws Exception {
+        HttpServletResponse resp = mock(HttpServletResponse.class);
+        JsonObject body = new JsonObject();
+        body.addProperty("path", "[default]a");
+        body.addProperty("json", "{\"tagType\":\"AtomicTag\",\"dataType\":\"Float8\"," + property + "}");
+        body.addProperty("signature", TagRouteHandler.signature(
+            TagUtilities.jsonToString(TagUtilities.stringToJson(tagOf("Float8")))));
+        JsonObject answer = sendTooLong(mock(GatewayTagManager.class), "Float8", resp, body.toString(),
+            TagRouteHandler::save);
+        verify(resp).setStatus(HttpServletResponse.SC_BAD_REQUEST);
+        return answer.get("error").getAsString();
+    }
+
+    @Test
+    @DisplayName("a write to a tag's or an alarm's property refuses a number its type cannot hold, and a parameter takes it")
+    void writeRefusesPropertyOutOfRange() throws Exception {
+        for (String property : List.of("a.historyMaxAge", "a/Alarms/Hi.bitPosition")) {
+            GatewayTagManager manager = mock(GatewayTagManager.class);
+            HttpServletResponse resp = mock(HttpServletResponse.class);
+            assertThat(sendTooLong(manager, "Float8", resp,
+                "{\"path\":\"[default]" + property + "\",\"value\":3000000000}", TagRouteHandler::write)
+                .get("error").getAsString()).isEqualTo(property.substring(property.indexOf('.') + 1) + ": " + OVER_INT);
+            verify(resp).setStatus(HttpServletResponse.SC_BAD_REQUEST);
+            verify(manager, never()).writeAsync(anyList(), anyList(), any(SecurityContext.class));
+        }
+        GatewayTagManager manager = mock(GatewayTagManager.class);
+        doReturn(CompletableFuture.completedFuture(List.of(QualityCode.Good))).when(manager)
+            .writeAsync(anyList(), anyList(), any(SecurityContext.class));
+        // A parameter that happens to have a property's name.
+        assertThat(sendTooLong(manager, "Float8", mock(HttpServletResponse.class),
+            "{\"path\":\"[default]a/Parameters.historyMaxAge\",\"value\":3000000000}", TagRouteHandler::write)
+            .get("ok").getAsBoolean()).isTrue();
+    }
+
+    private static final String NESTED = "{\"name\":\"f\",\"tagType\":\"Folder\",\"tags\":["
+        + "{\"name\":\"ok\",\"tagType\":\"AtomicTag\"},"
+        + "{\"name\":\"b\",\"tagType\":\"AtomicTag\",\"historyMaxAge\":3000000000}]}";
+
+    @Test
+    @DisplayName("a create refuses a property's number its type cannot hold, in a tag inside a folder too")
+    void createRefusesPropertyOutOfRange() throws Exception {
+        assertThat(making("json", NESTED, TagRouteHandler::create)).isEqualTo("tag \"b\", historyMaxAge: " + OVER_INT);
+    }
+
+    @Test
+    @DisplayName("a JSON import refuses a property's number its type cannot hold, in a tag inside a folder too")
+    void importRefusesPropertyOutOfRange() throws Exception {
+        assertThat(making("content", NESTED, TagRouteHandler::importTags))
+            .isEqualTo("tag \"b\", historyMaxAge: " + OVER_INT);
+    }
+
+    /** What the route refuses this document of new tags with. */
+    private static String making(String key, String document, Route route) throws Exception {
+        HttpServletResponse resp = mock(HttpServletResponse.class);
+        JsonObject body = new JsonObject();
+        body.addProperty("basePath", "[default]");
+        body.addProperty(key, document);
+        JsonObject answer = sendTooLong(mock(GatewayTagManager.class), "Float8", resp, body.toString(), route);
+        verify(resp).setStatus(HttpServletResponse.SC_BAD_REQUEST);
+        return answer.get("error").getAsString();
+    }
+
+    @Test
+    @DisplayName("new tags are judged by what they name: a value with no data type may be a Float8 member's override")
+    void newTagsAreJudgedByWhatTheyName() {
+        String tag = "{\"name\":\"a\",\"tagType\":\"AtomicTag\",";
+        for (String fits : List.of("\"historyMaxAge\":2147483647", "\"executionRate\":3000000000", "\"engHigh\":3000000000.5",
+            "\"custom\":3000000000", "\"historyMaxAge\":{\"bindType\":\"parameter\",\"binding\":\"{x}\"}", "\"value\":7.5",
+            "\"dataType\":\"Float8\",\"value\":7.5", "\"parameters\":{\"p\":{\"value\":7.5}}")) {
+            assertThat(TagRouteHandler.newTagsRangeProblem(TagRouteHandler.parseObject(tag + fits + "}"))).isNull();
+        }
+        assertThat(TagRouteHandler.newTagsRangeProblem(TagRouteHandler.parseObject(
+            tag + "\"dataType\":\"Int4\",\"value\":3000000000}"))).isEqualTo(OVER_INT);
+    }
+
     private static String tagOf(String dataType) {
         return "{\"name\":\"a\",\"tagType\":\"AtomicTag\",\"dataType\":\"" + dataType + "\"}";
     }

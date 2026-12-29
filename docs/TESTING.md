@@ -166,7 +166,7 @@ Beyond that:
 
 To prove a live check can fail, put the old product behaviour back in the source, build, and run the suite: the check
 must fail. Say in the commit which source change was used. No suite or product switch does this. The changes for
-`live-shell`, and two for `live-tag-editor`, are listed below.
+`live-shell`, and five for `live-tag-editor`, are listed below.
 
 `route_probe.py`, the ROUTES check in `deploy_gate.py` and the FRONTEND check only show that a route is mounted or
 the bundle is current. They do not check what a route returns, so they carry no row here except the SPA
@@ -258,6 +258,9 @@ Read as the table above, with `live-tag-editor` as the suite.
 | --- | --- | --- |
 | a write and a save of 3000000000 and of 4.7 to an Int4 are a 400 saying what fits, and leave its value | Gateway, `TagRouteHandler.WHOLE_NUMBERS` with `"Int4", INT8` | not run |
 | 3000000000 and 4.7 typed as an Int4's value are refused, saying what fits, and saving leaves the value it had | `api/tags.ts`, `wholeRange` with `int4: 64n` | not run |
+| a save, a write, a create and an import of a tag property out of its type's range are a 400 naming the property and the range, and leave the tag | Gateway, `TagRouteHandler.WHOLE_PROPERTIES` with `Integer.class, INT8` | not run |
+| 3000000000 typed on the JSON tab for a whole-number property is refused on saving, naming the property and the range, and the tag on the gateway is unchanged | the same | not run |
+| ...and the most it holds is saved from there | Gateway, `TagRouteHandler.WHOLE_PROPERTIES` with `Integer.class, WHOLE_NUMBERS.get("Int2")` | not run |
 
 ## Action inventory
 
@@ -300,15 +303,15 @@ the signed 8.3 and 2027 files.
 | GET /api/tags/browse | Gateway REST | `scripts/testing/validate_tag_editor.py`, browse returns each child with name, hasChildren, objectType, dataType | live-tag-editor, live-release, live-release-2027 |
 | GET /api/tags/config | Gateway REST | `scripts/testing/validate_tag_editor.py`, config of a folder returns its recursive JSON | live-tag-editor, live-release, live-release-2027 |
 | POST /api/tags/read | Gateway REST | `scripts/testing/validate_tag_editor.py`, write then read back an Int4 | live-tag-editor, live-release, live-release-2027 |
-| POST /api/tags/write | Gateway REST | `scripts/testing/validate_tag_editor.py`, write then read back an Int4; a write and a save of a number longer than 64 bits to an Int8 are a 400 saying so, and leave its value; a write and a save of 3000000000 and of 4.7 to an Int4 are a 400 saying what fits, and leave its value; ...and a Float8 takes the same number; unit: TagRouteHandlerTest | live-tag-editor, live-release, live-release-2027 |
-| POST /api/tags/create | Gateway REST | `scripts/testing/validate_tag_editor.py`, each new tag shows in the tree and opens in an editor tab (the New Tag menu items create through this route) | live-tag-editor, live-release, live-release-2027 |
+| POST /api/tags/write | Gateway REST | `scripts/testing/validate_tag_editor.py`, write then read back an Int4; a write and a save of a number longer than 64 bits to an Int8 are a 400 saying so, and leave its value; a write and a save of 3000000000 and of 4.7 to an Int4 are a 400 saying what fits, and leave its value; ...and a Float8 takes the same number; a save, a write, a create and an import of a tag property out of its type's range are a 400 naming the property and the range, and leave the tag; unit: TagRouteHandlerTest | live-tag-editor, live-release, live-release-2027 |
+| POST /api/tags/create | Gateway REST | `scripts/testing/validate_tag_editor.py`, each new tag shows in the tree and opens in an editor tab (the New Tag menu items create through this route); a save, a write, a create and an import of a tag property out of its type's range are a 400 naming the property and the range, and leave the tag; unit: TagRouteHandlerTest | live-tag-editor, live-release, live-release-2027 |
 | POST /api/tags/delete | Gateway REST | `scripts/testing/validate_tag_editor.py`, delete removes several paths in one call | live-tag-editor, live-release, live-release-2027 |
 | GET /api/tags/edit | Gateway REST | `scripts/testing/validate_tag_editor.py`, edit of an atomic tag: local, resolved, 64-hex signature, tagType, not inherited, not a member | live-tag-editor, live-release, live-release-2027 |
-| POST /api/tags/save | Gateway REST | `scripts/testing/validate_tag_editor.py`, save writes the edited properties and returns the new signature; a write and a save of a number longer than 64 bits to an Int8 are a 400 saying so, and leave its value; a write and a save of 3000000000 and of 4.7 to an Int4 are a 400 saying what fits, and leave its value; unit: TagRouteHandlerTest | live-tag-editor, live-release, live-release-2027 |
+| POST /api/tags/save | Gateway REST | `scripts/testing/validate_tag_editor.py`, save writes the edited properties and returns the new signature; a write and a save of a number longer than 64 bits to an Int8 are a 400 saying so, and leave its value; a write and a save of 3000000000 and of 4.7 to an Int4 are a 400 saying what fits, and leave its value; a save, a write, a create and an import of a tag property out of its type's range are a 400 naming the property and the range, and leave the tag; unit: TagRouteHandlerTest | live-tag-editor, live-release, live-release-2027 |
 | POST /api/tags/model | Gateway REST | `scripts/testing/validate_tag_editor.py`, model returns descriptors with name, type, default, allowedValues, category, label | live-tag-editor, live-release, live-release-2027 |
 | POST /api/tags/rename | Gateway REST | `scripts/testing/validate_tag_editor.py`, rename moves the tag to its new name | live-tag-editor, live-release, live-release-2027 |
 | POST /api/tags/move | Gateway REST | `scripts/testing/validate_tag_editor.py`, move relocates the tag: gone from the source, present in the destination; a move of two tags under Abort where one name is taken says so, overwrites nothing and loses neither (the run prints whether the other tag moved) | live-tag-editor, live-release, live-release-2027 |
-| POST /api/tags/import | Gateway REST | `scripts/testing/validate_tag_editor.py`, import of an export recreates it, and re-exporting gives the same configuration (round trip) | live-tag-editor, live-release, live-release-2027 |
+| POST /api/tags/import | Gateway REST | `scripts/testing/validate_tag_editor.py`, import of an export recreates it, and re-exporting gives the same configuration (round trip); a save, a write, a create and an import of a tag property out of its type's range are a 400 naming the property and the range, and leave the tag; unit: TagRouteHandlerTest | live-tag-editor, live-release, live-release-2027 |
 | GET /api/tags/export | Gateway REST | `scripts/testing/validate_tag_editor.py`, export of one folder is its recursive config (not wrapped) | live-tag-editor, live-release, live-release-2027 |
 | GET /api/history | Gateway REST | `scripts/testing/validate_editor_library.py`, history: GET /api/history lists the versions this IDE saved, newest first | live-editor-library, live-release, live-release-2027 |
 | GET /api/history/content | Gateway REST | `scripts/testing/validate_editor_library.py`, history: GET /api/history/content returns the version's exact source | live-editor-library, live-release, live-release-2027 |
@@ -550,6 +553,7 @@ the signed 8.3 and 2027 files.
 | Tag editor: event scripts | Web page | `scripts/testing/validate_tag_editor.py`, saving a valueChanged script: the gateway holds its body, tab-indented | live-tag-editor, live-release, live-release-2027 |
 | Tag editor: UDT parameters (add and remove) | Web page | `scripts/testing/validate_tag_editor.py`, adding a parameter and saving: name, type and value are on the gateway | live-tag-editor, live-release, live-release-2027 |
 | Tag editor: JSON tab edit and save | Web page | `scripts/testing/validate_tag_editor.py`, saving from the JSON tab writes it | live-tag-editor, live-release, live-release-2027 |
+| Tag editor: type a number a property cannot hold on the JSON tab | Web page | `scripts/testing/validate_tag_editor.py`, 3000000000 typed on the JSON tab for a whole-number property is refused on saving, naming the property and the range, and the tag on the gateway is unchanged; ...and the most it holds is saved from there; unit: TagRouteHandlerTest | live-tag-editor, live-release, live-release-2027 |
 | Header: names the gateway and its site label (production style when marked production) | Web page | `scripts/testing/validate_shell.py`, header: names the gateway the gateway itself reports, with no label while none is set | live-shell, live-release, live-release-2027 |
 | Header: environment label and production style from policy.properties | Web page | `scripts/testing/validate_shell.py`, header: shows the site's environment label, in the production style when marked production | live-shell, live-release, live-release-2027 |
 | Run, Run selection, Run file: button titles name the gateway | Web page | `scripts/testing/validate_shell.py`, Run button: its title names the gateway and its label | live-shell, live-release, live-release-2027 |

@@ -2,6 +2,14 @@
 
 All notable changes to this module (Script IDE until 1.28.0). Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [Unreleased]
+
+- A number too large for a whole-number tag property, or a fraction, was stored as another number without a word when it
+  came from the JSON tab or over REST: 3000000000 for `historyMaxAge` was kept as -1294967296. The gateway now refuses it
+  on a save, a write, a create and a JSON import, and names the property and its range, as the Properties form does. The
+  same goes for an alarm's properties. A create or a JSON import also refuses a value its named data type cannot hold.
+  Numbers in an XML import are not checked (GAS-650).
+
 ## [2.1.1] — 2026-12-29
 
 Fixes from the independent review of 2.1.0 (GAS-636).
