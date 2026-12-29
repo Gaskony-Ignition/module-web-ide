@@ -114,6 +114,13 @@ requires `deploy_gate.py` to print PASS before it goes on, runs the suites, and 
 status is 0 only if every suite and the inventory check passed. The suites create the fixtures they destroy and
 clear their own first.
 
+A release run on signed files that were built somewhere else still needs a build of the same commit here first:
+`deploy_gate.py` compares the bundle the gateway serves with `web/build/generated-resources/mounted/index.html`, and
+without one it stops at `FAIL: no local build to compare against`. Check out the commit, run `./gradlew :web:viteBuild`
+(or the whole `./gradlew build`, which builds unsigned when no keystore is set), then copy the signed
+`WebIDE-<version>.modl` and `WebIDE-<version>-ignition2027.modl` into `build/`. The gate's FRONTEND line then names
+the `index-<hash>.js` that the signed file's `web-<version>.jar` carries under `mounted/`.
+
 At 2.1.0 a full run is 16 suites plus the inventory check and records 1011 checks (`validate_flows.py` 28 of them),
 on `inductiveautomation/ignition:8.3.10` with the unsigned 8.3 file and on `inductiveautomation/ignition:2027.2.0-beta4`
 with the unsigned 2027 file: the same check names on both.
