@@ -2,6 +2,7 @@ package com.gaskony.scriptide.gateway.routes;
 
 import com.google.gson.JsonObject;
 import com.inductiveautomation.ignition.common.ImmutableBytes;
+import com.inductiveautomation.ignition.common.resourcecollection.ChangeOperation;
 import com.inductiveautomation.ignition.common.resourcecollection.PushException;
 import com.inductiveautomation.ignition.common.resourcecollection.Resource;
 import com.inductiveautomation.ignition.common.resourcecollection.ResourceId;
@@ -16,6 +17,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 
 import java.io.IOException;
@@ -115,5 +117,24 @@ class ScriptWriteHandlerTest {
 
         verify(resp).setStatus(HttpServletResponse.SC_CONFLICT);
         verify(projectManager, never()).push(any(PushOperation.class));
+    }
+
+    @Test
+    @DisplayName("a text save keeps the hint scope the script has, not the platform's default")
+    void textSaveKeepsTheHintScope() throws IOException, PushException {
+        ResourcePath path = HandlerSupport.decodePath(PATH);
+        Resource held = Mockito.spy(Resource.newBuilder()
+            .setResourceCollectionName(PROJECT).setResourcePath(path)
+            .putData("code.py", "x = 0\n").putAttribute("hintScope", 0).build());
+        Mockito.doReturn(signature("read")).when(held).getResourceSignature();
+        when(projectManager.getResource(PROJECT, path)).thenReturn(Optional.of(held));
+
+        write(signature("read").toString());
+
+        ArgumentCaptor<PushOperation> push = ArgumentCaptor.forClass(PushOperation.class);
+        verify(projectManager).push(push.capture());
+        Resource written = ChangeOperation.getResourceFromChange(
+            (ChangeOperation) push.getValue().getChanges().get(0));
+        assertThat(written.getAttribute("hintScope").map(Object::toString)).contains("0");
     }
 }

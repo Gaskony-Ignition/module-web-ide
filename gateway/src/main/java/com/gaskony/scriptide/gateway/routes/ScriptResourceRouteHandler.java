@@ -613,7 +613,7 @@ public final class ScriptResourceRouteHandler {
                 .setResourceCollectionName(project)
                 .setResourcePath(resourcePath);
             try {
-                applyScriptBody(builder, resourcePath, body.key, body.source, newBytes);
+                applyScriptBody(builder, resourcePath, body.key, body.source, newBytes, null);
             } catch (IllegalArgumentException e) {
                 return HandlerSupport.error(resp, HttpServletResponse.SC_BAD_REQUEST,
                     e.getMessage());
@@ -638,7 +638,7 @@ public final class ScriptResourceRouteHandler {
                 if (WebDevResources.TEXT_DATA_KEY.equals(key) && isWebDevPath(resourcePath)) {
                     applyWebDevText(builder, existing, body.source);
                 } else {
-                    applyScriptBody(builder, resourcePath, key, body.source, newBytes);
+                    applyScriptBody(builder, resourcePath, key, body.source, newBytes, existing);
                 }
             } catch (IllegalArgumentException e) {
                 return HandlerSupport.error(resp, HttpServletResponse.SC_BAD_REQUEST,
@@ -1238,12 +1238,17 @@ public final class ScriptResourceRouteHandler {
      * reason.</p>
      */
     private static void applyScriptBody(ResourceBuilder builder, ResourcePath path,
-                                        String requestedKey, String source, byte[] bytes) {
+                                        String requestedKey, String source, byte[] bytes,
+                                        Resource existing) {
         String typeId = path.getResourceType().typeId();
         if (ScriptResourceTypes.TYPE_SCRIPT_PYTHON.equals(typeId)) {
             // Preserve the resource's existing hint scope on a modify; a new script
-            // gets the platform's own default rather than a guess of ours.
-            ModuleLibrary.ScriptHintScope hintScope = ModuleLibrary.DEFAULT_HINT_SCOPE;
+            // gets the platform's own default rather than a guess of ours. serializeScript
+            // writes the attribute either way, so passing the default on a modify would
+            // put back a setting saved since (read by the platform's own reader).
+            ModuleLibrary.ScriptHintScope hintScope = existing == null
+                ? ModuleLibrary.DEFAULT_HINT_SCOPE
+                : ModuleLibrary.getScope(existing);
             ModuleLibrary.serializeScript(source, hintScope).accept(builder);
             return;
         }
