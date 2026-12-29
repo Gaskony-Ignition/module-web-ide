@@ -12,14 +12,14 @@ All notable changes to this module (Script IDE until 1.28.0). Format follows [Ke
   may override a UDT member of another type (GAS-650).
 - A number sent as text was rounded or dropped where a whole number is kept: "4.7" for an Int4 was stored as 5. It is now
   refused in the same way, and "7" is still taken as 7 (GAS-650).
-- Text that is not a plain whole number was also kept as another number: "1e3" as 1, "0x10" and empty text as 0. For a
-  whole-number tag, property or parameter it is now refused, and the message says it is not a whole number (GAS-650).
+- Text that is not a plain whole number was also kept as another number: "1e3" and "true" as 1, "0x10" and empty text
+  as 0. For a whole-number tag, property or parameter it is now refused, and the message says it is not a whole number (GAS-650).
 - A UDT parameter's data type is now read as the platform reads it, whatever its case. The platform keeps every type but
   Float, String, DateTime and DataSet as a 64-bit whole number, `Double` included, so 4.7 for one is refused where it
   was stored as 4 (GAS-650).
 - The Properties form offered `Long`, `Double` and `Boolean` as UDT parameter types, which the gateway does not have. It
-  now offers String, Integer and Float. A parameter that names another type keeps it, with a note that the gateway
-  treats it as Integer, until you pick one (GAS-650).
+  now offers String, Integer and Float. A parameter that names another type is shown as typed, with a note, and
+  becomes Integer when saved (GAS-650).
 - A UDT parameter with no value, changed to Integer or Float and saved, was stored as 0. It is now saved with no value
   (GAS-650).
 

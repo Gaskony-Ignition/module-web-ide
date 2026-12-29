@@ -576,7 +576,8 @@ class TagRouteHandlerTest {
         String fraction = "\"4.7\" is not a whole number, and only those are kept here: the range is ";
         assertThat(range("{\"dataType\":\"Int4\",\"value\":\"3000000000\"}")).isEqualTo(over);
         assertThat(range("{\"dataType\":\"Int4\",\"value\":\"4.7\"}")).startsWith(fraction);
-        assertThat(range("{\"parameters\":{\"p\":{\"dataType\":\"Integer\",\"value\":\"4.7\"}}}")).startsWith(fraction);
+        assertThat(range("{\"parameters\":{\"p\":{\"dataType\":\"Integer\",\"value\":\"4.7\"}}}"))
+            .startsWith("parameter \"p\": " + fraction);
         assertThat(savingProperty("\"historyMaxAge\":\"3000000000\"")).isEqualTo("historyMaxAge: " + over);
         assertThat(savingProperty("\"historyMaxAge\":\"4.7\"")).startsWith("historyMaxAge: " + fraction);
         String binding = "{\"bindType\":\"parameter\",\"binding\":\"4.7\"}";
@@ -599,6 +600,7 @@ class TagRouteHandlerTest {
      * ""      0        refused
      * " "     0        refused
      * " 7 "   nothing  refused (8.3.0 throws for a property, 8.3.11 drops it)
+     * "true"  1        refused
      * "+7"    7        taken
      * "07"    7        taken
      * "7.0"   7        taken
@@ -607,14 +609,15 @@ class TagRouteHandlerTest {
     @Test
     @DisplayName("text the platform would keep as another number, or drop, is refused as not whole, and the rest is taken")
     void textThePlatformMisreadsIsRefused() throws Exception {
-        for (String misread : List.of("1e3", "0x10", "", " ", " 7 ", "seven")) {
+        for (String misread : List.of("1e3", "0x10", "", " ", " 7 ", "true", "seven")) {
             String said = "\"" + misread + "\" is not a whole number, and only those are kept here: the range is ";
             String text = "\"" + misread + "\"";
             for (String type : List.of("Int1", "Int2", "Int4", "Int8")) {
                 assertThat(range("{\"dataType\":\"" + type + "\",\"value\":" + text + "}")).startsWith(said);
             }
             assertThat(range("{\"dataType\":\"Int4Array\",\"value\":[\"7\"," + text + "]}")).startsWith(said);
-            assertThat(range("{\"parameters\":{\"p\":{\"dataType\":\"Integer\",\"value\":" + text + "}}}")).startsWith(said);
+            assertThat(range("{\"parameters\":{\"p\":{\"dataType\":\"Integer\",\"value\":" + text + "}}}"))
+                .startsWith("parameter \"p\": " + said);
             assertThat(savingProperty("\"historyMaxAge\":" + text)).startsWith("historyMaxAge: " + said);
             assertThat(savingProperty("\"alarms\":[{\"name\":\"Hi\",\"bitPosition\":" + text + "}]"))
                 .startsWith("alarm \"Hi\", bitPosition: " + said);
@@ -634,13 +637,48 @@ class TagRouteHandlerTest {
     void parameterTypesAreReadAsThePlatformDoes() {
         // It has Integer, Float, String, DateTime and DataSet, and takes any other name for Integer.
         for (String whole : List.of("Integer", "integer", "INTEGER", "int4", "Int4", "long", "Double")) {
-            assertThat(parameterRange(whole, "4.7")).startsWith("4.7 is not a whole number");
+            assertThat(parameterRange(whole, "4.7")).startsWith("parameter \"p\": 4.7 is not a whole number");
             assertThat(parameterRange(whole, "9223372036854775808")).contains("is too long for a whole number here");
             assertThat(parameterRange(whole, "3000000000")).isNull();
         }
         for (String other : List.of("Float", "float", "FLOAT", "string")) {
             assertThat(parameterRange(other, "4.7")).isNull();
         }
+    }
+
+    @Test
+    @DisplayName("a refused parameter is named, whichever of them it is")
+    void refusedParameterIsNamed() throws Exception {
+        String parameters = "\"parameters\":{\"good\":{\"dataType\":\"Integer\",\"value\":1},"
+            + "\"bad\":{\"dataType\":\"Integer\",\"value\":4.7}}";
+        String said = "parameter \"bad\": 4.7 is not a whole number";
+        assertThat(savingProperty(parameters)).startsWith(said);
+        assertThat(TagRouteHandler.newTagsRangeProblem("{" + parameters + "}")).startsWith(said);
+    }
+
+    @Test
+    @DisplayName("a text write to a tag whose configuration cannot be read goes on to the platform")
+    void writeGoesOnWhereTheConfigurationCannotBeRead() throws Exception {
+        TagProvider provider = mock(TagProvider.class);
+        doReturn(CompletableFuture.failedFuture(new IllegalStateException("no configuration")))
+            .when(provider).getTagConfigsAsync(anyList(), anyBoolean(), anyBoolean());
+        GatewayTagManager manager = mock(GatewayTagManager.class);
+        when(manager.getTagProvider(anyString())).thenReturn(provider);
+        doReturn(CompletableFuture.completedFuture(List.of(QualityCode.Good))).when(manager)
+            .writeAsync(anyList(), anyList(), any(SecurityContext.class));
+        GatewayContext context = mock(GatewayContext.class);
+        when(context.getTagManager()).thenReturn(manager);
+        RequestContext req = mock(RequestContext.class, RETURNS_DEEP_STUBS);
+        when(req.getRequest()).thenReturn(mock(HttpServletRequest.class));
+        when(req.readBody()).thenReturn("{\"path\":\"[default]a\",\"value\":\"hello\"}");
+
+        JsonObject answer = (JsonObject) new TagRouteHandler(context, () -> null)
+            .write(req, mock(HttpServletResponse.class));
+
+        verify(provider).getTagConfigsAsync(anyList(), anyBoolean(), anyBoolean());
+        assertThat(answer.toString()).contains("\"ok\":true");
+        verify(manager).writeAsync(anyList(),
+            argThat(values -> ((QualifiedValue) values.get(0)).getValue().equals("hello")), any(SecurityContext.class));
     }
 
     private static String parameterRange(String type, String value) {

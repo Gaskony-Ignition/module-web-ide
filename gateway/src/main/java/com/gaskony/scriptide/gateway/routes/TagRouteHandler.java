@@ -254,7 +254,8 @@ public final class TagRouteHandler {
                     }
                 }
             } catch (Exception e) {
-                return failure(resp, "Could not write '" + body.path + "'", e);
+                // With no data type to judge the value by, the write is the platform's to answer.
+                logger.debug("Writing '{}' without checking its range: {}", body.path, e.toString());
             }
         }
         String propertyProblem = writtenPropertyProblem(path, body.value);
@@ -1269,11 +1270,14 @@ public final class TagRouteHandler {
     private static String rangeProblem(JsonObject config, boolean inherited) {
         String problem = valueRangeProblem(config.get("dataType"), config.get("value"), inherited);
         if (problem == null && config.get("parameters") instanceof JsonObject parameters) {
-            for (Map.Entry<String, JsonElement> each : parameters.entrySet()) {
+            for (var entry : parameters.entrySet()) {
                 // entrySet, not asMap: the gateway's own gson-2.8.9 is the one loaded, and it has no asMap.
-                if (problem == null && each.getValue() instanceof JsonObject parameter
+                if (entry.getValue() instanceof JsonObject parameter
                     && isWholeParameter(parameter.get("dataType"), inherited)) {
                     problem = rangeProblem(parameter.get("value"), INT8);
+                    if (problem != null) {
+                        return "parameter \"" + entry.getKey() + "\": " + problem;
+                    }
                 }
             }
         }
