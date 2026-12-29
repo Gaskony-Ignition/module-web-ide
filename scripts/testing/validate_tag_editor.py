@@ -455,13 +455,8 @@ def api_checks():
     record("a save of an instance's member nobody else touched answers with the tag's signature", got == [True, True], text)
     got, text = signed(FP + "/sub", {"documentation": "signed"})
     record("a save of a folder nobody else touched answers with the tag's signature", got == [True, True], text)
-    for value in (43, 44):
-        w = call("POST", "/api/tags/write", {"path": FP + "/a1", "value": value})
-        got, text = signed(FP + "/a1", {"documentation": f"signed at {value}"})
-        if got != [True, True]:
-            break
-    record("a save of a memory tag whose value was written at runtime answers with the tag's signature",
-           ok(w) and got == [True, True], text)
+    # A memory tag whose value was written at runtime: "save writes the edited properties and returns the new
+    # signature" above is that save (a1 is written at runtime before it is read for editing).
 
     # ---- model
     def model(cfg, path=FP + "/a1"):

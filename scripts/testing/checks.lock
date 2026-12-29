@@ -729,7 +729,6 @@ validate_tag_editor.py	a read with no paths is a 400
 validate_tag_editor.py	a save of a UDT definition nobody else touched answers with the tag's signature
 validate_tag_editor.py	a save of a UDT instance nobody else touched answers with the tag's signature
 validate_tag_editor.py	a save of a folder nobody else touched answers with the tag's signature
-validate_tag_editor.py	a save of a memory tag whose value was written at runtime answers with the tag's signature
 validate_tag_editor.py	a save of an instance's member nobody else touched answers with the tag's signature
 validate_tag_editor.py	a save the gateway could not read back says it was saved and why it could not
 validate_tag_editor.py	a save whose outcome is unknown says so in the gateway's words
