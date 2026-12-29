@@ -34,21 +34,28 @@
  * A CLEAN buffer is never kept. It is already on the gateway, byte for byte, and
  * a store full of unmodified copies would push the genuinely unsaved ones out
  * against the quota.
+ *
+ * ## One key per window
+ *
+ * The store is shared by every window on this gateway, and two can have one
+ * script open. Each keeps its drafts under its own keys and clears only those.
+ * A draft of a window that is gone is waiting work, offered for recovery; one
+ * of a window still open is that window's business. Windows find out which are
+ * open by asking on a BroadcastChannel: a closed or crashed one does not
+ * answer, and unlike a timestamp in the store nothing has to expire first.
  */
 
 const PREFIX = 'scriptide.draft.';
+const CHANNEL = 'scriptide.windows';
 
 /**
- * Total bytes of drafts to keep.
- *
- * `localStorage` is around 5 MB per origin and is shared with everything else
- * this app remembers. Oldest drafts are dropped first when the budget is
- * exceeded — the newest edit is the one somebody is still thinking about.
+ * A single buffer above this is not kept: `localStorage` is around 5 million
+ * characters for the origin, and a draft holds its base text as well.
  */
-export const MAX_TOTAL_CHARS = 2_000_000;
-
-/** A single buffer above this is not kept; see {@link MAX_TOTAL_CHARS}. */
 export const MAX_DRAFT_CHARS = 512_000;
+
+/** How long to wait for the other windows to say they are open. One that answers later still counts. */
+export const ANSWER_MS = 300;
 
 export interface Draft {
   /** The document's uri — project, path and data key, as `docUri` builds it. */
@@ -66,22 +73,69 @@ export interface Draft {
   etag: string;
   /** When this draft was written, epoch millis. */
   at: number;
-  /** Left by an earlier session and not yet restored, while its script is open again: see {@link setAside}. */
-  aside?: boolean;
 }
 
-function keyFor(uri: string): string {
-  return PREFIX + uri;
+/** A draft as it was read back. */
+export interface KeptDraft extends Draft {
+  /** Where it is kept. */
+  key: string;
+  /** The window that wrote it. Absent on one written before 2.1.1. */
+  window?: string;
 }
 
-/** Where this draft is kept: under its uri, or under a key of its own once set aside. */
-function keyOf(draft: Draft): string {
-  return draft.aside ? `${keyFor(draft.uri)}#${draft.at}` : keyFor(draft.uri);
+/** What became of a buffer that was to be kept. */
+export interface Kept {
+  /** False when there is unsaved text and no copy of it in the store. */
+  kept: boolean;
+  /** Drafts of windows that are gone, dropped to make room. */
+  dropped: KeptDraft[];
+}
+
+// Not `crypto.randomUUID`: it does not exist on a page served over plain HTTP, as most gateways are.
+const newWindowId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`;
+
+let me = newWindowId();
+/** Other windows known to be open. */
+const open = new Set<string>();
+/**
+ * What this window last did with each buffer. An unchanged one is not written
+ * again: with a full store, two tabs would otherwise push each other out on
+ * every pass.
+ */
+const tried = new Map<string, { text: string; baseText: string; etag: string; kept: boolean }>();
+
+/**
+ * Start as a new window, and answer the others that ask who is open. `onOpen`
+ * is given each other window as it is heard of. Returns what ends it.
+ */
+export function openWindow(onOpen: (window: string) => void): () => void {
+  me = newWindowId();
+  tried.clear();
+  if (typeof BroadcastChannel === 'undefined') return () => {};
+  const channel = new BroadcastChannel(CHANNEL);
+  channel.onmessage = (event: MessageEvent<{ from: string; asking: boolean }>) => {
+    const { from, asking } = event.data;
+    open.add(from);
+    onOpen(from);
+    if (asking) channel.postMessage({ from: me, asking: false });
+  };
+  channel.postMessage({ from: me, asking: true });
+  return () => channel.close();
+}
+
+const keyFor = (uri: string) => `${PREFIX}${uri}#${me}`;
+
+const isWaiting = (draft: KeptDraft) => draft.window === undefined
+  || (draft.window !== me && !open.has(draft.window));
+
+/** Drafts left by windows that are gone, newest first. */
+export function waitingDrafts(): KeptDraft[] {
+  return allDrafts().filter(isWaiting);
 }
 
 /** Every draft currently held, newest first. */
-export function allDrafts(): Draft[] {
-  const out: Draft[] = [];
+export function allDrafts(): KeptDraft[] {
+  const out: KeptDraft[] = [];
   try {
     for (let i = 0; i < window.localStorage.length; i += 1) {
       const key = window.localStorage.key(i);
@@ -89,12 +143,12 @@ export function allDrafts(): Draft[] {
       const raw = window.localStorage.getItem(key);
       if (!raw) continue;
       try {
-        const draft = JSON.parse(raw) as Draft;
+        const draft = JSON.parse(raw) as KeptDraft;
         // Written by a build that may no longer exist: check the shape rather
         // than trusting it, or a renamed field reaches the editor as undefined
         // and the tab opens empty.
         if (typeof draft?.uri === 'string' && typeof draft?.text === 'string') {
-          out.push(draft);
+          out.push({ ...draft, key });
         }
       } catch {
         /* not ours, or half-written — skip it rather than fail the whole read */
@@ -116,87 +170,98 @@ function remove(key: string): void {
 
 /** Forget what an open tab was keeping at `uri` — it was saved, or is no longer at risk. */
 export function dropDraft(uri: string): void {
+  if (read(keyFor(uri)) !== null) roomFreed();
+  tried.delete(uri);
   remove(keyFor(uri));
 }
 
-/** Forget one draft — it was restored, or explicitly discarded. */
-export function forgetDraft(draft: Draft): void {
-  remove(keyOf(draft));
+/** Forget one waiting draft — it was restored, or explicitly discarded. */
+export function forgetDraft(draft: KeptDraft): void {
+  remove(draft.key);
+  roomFreed();
 }
 
-/**
- * Move an earlier session's draft off its script's own key.
- *
- * That key belongs to the tab once the script is open: it is cleared while the
- * tab is clean and overwritten as soon as somebody types, and either would lose
- * the draft that is still waiting to be restored.
- */
-export function setAside(draft: Draft): Draft {
-  if (draft.aside) return draft;
-  const aside = { ...draft, aside: true };
+function read(key: string): string | null {
   try {
-    const kept = window.localStorage.getItem(keyOf(draft));
-    // Removed first: a full store has room for one copy, not two.
-    window.localStorage.removeItem(keyOf(draft));
-    try {
-      window.localStorage.setItem(keyOf(aside), JSON.stringify(aside));
-    } catch {
-      if (kept !== null) window.localStorage.setItem(keyOf(draft), kept);
-      return draft;
-    }
+    return window.localStorage.getItem(key);
   } catch {
-    /* no storage; the list on screen still holds it */
+    return null;
   }
-  return aside;
+}
+
+function write(key: string, value: string): boolean {
+  try {
+    window.localStorage.setItem(key, value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Buffers there was no room for are worth another try. */
+function roomFreed(): void {
+  for (const [uri, last] of tried) if (!last.kept) tried.delete(uri);
 }
 
 /**
- * Record one unsaved buffer.
+ * Record one unsaved buffer, in place of the waiting draft it was restored
+ * from, if any.
  *
  * A no-op for a buffer that matches the gateway: see the note above about not
  * spending the quota on text that is not at risk.
  */
-export function putDraft(draft: Draft): void {
-  if (draft.text === draft.baseText) {
-    dropDraft(draft.uri);
-    return;
+export function putDraft(draft: Draft, replaces?: KeptDraft): Kept {
+  const { uri, text, baseText, etag } = draft;
+  const key = keyFor(uri);
+  if (text === baseText) {
+    dropDraft(uri);
+    return { kept: true, dropped: [] };
   }
-  if (draft.text.length > MAX_DRAFT_CHARS) {
-    // Too big to keep. Dropping any previous draft matters: a stale, smaller
-    // one left behind would be offered later as though it were current.
-    dropDraft(draft.uri);
-    return;
+  const last = tried.get(uri);
+  if (!replaces && last && last.text === text && last.baseText === baseText && last.etag === etag
+    && (!last.kept || read(key) !== null)) {
+    return { kept: last.kept, dropped: [] };
   }
-  try {
-    window.localStorage.setItem(keyFor(draft.uri), JSON.stringify(draft));
-  } catch {
-    // Quota, most likely. Make room and try once more; a draft that silently
-    // failed to save is the exact failure this feature exists to prevent.
-    prune(draft.uri);
-    try {
-      window.localStorage.setItem(keyFor(draft.uri), JSON.stringify(draft));
-    } catch {
-      /* still no room; the buffer is still on screen and still saveable */
-    }
+  if (text.length > MAX_DRAFT_CHARS) {
+    // Dropping any previous draft matters: a stale, smaller one left behind
+    // would be offered later as though it were current.
+    dropDraft(uri);
+    tried.set(uri, { text, baseText, etag, kept: false });
+    return { kept: false, dropped: [] };
   }
+  // Removed first: a full store has room for one copy, not two.
+  const replaced = replaces ? read(replaces.key) : null;
+  if (replaces) remove(replaces.key);
+  const result = writeMakingRoom(key, JSON.stringify({ ...draft, window: me }));
+  if (!result.kept && replaces && replaced !== null) write(replaces.key, replaced);
+  tried.set(uri, { text, baseText, etag, kept: result.kept });
+  return result;
 }
 
 /**
- * Drop oldest drafts until the store is under budget.
- *
- * `keep` is never dropped — it is the draft being written right now, and
- * evicting it to make room for itself would be a loop that always fails.
+ * Write one draft, dropping others until it fits. The browser's own refusal is
+ * the measure of full: this app keeps other things in the same store, so no
+ * count of drafts can say. This window's other drafts go first, oldest first:
+ * their text is still on screen. Waiting ones may be the only copy there is, so
+ * they go last, and are returned. A window still open keeps its own. If nothing
+ * makes enough room, everything goes back.
  */
-export function prune(keep?: string): void {
-  const drafts = allDrafts();
-  let total = drafts.reduce((sum, draft) => sum + draft.text.length, 0);
-  // Oldest first: allDrafts is newest-first, so walk it backwards.
-  for (let i = drafts.length - 1; i >= 0 && total > MAX_TOTAL_CHARS; i -= 1) {
-    const draft = drafts[i];
-    if (draft.uri === keep && !draft.aside) continue;
-    forgetDraft(draft);
-    total -= draft.text.length;
+function writeMakingRoom(key: string, value: string): Kept {
+  if (write(key, value)) return { kept: true, dropped: [] };
+  const oldestFirst = allDrafts().filter((draft) => draft.key !== key).reverse();
+  const removed: Array<{ draft: KeptDraft; value: string }> = [];
+  for (const draft of [...oldestFirst.filter((d) => d.window === me), ...oldestFirst.filter(isWaiting)]) {
+    removed.push({ draft, value: read(draft.key) ?? '' });
+    remove(draft.key);
+    if (!write(key, value)) continue;
+    for (const gone of removed) {
+      const last = tried.get(gone.draft.uri);
+      if (gone.draft.window === me && last) last.kept = false;
+    }
+    return { kept: true, dropped: removed.map((r) => r.draft).filter((d) => d.window !== me) };
   }
+  for (const { draft, value: before } of removed) write(draft.key, before);
+  return { kept: false, dropped: [] };
 }
 
 /**

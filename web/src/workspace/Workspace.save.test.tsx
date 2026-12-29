@@ -96,6 +96,8 @@ vi.mock('../components/NamedQueryTree', () => ({
     </>
   ),
 }));
+/** What the Tags view was told of the last move, or the error it was given. */
+let moveResult: unknown;
 vi.mock('../components/TagTree', () => ({
   default: (props: {
     onOpen: (path: string) => void;
@@ -107,9 +109,19 @@ vi.mock('../components/TagTree', () => ({
       <button
         type="button"
         onClick={() => void props.onMove([{ from: '[default]a', to: '[default]b' }], () => (
-          fetch('/api/tags/rename', { method: 'POST', headers: {}, body: '{}' }).then((r) => r.json())))}
+          fetch('/api/tags/rename', { method: 'POST', headers: {}, body: '{}' }).then((r) => r.json())
+        )).catch((e: unknown) => { moveResult = e; })}
       >
         rename tag
+      </button>
+      <button
+        type="button"
+        onClick={() => props.onMove(
+          [{ from: '[default]c', to: '[default]f/c' }, { from: '[default]a', to: '[default]f/a' }],
+          () => fetch('/api/tags/move?rename', { method: 'POST', headers: {}, body: '{}' }).then((r) => r.json())
+        ).then((r) => { moveResult = r; })}
+      >
+        move tags
       </button>
       <output aria-label="tag tree reads">{props.refreshKey}</output>
     </>
@@ -119,6 +131,7 @@ vi.mock('../components/TagEditor', () => ({
   default: (props: { onChange: (text: string) => void; onSave: () => void }) => (
     <>
       <button type="button" onClick={() => props.onChange('{"name": "a", "value": 2}')}>edit tag</button>
+      <button type="button" onClick={() => props.onChange('{"name": "a", "value": 3}')}>retype tag</button>
       <button type="button" onClick={props.onSave}>save tag</button>
     </>
   ),
@@ -173,6 +186,8 @@ let gateway: {
   inherited: string[];
   sql: string;
   tag: Record<string, unknown>;
+  /** The folder that tag is in. Reading any other path is a 404. */
+  tagFolder: string;
 };
 /** A signature names the path it was given for, so no script's is ever good for another. */
 const signatureOf = (name: string) => (name === 'm' ? gateway.scriptSignature : `${gateway.scriptSignature}@${name}`);
@@ -195,7 +210,9 @@ beforeEach(() => {
     querySignature: 'q1', queryDescription: '', body: 'x = 1\n',
     scriptSignature: 's1', hintScope: 'A', queries: ['q'],
     moreSettings: {}, scripts: ['m'], inherited: [], sql: 'SELECT 1', tag: { name: 'a', value: 1 },
+    tagFolder: '[default]',
   };
+  moveResult = undefined;
   onRead = () => {};
   window.localStorage.clear();
   listings = 0;
@@ -235,6 +252,10 @@ beforeEach(() => {
       return Promise.resolve(json({ project: 'P', mutable: true, scripts }));
     }
     if (url.includes('/api/tags/edit')) {
+      const path = new URL(url, 'http://gateway').searchParams.get('path');
+      if (path !== `${gateway.tagFolder}${String(gateway.tag.name)}`) {
+        return Promise.resolve(json({ error: `No tag at '${path}'` }, 404));
+      }
       const local = JSON.stringify(gateway.tag);
       // As the gateway makes it: a hash of the configuration, so a rename changes it.
       return Promise.resolve(json({ tagType: 'AtomicTag', local, resolved: local, signature: `t:${local}` }));
@@ -1344,13 +1365,13 @@ it('a second conflict waits behind the first', async () => {
 
 describe('a draft from an earlier session', () => {
   const draftKey = (path: string) => `scriptide.draft.P::${path}::code.py`;
-  function givenDraft(over: Record<string, unknown> = {}) {
+  function givenDraft(over: Record<string, unknown> = {}, suffix = '') {
     const draft = {
       project: 'P', path: ENTRY.path, scriptKey: 'code.py', label: 'm',
       text: 'my draft\n', baseText: 'x = 1\n', etag: 's1', at: 1000, ...over,
     };
     const uri = `P::${draft.path}::${draft.scriptKey}`;
-    window.localStorage.setItem(`scriptide.draft.${uri}`, JSON.stringify({ ...draft, uri }));
+    window.localStorage.setItem(`scriptide.draft.${uri}${suffix}`, JSON.stringify({ ...draft, uri }));
   }
   const keptTexts = () => Object.keys(window.localStorage).filter((key) => key.startsWith('scriptide.draft.'))
     .map((key) => (JSON.parse(window.localStorage.getItem(key) ?? '{}') as { text: string }).text);
@@ -1391,9 +1412,90 @@ describe('a draft from an earlier session', () => {
     expect(buffer()).toHaveValue('my draft\n');
     expect(screen.queryByRole('button', { name: 'Restore' })).toBeNull();
     await draftsSettle();
-    // Now the tab's own, under the tab's key, for as long as it is unsaved.
-    expect(Object.keys(window.localStorage)).toContain(draftKey(ENTRY.path));
+    // Now this window's own, under its own key, for as long as it is unsaved.
+    expect(Object.keys(window.localStorage)).not.toContain(draftKey(ENTRY.path));
     expect(keptTexts()).toEqual(['my draft\n']);
+  });
+
+  it('is not one another open window is keeping, which stays through all this one does', async () => {
+    const other = new BroadcastChannel('scriptide.windows');
+    try {
+      other.onmessage = () => other.postMessage({ from: 'w2', asking: false });
+      givenDraft({ window: 'w2' }, '#w2');
+      render(<Workspace session={SESSION} />);
+      fireEvent.click(await screen.findByText('open m'));
+      await screen.findByText('change setting');
+      await draftsSettle();
+      expect(screen.queryByRole('button', { name: 'Restore' })).toBeNull();
+      type('typed here\n');
+      await draftsSettle();
+      expect(keptTexts().sort()).toEqual(['my draft\n', 'typed here\n']);
+      type('x = 1\n');
+      await draftsSettle();
+      expect(keptTexts()).toEqual(['my draft\n']);
+    } finally {
+      other.close();
+    }
+  });
+
+  it('is taken out of the bar when the window keeping it answers late', async () => {
+    const other = new BroadcastChannel('scriptide.windows');
+    try {
+      givenDraft({ window: 'w3' }, '#w3');
+      await start();
+      other.postMessage({ from: 'w3', asking: false });
+      await waitFor(() => expect(screen.queryByRole('button', { name: 'Restore' })).toBeNull());
+      expect(keptTexts()).toEqual(['my draft\n']);
+    } finally {
+      other.close();
+    }
+  });
+
+  it('is written again on focus, should another window have taken this one for closed', async () => {
+    await openScript();
+    type('typed here\n');
+    await draftsSettle();
+    window.localStorage.clear();
+    fireEvent.focus(window);
+    expect(keptTexts()).toEqual(['typed here\n']);
+  });
+
+  it('that this browser has no room for is said, once', async () => {
+    const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('quota'); });
+    try {
+      await openScript();
+      type('typed here\n');
+      await draftsSettle();
+      expect(pageText()).toContain('could not keep a copy of the unsaved text in m');
+      press('Dismiss message');
+      type('typed here too\n');
+      await draftsSettle();
+      expect(pageText()).not.toContain('could not keep a copy');
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('that is dropped to make room is named, and can still be restored', async () => {
+    givenDraft({ path: 'ignition/script-python/n', label: 'n' });
+    const write = Storage.prototype.setItem;
+    const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function full(this: Storage, key, value) {
+      if (this.getItem('scriptide.draft.P::ignition/script-python/n::code.py')) throw new Error('quota');
+      write.call(this, key, value);
+    });
+    try {
+      await start();
+      fireEvent.click(screen.getByText('open m'));
+      await screen.findByText('change setting');
+      type('typed here\n');
+      await draftsSettle();
+      expect(pageText()).toContain('no longer keeps the older unsaved work in n');
+      expect(keptTexts()).toEqual(['typed here\n']);
+      await restore();
+      expect(buffer()).toHaveValue('my draft\n');
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it('is not put over other text typed in that tab, and both are kept', async () => {
@@ -1523,6 +1625,38 @@ describe('what a save says', () => {
     expect(pageText()).not.toContain('m was not saved');
   });
 
+  it('that the text was saved, when somebody\'s text replaced it each time the settings were refused', async () => {
+    await openScript();
+    type('x = 2\n');
+    fireEvent.click(screen.getByText('change setting'));
+    ctrlS();
+    await answer(0, 's2');
+    await waitFor(() => expect(writes).toHaveLength(2));
+    gateway = { ...gateway, scriptSignature: 's9', body: 'theirs 1\n' };
+    await answer(1, undefined, 409);
+    await waitFor(() => expect(writes).toHaveLength(3));
+    gateway = { ...gateway, scriptSignature: 's10', body: 'theirs 2\n' };
+    await answer(2, undefined, 409);
+
+    expect(pageText()).toContain('The text of m was saved, but its settings were not');
+    expect(pageText()).toContain('Also taken from the gateway: the text');
+  });
+
+  it('that a query\'s SQL was saved, when only its settings were refused twice', async () => {
+    await openQueryTab();
+    type('SELECT 2');
+    fireEvent.click(screen.getByText('change query setting'));
+    ctrlS();
+    await answer(0, 'q2');
+    gateway = { ...gateway, querySignature: 'q9', sql: 'theirs 1' };
+    await answer(1, undefined, 409);
+    gateway = { ...gateway, querySignature: 'q10', sql: 'theirs 2' };
+    await answer(2, undefined, 409);
+
+    expect(sent()).toEqual(['sql', 'query-settings', 'query-settings']);
+    expect(pageText()).toContain('The text of q was saved, but its settings were not');
+  });
+
   it('that the settings were not saved, when they were all there was', async () => {
     await openScript();
     fireEvent.click(screen.getByText('change setting'));
@@ -1618,6 +1752,113 @@ describe('a tag renamed from the Tags view', () => {
 
     expect(screen.getByRole('button', { name: 'Close a' })).toBeInTheDocument();
   });
+
+  it('is no conflict when the gateway writes the tag out in another key order', async () => {
+    await openTagTab();
+    press('save tag');
+    // Its own order and spacing, from here on.
+    gateway = { ...gateway, tag: { value: 2, name: 'a' } };
+    await answer(0, signature());
+    press('retype tag');
+    press('rename tag');
+    await waitFor(() => expect(writes).toHaveLength(2));
+    gateway = { ...gateway, tag: { value: 2, name: 'b' } };
+    await answer(1);
+    press('save tag');
+    await waitFor(() => expect(writes).toHaveLength(3));
+    noDialog();
+    expect(writes[2].body).toMatchObject({ path: '[default]b', signature: signature() });
+    expect(JSON.parse(String(writes[2].body.json))).toEqual({ name: 'b', value: 3 });
+  });
+
+  it('asks when somebody else had changed the tag as well', async () => {
+    await openTagTab();
+    press('rename tag');
+    await waitFor(() => expect(writes).toHaveLength(1));
+    gateway = { ...gateway, tag: { name: 'b', value: 9 } };
+    await answer(0);
+    press('save tag');
+    await answer(1, undefined, 409);
+
+    expect(await screen.findByRole('dialog', { name: /b changed on the gateway/ })).toBeInTheDocument();
+    expect(writes[1].body).toMatchObject({ path: '[default]b', signature: 't:{"name":"a","value":1}' });
+    expect(writes).toHaveLength(2);
+  });
+
+  it('is followed at once when it got no answer but landed', async () => {
+    await openTagTab();
+    press('rename tag');
+    await waitFor(() => expect(writes).toHaveLength(1));
+    gateway = { ...gateway, tag: { name: 'b', value: 1 } };
+    await act(async () => { writes[0].answer(new Response('<html>', { status: 502 })); });
+    await settle();
+
+    expect(screen.getByRole('button', { name: /^Close b/ })).toBeInTheDocument();
+    expect(moveResult).toBeUndefined();
+  });
+
+  it('is followed by the next save when it lands only after the page gave up on it', async () => {
+    await openTagTab();
+    press('rename tag');
+    await waitFor(() => expect(writes).toHaveLength(1));
+    await act(async () => { writes[0].answer(new Response('<html>', { status: 502 })); });
+    await settle();
+    expect(moveResult).toBeInstanceOf(Error);
+    expect(screen.getByRole('button', { name: /^Close a/ })).toBeInTheDocument();
+
+    gateway = { ...gateway, tag: { name: 'b', value: 1 } };
+    press('save tag');
+    await answer(1, undefined, 404);
+    await waitFor(() => expect(writes).toHaveLength(3));
+    noDialog();
+    expect(writes[2].body).toMatchObject({ path: '[default]b', signature: signature() });
+    expect(JSON.parse(String(writes[2].body.json))).toEqual({ name: 'b', value: 2 });
+  });
+
+  it('takes along the tab of a tag that moved when another in the same move did not', async () => {
+    await openTagTab();
+    press('move tags');
+    await waitFor(() => expect(writes).toHaveLength(1));
+    gateway = { ...gateway, tagFolder: '[default]f/' };
+    await act(async () => { writes[0].answer(json({ ok: false, results: ['Bad', 'Good'] })); });
+    await settle();
+    expect(moveResult).toEqual({ ok: false, results: ['Bad', 'Good'] });
+
+    press('save tag');
+    await waitFor(() => expect(writes).toHaveLength(2));
+    expect(writes[1].body).toMatchObject({ path: '[default]f/a' });
+  });
+});
+
+it('a tag save answered without a signature is followed by one that does not ask over our own text', async () => {
+  render(<Workspace session={SESSION} />);
+  fireEvent.click(within(await screen.findByRole('navigation', { name: 'Views' }))
+    .getByRole('button', { name: 'Tags' }));
+  fireEvent.click(await screen.findByText('open tag'));
+  fireEvent.click(await screen.findByText('edit tag'));
+  press('save tag');
+  gateway = { ...gateway, tag: { value: 2, name: 'a' } };
+  await answer(0);
+  press('retype tag');
+  press('save tag');
+  await answer(1, undefined, 409);
+  await waitFor(() => expect(writes).toHaveLength(3));
+
+  noDialog();
+  expect(writes[2].body).toMatchObject({ signature: 't:{"value":2,"name":"a"}' });
+  expect(JSON.parse(String(writes[2].body.json))).toEqual({ name: 'a', value: 3 });
+});
+
+it('a query whose SQL was saved and settings were not says so', async () => {
+  await openQueryTab();
+  type('SELECT 2');
+  fireEvent.click(screen.getByText('change query setting'));
+  ctrlS();
+  await answer(0, 'q2');
+  await act(async () => { writes[1].answer(json({ error: 'the disk is full' }, 500)); });
+  await settle();
+
+  expect(pageText()).toContain('The SQL of q was saved. Could not save the settings of q: the disk is full');
 });
 
 describe('a tag save the gateway could not report', () => {

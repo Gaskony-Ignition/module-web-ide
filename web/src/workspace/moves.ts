@@ -31,6 +31,22 @@ export function hasMoved(move: Move, entries: Array<{ path: string; origin: stri
   return !holds(move.from) && holds(move.to);
 }
 
+/** A rename or move of one tag or tag folder. */
+export interface TagMove {
+  from: string;
+  to: string;
+}
+
+/** Where one of these moves takes this document: the tag itself, or something under it. */
+export function tagMoveTarget(moves: TagMove[], doc: OpenDoc): string | null {
+  if (doc.kind !== 'tag') return null;
+  for (const { from, to } of moves) {
+    if (doc.path === from) return to;
+    if (doc.path.startsWith(`${from}/`)) return to + doc.path.slice(from.length);
+  }
+  return null;
+}
+
 /** A document as it is at its new path, or null when it does not move. */
 export type Rekey = (doc: OpenDoc) => OpenDoc | null;
 

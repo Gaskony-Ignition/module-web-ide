@@ -108,11 +108,26 @@ function mergeSettings<T extends object>(base: T, mine: T, theirs: T, side: Side
 }
 
 /**
+ * A document's text as it is compared. A tag's is JSON, and the gateway writes it out in its own key order
+ * and spacing: neither is a change. JSON somebody has half typed is compared as it stands.
+ */
+export function comparable(doc: OpenDoc, text: string): string {
+  if (doc.kind !== 'tag') return text;
+  try {
+    return canonical(JSON.parse(text));
+  } catch {
+    return text;
+  }
+}
+
+/**
  * `ask`: the user asked for the gateway's copy over an unsaved buffer (Reload on a tag). Whether the
  * gateway moved is then beside the point, so any difference in the text is theirs to decide.
  */
-const textPiece = (doc: OpenDoc, theirs: string, ask: boolean) =>
-  piece(ask && doc.text !== doc.baseText ? undefined : doc.baseText, doc.text, theirs);
+function textPiece(doc: OpenDoc, theirs: string, ask: boolean): Piece {
+  const [base, mine, other] = [doc.baseText, doc.text, theirs].map((text) => comparable(doc, text));
+  return piece(ask && mine !== base ? undefined : base, mine, other);
+}
 
 /** Compare a tab with the gateway's copy. */
 export function compare(
