@@ -25,7 +25,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 from wb_common import (PROJECT, PROJECTS_DIR, call, disk_exists, disk_json, disk_read,  # noqa: E402
                        finish, login, open_ide, record, run_script, session_csrf, sh, GATEWAY_URL)
-from playwright.sync_api import sync_playwright  # noqa: E402
+from playwright.sync_api import TimeoutError as PlaywrightTimeoutError, sync_playwright  # noqa: E402
 
 ROOT = "NQ_V"
 NQ_DIR = f"{PROJECTS_DIR}/{PROJECT}/ignition/named-query"
@@ -484,13 +484,18 @@ def settings_moved_on_the_gateway(page, csrf):
         listed = " ".join(dialog.locator("[aria-label='Settings that differ']").all_inner_texts())
     record("named query: the conflict over settings alone names the setting that differs",
            "description" in listed and dialog.get_by_label("Differences").count() == 0, listed)
+    unwritten = None
     if dialog.count():
-        with page.expect_response(lambda r: r.request.method == "POST"
-                                  and "/api/named-queries/settings/" in r.url) as kept:
-            dialog.get_by_role("button", name="Keep mine (overwrite theirs)").click()
-        kept.value.finished()
+        try:
+            with page.expect_response(lambda r: r.request.method == "POST"
+                                      and "/api/named-queries/settings/" in r.url) as kept:
+                dialog.get_by_role("button", name="Keep mine (overwrite theirs)").click()
+            kept.value.finished()
+        except PlaywrightTimeoutError as e:
+            # Recorded below, so the run goes on to the refused-save checks that follow.
+            unwritten = f"Keep mine sent no settings write: {str(e).splitlines()[0]}"
     record("named query: Keep mine on a settings conflict writes the typed settings over the gateway ones",
-           held() == "typed here, not saved", held())
+           unwritten is None and held() == "typed here, not saved", [held(), unwritten] if unwritten else held())
 
     field.fill("typed again, not saved")
     other_writes("written by somebody else again")

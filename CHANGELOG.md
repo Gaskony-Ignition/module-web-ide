@@ -146,6 +146,8 @@ Fixes from the independent review of 2.1.0 (GAS-636).
 - Tests: the tag editor's check that a save of a memory tag written at runtime answers with its signature is gone: the
   older check "save writes the edited properties and returns the new signature" is that same save, and fails first under
   every break of it.
+- Tests: in the named-query suite, Keep mine that sends no settings write is a failed check, not the end of the run, so
+  the refused-save check after it is still reached.
 
 ## [2.1.0] — 2026-12-24
 
