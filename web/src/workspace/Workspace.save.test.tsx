@@ -1862,7 +1862,8 @@ describe('what a save says', () => {
       await answer(1, undefined, 409);
       await answer(2, 's10');
       await later();
-      expect(pageText()).toContain('Also taken from the gateway: the text');
+      // Named: it stays up, and may be read with another tab in front.
+      expect(pageText()).toContain('Saved the settings of m. Also taken from the gateway: the text');
       press('Dismiss message');
       expect(pageText()).not.toContain('Also taken from the gateway');
     } finally {

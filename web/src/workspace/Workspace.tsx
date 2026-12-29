@@ -2563,7 +2563,7 @@ export default function Workspace({ session }: WorkspaceProps) {
         // Keep whatever the form holds NOW and move only its baseline: a setting changed while the
         // save was in flight must stay in the form, and show as unsaved, not be put back.
         updateAttrs((all) => ({ ...all, [uri]: { ...(all[uri] ?? state), base: state.attributes } }));
-        setNotice({ kind: 'info', text: 'Saved settings.' });
+        setNotice({ kind: 'info', text: `Saved the settings of ${doc.label}.` });
         // The tree shows some of these (the Disabled badge) and the listing's signature has moved:
         // re-read it now rather than waiting for the background poll to notice our own write.
         try {
