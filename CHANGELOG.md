@@ -100,6 +100,15 @@ Fixes from the independent review of 2.1.0 (GAS-636).
 - When the text of a script, or the SQL of a query, was saved but its settings were refused, the message said the whole tab
   was not saved. It now says which part was and was not.
 - When a save puts somebody else's text or settings in your tab, the message saying so now stays until you dismiss it.
+- Saving the text of a Project Library script put its **Script Hint Scope** back to the default (Designer), so a scope
+  saved before it, by you or by somebody else, was lost on the next text save. The text is now written with the scope
+  the script has.
+- The message after a settings save said "Saved settings." without naming the script. It now names it, which matters
+  when it also says what was taken from the gateway: that message stays until dismissed.
+- Tests: the flows suite sends **Script Hint Scope** as a number, as the page does (the gateway refuses text, as in
+  2.1.0), builds its "copy which is not there" URLs without `%` formatting, and lets a held request go before it removes
+  the route. The editor-buffer suite expects the gone-script notice to name the tab as **Restore** opened it, and holds
+  the frozen window's channel to the other windows in the page: Chromium ignores a CDP freeze of a page it shows.
 - Tests: no test is skipped. The real-scripts and HTML syntax checks now run over copies held in the repo; the
   queued-save live check marks its save as held when it is sent; the signing rig sends a browser user agent.
 - Tests: `SI_BREAK` is gone from every live suite. It skipped the action or changed the expected value, so it did not show
