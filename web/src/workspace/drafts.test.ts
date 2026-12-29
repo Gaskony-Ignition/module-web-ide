@@ -142,14 +142,25 @@ describe('two windows', () => {
     for (const each of close) each();
     close = [];
   });
+  /** Open as a window. `heard` is the first other window it hears of, and `seen` is all of them. */
+  function openAs(drafts: { openWindow: typeof openWindow }) {
+    const seen: string[] = [];
+    let shut = () => {};
+    const heard = new Promise<string>((resolve) => {
+      shut = drafts.openWindow((window) => {
+        seen.push(window);
+        resolve(window);
+      });
+    });
+    close.push(shut);
+    return { seen, heard, shut };
+  }
   /** The module as another window loads it, over the same store. */
   async function anotherWindow() {
     vi.resetModules();
     const other = await import('./drafts');
-    close.push(other.openWindow(() => {}));
-    return other;
+    return { ...other, ...openAs(other) };
   }
-  const heard = () => new Promise((r) => setTimeout(r, 50));
 
   it('keep a draft each of one script, and clear only their own', async () => {
     const other = await anotherWindow();
@@ -164,12 +175,11 @@ describe('two windows', () => {
   it('are offered nothing of each other\'s while both are open', async () => {
     const other = await anotherWindow();
     other.putDraft(draft());
-    const seen: string[] = [];
-    close.push(openWindow((window) => seen.push(window)));
+    const here = openAs({ openWindow });
     putDraft(draft({ text: 'typed here' }));
-    await heard();
+    await Promise.all([here.heard, other.heard]);
 
-    expect(seen).toEqual([allDrafts().find((d) => d.text === 'x = 2')?.window]);
+    expect(here.seen).toEqual([allDrafts().find((d) => d.text === 'x = 2')?.window]);
     expect(waitingDrafts()).toEqual([]);
     expect(other.waitingDrafts()).toEqual([]);
   });
@@ -177,9 +187,13 @@ describe('two windows', () => {
   it('leave what the closed one kept to the next to open', async () => {
     const other = await anotherWindow();
     other.putDraft(draft());
-    close.pop()?.();
-    close.push(openWindow(() => {}));
-    await heard();
+    // Opened after it, so asked after it: once this one has answered, the closed one would have.
+    const third = await anotherWindow();
+    third.putDraft(draft({ uri: 'third' }));
+    other.shut();
+    const here = openAs({ openWindow });
+    await here.heard;
+    expect(here.seen).toEqual([allDrafts().find((d) => d.uri === 'third')?.window]);
     expect(waitingDrafts().map((d) => d.text)).toEqual(['x = 2']);
   });
 });
