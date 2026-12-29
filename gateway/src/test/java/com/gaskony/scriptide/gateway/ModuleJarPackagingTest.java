@@ -47,7 +47,9 @@ class ModuleJarPackagingTest {
         "org/eclipse/jetty/",
         "jakarta/servlet/",
         "org/slf4j/",
-        "com/inductiveautomation/"
+        "com/inductiveautomation/",
+        // The gateway's own Gson is the one loaded (gradle/libs.versions.toml); a shipped copy serves nothing.
+        "com/google/gson/"
     );
 
     private static Path builtModl() {

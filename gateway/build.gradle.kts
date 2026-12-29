@@ -115,7 +115,7 @@ tasks.test {
 // A separate task so it depends on the module build and cannot skip silently.
 val verifyPackaging by tasks.registering(Test::class) {
     group = "verification"
-    description = "Checks the built .modl ships no Jython, Jetty, servlet API or SLF4J"
+    description = "Checks the built .modl ships no Jython, Jetty, servlet API, SLF4J or Gson"
     testClassesDirs = sourceSets.test.get().output.classesDirs
     classpath = sourceSets.test.get().runtimeClasspath
     useJUnitPlatform()
