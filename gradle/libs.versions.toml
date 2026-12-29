@@ -1,12 +1,14 @@
 [versions]
 ignition = "8.3.0"
 
-# Shipped via modlImplementation at latest stable rather than binding to the
-# gateway's bundled gson-2.8.9. Verified for this estate on 30/07/2026: the SDK
-# jars contain ZERO com/google/gson references (IA use a shaded fork), and the
-# default dataroutes ResponseRenderer is Object::toString, so no Gson type ever
-# crosses an SDK boundary. See gateway/build.gradle.kts for the full rationale.
-gson = "2.15.0"
+# BOUNDARY LIBRARY: compileOnly, pinned to the platform, never shipped. On the gateway
+# com.google.gson resolves to Ignition's own copy, not a module's: 8.3.10 has
+# lib/core/{common,gateway}/gson-2.8.9.jar, and 2027.2.0-beta5 gson-2.8.9 (gateway) and
+# gson-2.10.1 (common). A JsonObject.asMap() compiled against a shipped 2.15 threw
+# NoSuchMethodError on 8.3.10 (29/12/2026), so compiling against 2.8.9, the lowest of
+# the two platforms, makes any newer API a compile error. No Gson type crosses an SDK
+# boundary (verified 30/07/2026), so nothing else binds this module to a version.
+gson = "2.8.9"
 
 # JGit, for READING a project's git status. Core only — deliberately NOT
 # org.eclipse.jgit.ssh.apache, which the sibling git module ships: this module
