@@ -525,7 +525,7 @@ def checks(context, page, frames, csrf, project):
                       if o not in (held_scope(), wanted))
         with page.expect_response(lambda r: r.request.method == "GET" and "/api/scripts/attributes/" in r.url
                                   and "moved" in r.url) as read:
-            other_writes("attributes", "moved", lambda now: {"attributes": {**now, "hintScope": theirs}})
+            other_writes("attributes", "moved", lambda now: {"attributes": {**now, "hintScope": int(theirs)}})
             page.evaluate("window.dispatchEvent(new Event('focus'))")   # the watch looks now, not in 20 s
         read.value.finished()
         page.evaluate("new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))")
@@ -555,7 +555,7 @@ def checks(context, page, frames, csrf, project):
         theirs = next(o for o in field.locator("option").evaluate_all("els => els.map(e => e.value)")
                       if o not in (held_scope(), wanted))
         edit(page, "w = 'mine'", "reload")
-        other_writes("attributes", "reload", lambda now: {"attributes": {**now, "hintScope": theirs}})
+        other_writes("attributes", "reload", lambda now: {"attributes": {**now, "hintScope": int(theirs)}})
         other_writes("content", "reload", lambda _now: {"source": "w = 'theirs'\n"})
         page.keyboard.press("Control+s")
         dialog.wait_for()
@@ -688,7 +688,7 @@ def checks(context, page, frames, csrf, project):
         field.wait_for(timeout=15000)
         theirs = another_scope(field.input_value())
         edit(page, "m = 'mine'", "mixtext")
-        other_writes("attributes", "mixtext", lambda now: {"attributes": {**now, "hintScope": theirs}})
+        other_writes("attributes", "mixtext", lambda now: {"attributes": {**now, "hintScope": int(theirs)}})
         save_leaf("mixtext")
         until(page, lambda: dialog.count() == 1 or (disk(project, rel("mixtext")) == "m = 'mine'" and dirty.count() == 0), 20)
         scope = api(other, "GET", script_url("attributes", "mixtext"))["json"]["attributes"].get("hintScope")
@@ -705,7 +705,7 @@ def checks(context, page, frames, csrf, project):
         field.wait_for(timeout=15000)
         theirs = another_scope(field.input_value())
         edit(page, "m = 'mine'", "mixkeep")
-        other_writes("attributes", "mixkeep", lambda now: {"attributes": {**now, "hintScope": theirs}})
+        other_writes("attributes", "mixkeep", lambda now: {"attributes": {**now, "hintScope": int(theirs)}})
         other_writes("content", "mixkeep", lambda _now: {"source": "m = 'theirs'"})
         save_leaf("mixkeep")
         dialog.wait_for()
@@ -747,7 +747,7 @@ def checks(context, page, frames, csrf, project):
         held_scope, wanted = open_with_new_setting("over")
         field = page.locator(".config-strip select").first
         theirs = another_scope(held_scope(), wanted)
-        other_writes("attributes", "over", lambda now: {"attributes": {**now, "hintScope": theirs}})
+        other_writes("attributes", "over", lambda now: {"attributes": {**now, "hintScope": int(theirs)}})
         save_leaf("over")
         until(page, lambda: dialog.count() == 1, 20)
         listed = " ".join(dialog.locator("[aria-label='Settings that differ']").all_inner_texts())
@@ -826,11 +826,12 @@ def checks(context, page, frames, csrf, project):
         close_leaf("gone")
 
     with section("a write that names a copy which is not there"):
-        nowhere = f"api/named-queries/%s/{up.quote(f'{NQ}/nowhere', safe='')}?project={up.quote(project)}"
+        def nowhere(route):
+            return f"api/named-queries/{route}/{up.quote(f'{NQ}/nowhere', safe='')}?project={up.quote(project)}"
         signed = {"If-Match": etag}
         answers = [api(other, "POST", script_url("content", "nowhere"), {"source": "n = 1", "baseSignature": etag}, csrf, signed),
-                   api(other, "POST", nowhere % "content", {"sql": "SELECT 1", "baseSignature": etag}, csrf, signed),
-                   api(other, "POST", nowhere % "settings", {"settings": {"description": "n"}, "baseSignature": etag}, csrf, signed)]
+                   api(other, "POST", nowhere("content"), {"sql": "SELECT 1", "baseSignature": etag}, csrf, signed),
+                   api(other, "POST", nowhere("settings"), {"settings": {"description": "n"}, "baseSignature": etag}, csrf, signed)]
         made = [on_disk("nowhere"), docker("exec", CONTAINER, "test", "-e",
                                            f"{PROJECTS}/{project}/ignition/named-query/{NQ}/nowhere").returncode == 0]
         record("a script, a query's SQL and a query's settings written with a signature where nothing exists answer 404 and create nothing",
@@ -1025,9 +1026,13 @@ def checks(context, page, frames, csrf, project):
         # then write what the form holds, not conflict on the old signature and put the gateway's values back.
         timer_res = f"ignition/timer/{TIMER}/resource.json"
 
+        holding = []
+
         def slow(route):
+            holding.append(route)
             page.wait_for_timeout(1500)
             route.continue_()
+            holding.remove(route)
         page.route("**/api/scripts/attributes/**", slow)
         try:
             en.check()
@@ -1039,6 +1044,9 @@ def checks(context, page, frames, csrf, project):
             until(page, lambda: '"enabled": true' in disk(project, timer_res), 15)
             wrote = until(page, lambda: re.search(r'"enabled"\s*:\s*false', disk(project, timer_res)) is not None, 20)
         finally:
+            # A request still held when the route goes is continued by Playwright itself, and the handler's
+            # own continue then raises "Route is already handled": let the ones in hand go first.
+            until(page, lambda: not holding, 10)
             page.unroute("**/api/scripts/attributes/**")
         record("a settings save started while another is on the wire waits for it, then writes the form as it is",
                bool(wrote) and not en.is_checked(), [disk(project, timer_res)[-80:], en.is_checked()])
