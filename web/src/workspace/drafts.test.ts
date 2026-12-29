@@ -4,6 +4,7 @@ import {
   draftState,
   dropDraft,
   forgetDraft,
+  keepDrafts,
   MAX_DRAFT_CHARS,
   openWindow,
   putDraft,
@@ -225,15 +226,21 @@ describe('a store with no room', () => {
 
   it('does not push two tabs out for each other on every pass, and tries again when there is room', () => {
     room = 2500;
-    putDraft(wide('a', 1));
-    putDraft(wide('b', 2));
-    expect(uris()).toEqual(['b']);
-    expect(putDraft(wide('a', 3)).kept).toBe(false);
-    expect(putDraft(wide('b', 3)).kept).toBe(true);
-    expect(uris()).toEqual(['b']);
+    const pass = (...tabs: Draft[]) => {
+      const { unkept, newlyUnkept } = keepDrafts(tabs, []);
+      return { unkept: unkept.map((tab) => tab.uri), newlyUnkept };
+    };
+    pass(wide('a', 1));
+    expect(pass(wide('a', 2), wide('b', 2))).toEqual({ unkept: ['a'], newlyUnkept: true });
+    expect(pass(wide('a', 3), wide('b', 3))).toEqual({ unkept: ['a'], newlyUnkept: false });
+    // Not even written again: which draft is oldest decides which goes first.
+    expect(allDrafts().map((d) => [d.uri, d.at])).toEqual([['b', 2]]);
 
-    dropDraft('b');
-    expect(putDraft(wide('a', 4)).kept).toBe(true);
+    // The tab opened later gives up its copy, and the other has the room in the same pass.
+    expect(pass(wide('a', 4), { ...wide('b', 4), text: 'b'.repeat(1000) })).toEqual({ unkept: [], newlyUnkept: false });
+    expect(uris()).toEqual(['a']);
+    // Once it had a copy, losing it is news again.
+    expect(pass(wide('a', 5), wide('b', 5))).toEqual({ unkept: ['a'], newlyUnkept: true });
   });
 
   it('holds a restored draft in place of the one it came from, or leaves that one', () => {

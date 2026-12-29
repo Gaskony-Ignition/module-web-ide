@@ -99,12 +99,9 @@ import {
   MAX_DRAFT_CHARS,
   dropDraft,
   forgetDraft,
-  isKept,
-  isStored,
+  keepDrafts,
   openWindow,
-  putDraft,
   waitingDrafts,
-  type Kept,
   type KeptDraft,
 } from './drafts';
 import {
@@ -265,10 +262,9 @@ function renamedTagJson(text: string, from: string, to: string): string {
   }
 }
 
-/** Keep a script tab's unsaved text in this browser, in place of the waiting draft it came from. */
-function keepDraft({ uri, project, path, scriptKey, label, text, baseText, etag }: OpenDoc, replaces?: KeptDraft): Kept {
-  return putDraft({ uri, project, path, scriptKey, label, text, baseText, etag, at: Date.now() }, replaces);
-}
+/** What this browser keeps of a script tab. */
+const draftOf = ({ uri, project, path, scriptKey, label, text, baseText, etag }: OpenDoc) => (
+  { uri, project, path, scriptKey, label, text, baseText, etag, at: Date.now() });
 
 /** How long a success or note stays up. Errors are not on a timer. */
 const NOTICE_TIMEOUT_MS = 8000;
@@ -777,12 +773,9 @@ export default function Workspace({ session }: WorkspaceProps) {
     };
   }, []);
 
-  /** Waiting drafts dropped for want of room, to tell the user of; and the tabs they were told have no copy. */
-  const droppedRef = useRef<KeptDraft[]>([]);
-  const toldRef = useRef<string[]>([]);
-
   /**
-   * Keep every dirty script buffer, so a closed tab is not lost work.
+   * Keep every dirty script buffer, so a closed tab is not lost work. Returns
+   * what there is to tell the user of it, or ''.
    *
    * Debounced rather than written per keystroke: this is `localStorage`, which
    * is synchronous and on the main thread, and a write per character in a
@@ -792,52 +785,30 @@ export default function Workspace({ session }: WorkspaceProps) {
    * draft does not carry, so a recovered query would come back with its SQL and
    * somebody else's connection — a half-restore that looks whole.
    */
-  const keepTabs = useCallback(() => {
-    let waiting = recoverable;
-    // Text at risk. A new script is dirty with nothing typed, and has none.
-    const unsaved = (doc: OpenDoc) => doc.text !== doc.baseText;
-    // The tabs that give up their copy go first, so the others can have the room.
-    const needsRoom = (doc: OpenDoc) => unsaved(doc) && doc.text.length <= MAX_DRAFT_CHARS;
+  const storeTabs = useCallback(() => {
     const scripts = docsRef.current.filter((doc) => doc.kind === 'script');
-    for (const doc of [...scripts.filter((d) => !needsRoom(d)), ...scripts.filter(needsRoom)]) {
-      // A waiting draft stays in the bar until it is restored or discarded, unless a tab already shows its text.
-      const same = waiting.find((draft) => draft.uri === doc.uri && draft.text === doc.text);
-      let kept = true;
-      if (isDirty(doc)) {
-        const result = keepDraft(doc, same);
-        kept = result.kept;
-        droppedRef.current.push(...result.dropped);
-      } else {
-        // Saved, or edited back to what the gateway holds. Either way it is
-        // no longer at risk and must not be offered as recovered work.
-        dropDraft(doc.uri);
-        if (same) forgetDraft(same);
-      }
-      if (same && kept) waiting = waiting.filter((draft) => draft !== same);
-    }
-    if (waiting !== recoverable) setRecoverable(waiting);
-
-    // Asked once every tab has had its turn: keeping a later one can drop an earlier one's copy.
-    const shows = (doc: OpenDoc) => (draft: KeptDraft) => draft.uri === doc.uri && draft.text === doc.text;
-    const unkept = scripts.filter((doc) => unsaved(doc) && !isKept(doc.uri)
-      && !waiting.some((draft) => shows(doc)(draft) && isStored(draft))).map((doc) => doc.label);
+    // A waiting draft stays in the bar until it is restored or discarded, unless a tab already shows its text.
+    const { settled, dropped, unkept, newlyUnkept } = keepDrafts(scripts.map(draftOf), recoverable);
+    if (settled.length > 0) setRecoverable((all) => all.filter((draft) => !settled.includes(draft)));
     // The bar lists the drafts of one project at a time.
-    const dropped = droppedRef.current.filter((draft) => !docsRef.current.some((doc) => shows(doc)(draft)))
+    const gone = dropped.filter((draft) => !scripts.some((doc) => doc.uri === draft.uri && doc.text === draft.text))
       .map((draft) => (draft.project === project ? draft.label : `${draft.label} (project ${draft.project})`));
-    droppedRef.current = [];
-    if (dropped.length > 0 || unkept.some((label) => !toldRef.current.includes(label))) {
-      const text = [
-        unkept.length > 0 && `This browser could not keep a copy of the unsaved text in ${unkept.join(', ')}: its `
-          + `storage is full or blocked, or the text is over ${MAX_DRAFT_CHARS.toLocaleString('en-AU')} characters. `
-          + 'If this window closes, that text is lost. Save it.',
-        // They are still in the bar's list, which is all that is left of them.
-        dropped.length > 0 && 'To make room, this browser no longer keeps the older unsaved work in '
-          + `${dropped.join(', ')}. Restore it before this window closes, or it is lost.`,
-      ].filter(Boolean).join(' ');
-      setNotice({ kind: 'error', text });
-    }
-    toldRef.current = unkept;
+    if (gone.length === 0 && !newlyUnkept) return '';
+    return [
+      unkept.length > 0 && `This browser could not keep a copy of the unsaved text in ${
+        unkept.map((tab) => tab.label).join(', ')}: its `
+        + `storage is full or blocked, or the text is over ${MAX_DRAFT_CHARS.toLocaleString('en-AU')} characters. `
+        + 'If this window closes, that text is lost. Save it.',
+      // They are still in the bar's list, which is all that is left of them.
+      gone.length > 0 && 'To make room, this browser no longer keeps the older unsaved work in '
+        + `${gone.join(', ')}. Restore it before this window closes, or it is lost.`,
+    ].filter(Boolean).join(' ');
   }, [project, recoverable]);
+
+  const keepTabs = useCallback(() => {
+    const text = storeTabs();
+    if (text) setNotice({ kind: 'error', text });
+  }, [storeTabs]);
 
   useEffect(() => {
     const timer = window.setTimeout(keepTabs, 800);
@@ -1559,6 +1530,7 @@ export default function Workspace({ session }: WorkspaceProps) {
     }
     const absent: string[] = [];
     const busy: string[] = [];
+    const stored: string[] = [];
     for (const draft of myDrafts) {
       // A Web Dev endpoint is listed once and holds several scripts.
       const entry = scripts.find((candidate) => candidate.path === draft.path
@@ -1582,24 +1554,20 @@ export default function Workspace({ session }: WorkspaceProps) {
         ? { ...open, text: draft.text }
         : { ...open, text: draft.text, baseText: draft.baseText, etag: draft.etag };
       updateDocs((all) => all.map((doc) => (doc.uri === draft.uri ? restored : doc)));
-      if (isDirty(restored)) {
-        const { kept, dropped } = keepDraft(restored, draft);
-        droppedRef.current.push(...dropped);
-        // The waiting copy, if there still is one, stays. If not, `keepTabs` says the text has no copy.
-        if (!kept) continue;
-      } else forgetDraft(draft);
-      setRecoverable((current) => current.filter((d) => d !== draft));
+      // Now, not at the next pause in typing: text typed first would no longer match the waiting copy.
+      stored.push(storeTabs());
     }
     const said = [
+      ...stored,
       absent.length > 0 && `Not on the gateway: ${absent.join(', ')} — never saved there, or renamed or deleted `
         + 'since. The text is open here as a new script, not saved. Saving it creates it.',
       busy.length > 0 && `Not restored: ${busy.join(', ')} — the open tab holds other unsaved text. Save or `
         + 'close it, then press Restore again.',
     ].filter(Boolean);
     if (said.length > 0) setNotice({ kind: 'error', text: said.join(' ') });
-  }, [myDrafts, openScript, project, selectDoc, updateDocs]);
+  }, [myDrafts, openScript, project, selectDoc, storeTabs, updateDocs]);
 
-  const closeDoc = useCallback((uri: string) => {
+  const closeDoc= useCallback((uri: string) => {
     const doc = docsRef.current.find((d) => d.uri === uri);
     if (doc && hasUnsaved(doc, attrsRef.current[uri])) {
       setPendingClose(doc);

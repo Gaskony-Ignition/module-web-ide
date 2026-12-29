@@ -85,10 +85,22 @@ export interface KeptDraft extends Draft {
 
 /** What became of a buffer that was to be kept. */
 export interface Kept {
-  /** False when there is unsaved text and no copy of it in the store. */
+  /** False when it is unsaved text the store did not take. */
   kept: boolean;
   /** Drafts of windows that are gone, dropped to make room. */
   dropped: KeptDraft[];
+}
+
+/** What became of every open tab's text. */
+export interface KeptTabs {
+  /** Waiting drafts whose text a tab now holds, and which are gone from the store. */
+  settled: KeptDraft[];
+  /** Drafts of windows that are gone, dropped to make room. */
+  dropped: KeptDraft[];
+  /** Tabs with unsaved text the store holds no copy of. */
+  unkept: Draft[];
+  /** Whether one of those had a copy, or nothing unsaved, the last time. */
+  newlyUnkept: boolean;
 }
 
 // Not `crypto.randomUUID`: it does not exist on a page served over plain HTTP, as most gateways are.
@@ -98,11 +110,11 @@ let me = newWindowId();
 /** Other windows known to be open. */
 const open = new Set<string>();
 /**
- * What this window last did with each buffer. An unchanged one is not written
- * again: with a full store, two tabs would otherwise push each other out on
- * every pass.
+ * The text of each tab the store held no copy of after the last pass. That text
+ * is written again only if there is room as it is: with a full store, two tabs
+ * would otherwise push each other out on every pass.
  */
-const tried = new Map<string, { text: string; baseText: string; etag: string; kept: boolean }>();
+let refused = new Map<string, string>();
 
 /**
  * Start as a new window, and answer the others that ask who is open. `onOpen`
@@ -110,7 +122,7 @@ const tried = new Map<string, { text: string; baseText: string; etag: string; ke
  */
 export function openWindow(onOpen: (window: string) => void): () => void {
   me = newWindowId();
-  tried.clear();
+  refused = new Map();
   if (typeof BroadcastChannel === 'undefined') return () => {};
   let channel: BroadcastChannel;
   try {
@@ -139,17 +151,6 @@ export function waitingDrafts(): KeptDraft[] {
   return allDrafts().filter(isWaiting);
 }
 
-/** Whether the store still holds this draft. */
-export function isStored(draft: KeptDraft): boolean {
-  return read(draft.key) !== null;
-}
-
-/** False for a buffer this window has no copy of: refused, or dropped since to make room for another. */
-export function isKept(uri: string): boolean {
-  // One with no entry is waiting for another try since `roomFreed`.
-  return tried.get(uri)?.kept === true;
-}
-
 /** Every draft currently held, newest first. */
 export function allDrafts(): KeptDraft[] {
   const out: KeptDraft[] = [];
@@ -157,24 +158,26 @@ export function allDrafts(): KeptDraft[] {
     for (let i = 0; i < window.localStorage.length; i += 1) {
       const key = window.localStorage.key(i);
       if (!key || !key.startsWith(PREFIX)) continue;
-      const raw = window.localStorage.getItem(key);
-      if (!raw) continue;
-      try {
-        const draft = JSON.parse(raw) as KeptDraft;
-        // Written by a build that may no longer exist: check the shape rather
-        // than trusting it, or a renamed field reaches the editor as undefined
-        // and the tab opens empty.
-        if (typeof draft?.uri === 'string' && typeof draft?.text === 'string') {
-          out.push({ ...draft, key });
-        }
-      } catch {
-        /* not ours, or half-written — skip it rather than fail the whole read */
-      }
+      const draft = readDraft(key);
+      if (draft) out.push(draft);
     }
   } catch {
     return [];
   }
   return out.sort((a, b) => (b.at ?? 0) - (a.at ?? 0));
+}
+
+function readDraft(key: string): KeptDraft | null {
+  try {
+    const draft = JSON.parse(read(key) ?? 'null') as KeptDraft | null;
+    // Written by a build that may no longer exist: check the shape rather
+    // than trusting it, or a renamed field reaches the editor as undefined
+    // and the tab opens empty.
+    return typeof draft?.uri === 'string' && typeof draft.text === 'string' ? { ...draft, key } : null;
+  } catch {
+    // Not ours, or half-written — skip it rather than fail the whole read.
+    return null;
+  }
 }
 
 function remove(key: string): void {
@@ -187,15 +190,12 @@ function remove(key: string): void {
 
 /** Forget what an open tab was keeping at `uri` — it was saved, or is no longer at risk. */
 export function dropDraft(uri: string): void {
-  if (read(keyFor(uri)) !== null) roomFreed();
-  tried.delete(uri);
   remove(keyFor(uri));
 }
 
-/** Forget one waiting draft — it was restored, or explicitly discarded. */
+/** Forget one waiting draft — it was explicitly discarded. */
 export function forgetDraft(draft: KeptDraft): void {
   remove(draft.key);
-  roomFreed();
 }
 
 function read(key: string): string | null {
@@ -215,43 +215,60 @@ function write(key: string, value: string): boolean {
   }
 }
 
-/** Buffers there was no room for are worth another try. */
-function roomFreed(): void {
-  for (const [uri, last] of tried) if (!last.kept) tried.delete(uri);
+const needsRoom = ({ text, baseText }: Draft) => text !== baseText && text.length <= MAX_DRAFT_CHARS;
+
+/**
+ * Keep the unsaved text of every open tab, given the drafts still waiting for
+ * recovery. One whose text a tab holds becomes that tab's own.
+ *
+ * What has a copy is read from the store at the end, not noted on the way:
+ * keeping one tab can drop another's, and so can another window.
+ */
+export function keepDrafts(tabs: Draft[], waiting: KeptDraft[]): KeptTabs {
+  const settled: KeptDraft[] = [];
+  const dropped: KeptDraft[] = [];
+  // The tabs that give up their copy go first, so the others can have the room.
+  for (const tab of [...tabs.filter((t) => !needsRoom(t)), ...tabs.filter(needsRoom)]) {
+    const same = waiting.find((draft) => draft.uri === tab.uri && draft.text === tab.text);
+    const result = putDraft(tab, same);
+    dropped.push(...result.dropped);
+    if (same && result.kept) settled.push(same);
+  }
+  const held = allDrafts().filter((draft) => draft.window === me || isWaiting(draft));
+  const unkept = tabs.filter((tab) => tab.text !== tab.baseText
+    && !held.some((draft) => draft.uri === tab.uri && draft.text === tab.text));
+  const newlyUnkept = unkept.some((tab) => !refused.has(tab.uri));
+  refused = new Map(unkept.map((tab) => [tab.uri, tab.text]));
+  return { settled, dropped, unkept, newlyUnkept };
 }
 
 /**
  * Record one unsaved buffer, in place of the waiting draft it was restored
  * from, if any.
  *
- * A no-op for a buffer that matches the gateway: see the note above about not
- * spending the quota on text that is not at risk.
+ * A buffer that matches the gateway gives up its copy: see the note above about
+ * not spending the quota on text that is not at risk. So does one too long to
+ * keep, or its older, shorter copy would be offered later as though current.
  */
 export function putDraft(draft: Draft, replaces?: KeptDraft): Kept {
   const { uri, text, baseText, etag } = draft;
   const key = keyFor(uri);
-  if (text === baseText) {
+  if (!needsRoom(draft)) {
+    const kept = text === baseText;
     dropDraft(uri);
+    if (kept && replaces) remove(replaces.key);
+    return { kept, dropped: [] };
+  }
+  const mine = readDraft(key);
+  if (!replaces && mine?.text === text && mine.baseText === baseText && mine.etag === etag) {
     return { kept: true, dropped: [] };
-  }
-  const last = tried.get(uri);
-  if (!replaces && last && last.text === text && last.baseText === baseText && last.etag === etag
-    && (!last.kept || read(key) !== null)) {
-    return { kept: last.kept, dropped: [] };
-  }
-  if (text.length > MAX_DRAFT_CHARS) {
-    // Dropping any previous draft matters: a stale, smaller one left behind
-    // would be offered later as though it were current.
-    dropDraft(uri);
-    tried.set(uri, { text, baseText, etag, kept: false });
-    return { kept: false, dropped: [] };
   }
   // Removed first: a full store has room for one copy, not two.
   const replaced = replaces ? read(replaces.key) : null;
   if (replaces) remove(replaces.key);
-  const result = writeMakingRoom(key, JSON.stringify({ ...draft, window: me }));
+  const value = JSON.stringify({ ...draft, window: me });
+  const result = refused.get(uri) === text ? { kept: write(key, value), dropped: [] } : writeMakingRoom(key, value);
   if (!result.kept && replaces && replaced !== null) write(replaces.key, replaced);
-  tried.set(uri, { text, baseText, etag, kept: result.kept });
   return result;
 }
 
@@ -270,12 +287,7 @@ function writeMakingRoom(key: string, value: string): Kept {
   for (const draft of [...oldestFirst.filter((d) => d.window === me), ...oldestFirst.filter(isWaiting)]) {
     removed.push({ draft, value: read(draft.key) ?? '' });
     remove(draft.key);
-    if (!write(key, value)) continue;
-    for (const gone of removed) {
-      const last = tried.get(gone.draft.uri);
-      if (gone.draft.window === me && last) last.kept = false;
-    }
-    return { kept: true, dropped: removed.map((r) => r.draft).filter((d) => d.window !== me) };
+    if (write(key, value)) return { kept: true, dropped: removed.map((r) => r.draft).filter((d) => d.window !== me) };
   }
   for (const { draft, value: before } of removed) write(draft.key, before);
   return { kept: false, dropped: [] };

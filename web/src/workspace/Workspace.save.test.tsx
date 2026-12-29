@@ -1419,6 +1419,16 @@ describe('a draft from an earlier session', () => {
     expect(keptTexts()).toEqual(['my draft\n']);
   });
 
+  it('is the tab\'s own from the moment it is restored, however soon the user types', async () => {
+    givenDraft();
+    await start();
+    await restore();
+    type('typed at once\n');
+    await draftsSettle();
+    expect(keptTexts()).toEqual(['typed at once\n']);
+    expect(screen.queryByRole('button', { name: 'Restore' })).toBeNull();
+  });
+
   it('is not one another open window is keeping, which stays through all this one does', async () => {
     const other = new BroadcastChannel('scriptide.windows');
     try {
@@ -1583,6 +1593,9 @@ describe('a draft from an earlier session', () => {
       await draftsSettle();
       expect(keptTexts()).toEqual(['my draft\n']);
       expect(pageText()).not.toContain('could not keep a copy');
+      // Still the only copy of that text once the tab holds another.
+      type('typed since\n');
+      expect(screen.getByRole('button', { name: 'Restore' })).toBeInTheDocument();
     } finally {
       spy.mockRestore();
     }
