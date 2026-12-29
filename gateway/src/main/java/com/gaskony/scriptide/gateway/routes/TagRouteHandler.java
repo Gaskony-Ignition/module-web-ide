@@ -238,19 +238,22 @@ public final class TagRouteHandler {
             try {
                 codes = writeQualities(raw);
             } catch (IllegalStateException e) {
-                return outcomeUnknown(resp, body.path, e.getMessage(), e);
+                return outcomeUnknown(resp, "The write to '" + body.path + "'", e.getMessage(), e);
             }
             return qualityResult(resp, codes);
         } catch (TimeoutException e) {
-            return outcomeUnknown(resp, body.path, "no answer in " + TIMEOUT_SECONDS + " s", e);
+            return outcomeUnknown(resp, "The write to '" + body.path + "'",
+                "no answer in " + TIMEOUT_SECONDS + " s", e);
         } catch (Exception e) {
             return failure(resp, "Could not write '" + body.path + "'", e);
         }
     }
 
-    /** For a write that was sent and may have landed, so "could not write" would be untrue. */
-    private static Object outcomeUnknown(HttpServletResponse resp, String path, String reason, Exception e) {
-        String message = "The write to '" + path + "' was sent, but its outcome is unknown";
+    private static final String NO_PUSH_ANSWER = "no answer in " + HandlerSupport.PUSH_TIMEOUT_SECONDS + " s";
+
+    /** For a change that was sent and may have landed, so "could not" would be untrue. */
+    private static Object outcomeUnknown(HttpServletResponse resp, String change, String reason, Exception e) {
+        String message = change + " was sent, but its outcome is unknown";
         logger.warn(message, e);
         return HandlerSupport.error(resp, HttpServletResponse.SC_BAD_GATEWAY, message + ": " + reason);
     }
@@ -358,6 +361,8 @@ public final class TagRouteHandler {
             List<QualityCode> codes = provider.saveTagConfigsAsync(configs, policy)
                 .get(HandlerSupport.PUSH_TIMEOUT_SECONDS, TimeUnit.SECONDS);
             return qualityResult(resp, codes);
+        } catch (TimeoutException e) {
+            return outcomeUnknown(resp, "The create under '" + body.basePath + "'", NO_PUSH_ANSWER, e);
         } catch (Exception e) {
             return failure(resp, "Could not create tags under '" + body.basePath + "'", e);
         }
@@ -384,6 +389,7 @@ public final class TagRouteHandler {
             return badPath(resp);
         }
         audit(req, "tag-delete", String.join("\n", body.paths));
+        int removed = 0;
         try {
             // One call per path (removal is provider-level), with a MUTABLE list:
             // the platform sorts it in place and List.of() throws inside its executor.
@@ -396,8 +402,12 @@ public final class TagRouteHandler {
                 }
                 codes.addAll(provider.removeTagConfigsAsync(new ArrayList<>(List.of(path)), SecurityContext.systemContext())
                     .get(HandlerSupport.PUSH_TIMEOUT_SECONDS, TimeUnit.SECONDS));
+                removed++;
             }
             return qualityResult(resp, codes);
+        } catch (TimeoutException e) {
+            String later = removed + 1 < paths.size() ? "; the paths after it were not sent" : "";
+            return outcomeUnknown(resp, "The delete of '" + body.paths.get(removed) + "'", NO_PUSH_ANSWER + later, e);
         } catch (Exception e) {
             return failure(resp, "Could not delete tags", e);
         }
@@ -491,6 +501,7 @@ public final class TagRouteHandler {
             return HandlerSupport.error(resp, HttpServletResponse.SC_BAD_REQUEST,
                 "'json' must be one JSON object, the tag's configuration");
         }
+        boolean sent = false;
         try {
             TagConfigurationModel local = fetch(provider, path, false, true);
             String currentJson = local == null ? null : toJson(local);
@@ -523,6 +534,7 @@ public final class TagRouteHandler {
                 return HandlerSupport.error(resp, HttpServletResponse.SC_BAD_REQUEST,
                     "Not a valid tag configuration: " + rootMessage(e));
             }
+            sent = true;
             List<QualityCode> codes = provider
                 .saveTagConfigsAsync(configs, CollisionPolicy.Overwrite, SecurityContext.systemContext())
                 .get(HandlerSupport.PUSH_TIMEOUT_SECONDS, TimeUnit.SECONDS);
@@ -532,6 +544,10 @@ public final class TagRouteHandler {
                 result.addProperty("signature", signature(toJson(after)));
             }
             return result;
+        } catch (TimeoutException e) {
+            // The reads before the write time out too, and then nothing was sent.
+            return sent ? outcomeUnknown(resp, "The save of '" + body.path + "'", "the gateway did not answer in time", e)
+                : failure(resp, "Could not save '" + body.path + "'", e);
         } catch (Exception e) {
             return failure(resp, "Could not save '" + body.path + "'", e);
         }
@@ -635,6 +651,8 @@ public final class TagRouteHandler {
                 .renameTag(path, body.newName, CollisionPolicy.Abort, SecurityContext.systemContext())
                 .get(HandlerSupport.PUSH_TIMEOUT_SECONDS, TimeUnit.SECONDS);
             return qualityResult(resp, codes);
+        } catch (TimeoutException e) {
+            return outcomeUnknown(resp, "The rename of '" + body.path + "'", NO_PUSH_ANSWER, e);
         } catch (Exception e) {
             return failure(resp, "Could not rename '" + body.path + "'", e);
         }
@@ -757,6 +775,9 @@ public final class TagRouteHandler {
                 .moveTagsAsync(new ArrayList<>(paths), destination, copy, policy, SecurityContext.systemContext())
                 .get(HandlerSupport.PUSH_TIMEOUT_SECONDS, TimeUnit.SECONDS);
             return qualityResult(resp, codes);
+        } catch (TimeoutException e) {
+            return outcomeUnknown(resp, "The " + (copy ? "copy" : "move") + " to '" + body.destination + "'",
+                NO_PUSH_ANSWER, e);
         } catch (Exception e) {
             return failure(resp, "Could not " + (copy ? "copy" : "move") + " tags to '" + body.destination + "'", e);
         }
@@ -824,6 +845,8 @@ public final class TagRouteHandler {
                 }
             }
             return result;
+        } catch (TimeoutException e) {
+            return outcomeUnknown(resp, "The import under '" + body.basePath + "'", NO_PUSH_ANSWER, e);
         } catch (Exception e) {
             return failure(resp, "Could not import tags under '" + body.basePath + "'", e);
         }

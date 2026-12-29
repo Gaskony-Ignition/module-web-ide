@@ -9,7 +9,7 @@ This suite creates the fixtures it destroys and clears its own first (`shellx/` 
 the policy keys it sets are removed again whatever happens).
 
 `SI_BREAK=<id>[,<id>]` (ids: ctrl-b, ctrl-j, prod-run-asks, prod-continue, prod-shell, error-stays, dismiss,
-escape-dialog, problems-click, beforeunload, theme, maximise, close-panel, export-all, import-open, prod-tests, prod-tests-continue, prod-nq-test, prod-nq-continue, one-save, ctrl-s-strip, ctrl-s-nq, doc-menu, pull, more-menus, prod-query-asks, prod-query-continue, tree-menu, tree-f2, tree-delete, tree-arrows, nq-menu, nq-folder-rename, wd-menu, wd-delete) skips the USER ACTION the named check performs (the click, the
+escape-dialog, problems-click, beforeunload, settings-dot, settings-leave, theme,maximise, close-panel, export-all, import-open, prod-tests, prod-tests-continue, prod-nq-test, prod-nq-continue, one-save, ctrl-s-strip, ctrl-s-nq, doc-menu, pull, more-menus, prod-query-asks, prod-query-continue, tree-menu, tree-f2, tree-delete, tree-arrows, nq-menu, nq-folder-rename, wd-menu, wd-delete) skips the USER ACTION the named check performs (the click, the
 keystroke, the file written), leaving the assertion as it was, so a check that cannot fail shows itself
 by still passing. It never edits the expected value.
 
@@ -428,6 +428,16 @@ def checks(browser, context, page, session, frames, csrf, project):
            and page.get_by_title("Signed in as").inner_text() == session["username"]
            and page.get_by_title("Line and column").count() == 1
            and page.get_by_title("The gateway this tab is on").first.inner_text() == gw)
+    # Settings alone, text untouched: unsaved too.
+    scope = page.locator(".config-strip select").first
+    scope.wait_for(timeout=15000)
+    was = scope.input_value()
+    wanted = next(o for o in scope.locator("option").evaluate_all("els => els.map(e => e.value)") if o != was)
+    if act("settings-dot"):
+        scope.select_option(wanted)
+    record("labels: a tab whose settings alone are unsaved carries the unsaved-changes marker",
+           page.get_by_label("unsaved changes").count() == 1)
+    scope.select_option(was)
     page.locator(".cm-content").first.click()
     page.keyboard.press("Control+End")
     page.keyboard.type("\n# unsaved")
@@ -456,6 +466,34 @@ def checks(browser, context, page, session, frames, csrf, project):
     until(anchor, lambda: pageb.is_closed(), 10)  # it closed by itself: nothing held it up with a prompt
     record("beforeunload: a page with nothing unsaved closes without asking",
            typesb == [] and pageb.is_closed(), typesb)
+
+    # ---- settings alone unsaved: closing the browser tab asks too -------------------------------------------------------
+    pages = context.new_page()
+    typess = []
+    pages.on("dialog", lambda d: (typess.append(d.type), d.accept()))
+    pages.goto(GATEWAY_URL + SPA, wait_until="load")
+    pages.wait_for_selector(".activity-bar", timeout=20000)
+    lib = pages.get_by_role("button", name="Project Library")
+    if lib.get_attribute("aria-expanded") != "true":
+        lib.click()
+    pkg_row = pages.locator(f'[data-tree-key="p:{PKG}"]')
+    if pkg_row.get_attribute("aria-expanded") != "true":
+        pkg_row.click()
+    pages.locator(f'[data-tree-key="s:ignition/script-python/{PKG}/alpha"]').click()
+    scope = pages.locator(".config-strip select").first
+    scope.wait_for(timeout=15000)
+    was = scope.input_value()
+    wanted = next(o for o in scope.locator("option").evaluate_all("els => els.map(e => e.value)") if o != was)
+    if act("settings-leave"):
+        scope.select_option(wanted)     # also the user activation a browser wants before it will ask
+    else:
+        pages.locator(".cm-content").first.click()
+    pages.close(run_before_unload=True)
+    until(anchor, lambda: "beforeunload" in typess or pages.is_closed(), 10)
+    until(anchor, lambda: "beforeunload" in typess, 2)
+    record("beforeunload: closing the tab with only a script setting unsaved asks first", "beforeunload" in typess, typess)
+    if not pages.is_closed():
+        pages.close()
 
     # ---- the three trees share one keyboard and menu model ------------------------------------------------------------
     import urllib.parse as up

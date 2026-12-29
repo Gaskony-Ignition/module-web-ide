@@ -17,7 +17,7 @@ Usage:
       scripts/testing/.venv/bin/python scripts/testing/validate_named_queries.py
 Needs DOCKER_HOST pointing at the rig host (docs/TESTING.md, Rig setup).
 
-`SI_BREAK=<id>` skips the user action of one check (id: query-retry).
+`SI_BREAK=<id>` skips the user action of one check (ids: query-retry, moved-save, moved-watch).
 """
 import json
 import os
@@ -322,6 +322,9 @@ def run(page, csrf):
     reveal(page, f"{ROOT}/Moved")
     tree_item(page, "Totals2").click()
     page.wait_for_selector(".nq-editor")
+    # A setting typed and not saved: the delete must not then ask to save the deleted query.
+    page.get_by_role("tab", name="Settings").click()
+    page.get_by_label("Description").fill("typed, then the query is deleted")
     page.get_by_label("Delete Totals2").click()
     dialog = page.get_by_role("alertdialog")
     dialog.get_by_role("button", name="Cancel").click()
@@ -330,6 +333,11 @@ def run(page, csrf):
     with page.expect_response(lambda r: r.request.method == "DELETE" and "/api/named-queries/content/" in r.url) as deleted:
         page.get_by_role("alertdialog").get_by_role("button", name="Delete", exact=True).click()
     page.wait_for_timeout(1000)
+    discard = page.get_by_role("button", name="Discard changes")
+    record("Tree delete: a query with unsaved settings is deleted with no question about saving them",
+           discard.count() == 0, discard.count())
+    if discard.count():     # only when the check above failed
+        discard.click()
     record("Tree delete: confirming removes the resource from the gateway and its tab closes",
            not disk_exists(new_base) and page.locator(".nq-editor").count() == 0, f"status {deleted.value.status}")
     record("DELETE /api/named-queries/content/:path: answered 200 and the listing no longer has it",
@@ -373,6 +381,7 @@ def run(page, csrf):
            and after["origin"] == "inherited", f"origin {after['origin']}")
 
     refused_settings_retry(page, csrf)
+    settings_moved_on_the_gateway(page, csrf)
 
 
 def refused_settings_retry(page, csrf):
@@ -424,6 +433,56 @@ def refused_settings_retry(page, csrf):
     record("Save query: retrying after a refused settings write raises no conflict and the gateway holds the SQL and the settings",  # noqa: E501 - one literal, read by check_inventory.py
            sql == "SELECT 2 AS a" and description == "kept after a retry" and conflicts == 0
            and "Could not save" not in said and save.is_disabled(), [sql, description, conflicts, said])
+
+
+def settings_moved_on_the_gateway(page, csrf):
+    """Somebody else writes the open query's settings while this tab holds unsaved ones. Runs after
+    refused_settings_retry, on its query, which is open and saved."""
+    path = f"{ROOT}/Retry"
+    settings = f"api/named-queries/settings/{enc(path)}?project={PROJECT}"
+    field = page.get_by_label("Description")
+    dialog = page.locator(".conflict-dialog")
+
+    def held():
+        return call(page, settings)["json"]["settings"]["description"]
+
+    def other_writes(description):
+        now = call(page, settings)["json"]
+        made = call(page, settings, "POST",
+                    {"settings": {**now["settings"], "description": description},
+                     "baseSignature": now["signature"]}, csrf, {"If-Match": now["signature"]})
+        assert made["status"] == 200, made
+
+    page.get_by_role("tab", name="Settings").click()
+    field.fill("typed here, not saved")
+    other_writes("written by somebody else")
+    if act("moved-save"):
+        page.locator("button.workspace-save").click()
+    for _ in range(60):
+        if dialog.count():
+            break
+        page.wait_for_timeout(250)
+    conflicts = dialog.count()
+    page.wait_for_timeout(2000)     # a listing refresh after the refusal would have replaced the form by now
+    if conflicts:
+        page.keyboard.press("Escape")
+    record("named query: a save refused because the gateway settings moved keeps the unsaved settings in the form",
+           conflicts == 1 and field.input_value() == "typed here, not saved" and held() == "written by somebody else",
+           [conflicts, field.input_value(), held()])
+
+    other_writes("written by somebody else again")
+    stale = page.locator(".workspace-stale-bar")
+    if act("moved-watch"):
+        page.evaluate("window.dispatchEvent(new Event('focus'))")   # the watch looks now, not in 20 s
+        for _ in range(60):
+            if stale.count():
+                break
+            page.wait_for_timeout(250)
+    page.wait_for_timeout(3000)     # the watch re-reads the query before it decides
+    record("named query: the watch leaves unsaved settings alone when the gateway settings move and says the query changed",  # noqa: E501 - one literal, read by check_inventory.py
+           stale.count() == 1 and field.input_value() == "typed here, not saved"
+           and page.locator("button.workspace-save").is_enabled() and held() == "written by somebody else again",
+           [stale.count(), field.input_value(), held()])
 
 
 if __name__ == "__main__":

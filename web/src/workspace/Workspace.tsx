@@ -218,6 +218,14 @@ function settingsDirty(state: AttrState | undefined): boolean {
   return state !== undefined && JSON.stringify(state.attributes) !== JSON.stringify(state.base);
 }
 
+/**
+ * Whether closing a document would lose something: its buffer, or a script's settings. The one test for
+ * the tab's dot, Save, close and leaving the page.
+ */
+function hasUnsaved(doc: OpenDoc, state: AttrState | undefined): boolean {
+  return isDirty(doc) || settingsDirty(state);
+}
+
 /** How long a success or note stays up. Errors are not on a timer. */
 const NOTICE_TIMEOUT_MS = 8000;
 
@@ -404,7 +412,7 @@ export default function Workspace({ session }: WorkspaceProps) {
   // Closing or reloading the browser tab with unsaved edits asks first. The
   // browser shows its own wording; all the page can do is ask it to.
   const hasUnsavedRef = useRef(false);
-  hasUnsavedRef.current = docs.some((doc) => isDirty(doc));
+  hasUnsavedRef.current = docs.some((doc) => hasUnsaved(doc, attrs[doc.uri]));
   useEffect(() => {
     const onBeforeUnload = (event: BeforeUnloadEvent) => {
       if (hasUnsavedRef.current) {
@@ -1397,11 +1405,25 @@ export default function Workspace({ session }: WorkspaceProps) {
 
   const closeDoc = useCallback((uri: string) => {
     const doc = docsRef.current.find((d) => d.uri === uri);
-    if (doc && (isDirty(doc) || settingsDirty(attrsRef.current[uri]))) {
+    if (doc && hasUnsaved(doc, attrsRef.current[uri])) {
       setPendingClose(doc);
       return;
     }
     forceCloseDoc(uri);
+  }, [forceCloseDoc]);
+
+  /**
+   * Close every tab whose resource has just been deleted, without asking: the delete confirmation was the
+   * question, and a "save before closing?" here would offer to write the deleted resource straight back.
+   */
+  const closeDeletedDocs = useCallback((doomed: (doc: OpenDoc) => boolean) => {
+    for (const doc of docsRef.current.filter(doomed)) {
+      forceCloseDoc(doc.uri);
+      // forceCloseDoc reads the ref, and the render that refreshes it has not
+      // happened yet — without this the next close would bring this one back.
+      docsRef.current = docsRef.current.filter((d) => d.uri !== doc.uri);
+      dropDraft(doc.uri);
+    }
   }, [forceCloseDoc]);
 
   /**
@@ -1461,23 +1483,11 @@ export default function Workspace({ session }: WorkspaceProps) {
     }
   }, [applyPanes]);
 
-  /**
-   * Close every tab on tags the Tags view deleted, and on anything under them.
-   *
-   * Without asking: the delete confirmation already said open editors close,
-   * and a "save before closing?" here would offer to write a tag that has just
-   * been removed straight back.
-   */
+  /** Close every tab on tags the Tags view deleted, and on anything under them. */
   const closeTagDocs = useCallback((paths: string[]) => {
-    const doomed = docsRef.current.filter((d) => d.kind === 'tag'
+    closeDeletedDocs((d) => d.kind === 'tag'
       && paths.some((path) => d.path === path || d.path.startsWith(`${path}/`)));
-    for (const doc of doomed) {
-      forceCloseDoc(doc.uri);
-      // forceCloseDoc reads the ref, and the render that refreshes it has not
-      // happened yet — without this the next close would bring this one back.
-      docsRef.current = docsRef.current.filter((d) => d.uri !== doc.uri);
-    }
-  }, [forceCloseDoc]);
+  }, [closeDeletedDocs]);
 
   /**
    * Apply a successful write: base text, base settings and signature move
@@ -1661,11 +1671,15 @@ export default function Workspace({ session }: WorkspaceProps) {
       void readCurrent(doc)
         .then((current) => {
           if (current.text !== doc.baseText) return;   // a real change
-          setDocs((all) => all.map((d) => (
-            d.uri === uri
-              ? { ...d, etag: current.etag, ...(current.query ?? {}) }
-              : d
-          )));
+          setDocs((all) => all.map((d) => {
+            if (d.uri !== uri) return d;
+            if (d.kind !== 'named-query' || settingsEqual(d.settings, d.baseSettings)) {
+              return { ...d, etag: current.etag, ...(current.query ?? {}) };
+            }
+            // Unsaved settings in the form are never replaced. If the gateway's own settings moved, the
+            // signature is not taken either: the bar stays up and a save is refused rather than lost.
+            return settingsEqual(current.query?.baseSettings, d.baseSettings) ? { ...d, etag: current.etag } : d;
+          }));
         })
         .catch(() => {
           /* Unreadable: leave the bar up. A read that fails is not evidence
@@ -1818,9 +1832,9 @@ export default function Workspace({ session }: WorkspaceProps) {
           baseSignature: signature ?? '',
           csrfToken: session.csrfToken,
         }).catch(async (e: unknown) => {
-          // The SQL may have landed: a listing left behind would have the tab re-read the query and
-          // put the gateway's settings over the unsaved ones in the form.
-          await refreshQueries();
+          // The SQL may have landed, so the listing is behind our own write. Not after a conflict: there
+          // the listing has moved because somebody else wrote, and the save's error path deals with it.
+          if (!(e instanceof ApiError && e.isConflict)) await refreshQueries();
           throw e;
         });
         signature = written.signature ?? signature;
@@ -2353,8 +2367,6 @@ export default function Workspace({ session }: WorkspaceProps) {
     </span>
   ) : undefined;
 
-  const attrsDirty = settingsDirty(activeAttrs);
-
   /**
    * The one Save: the document, then its settings, in that order, as Ctrl+S, the toolbar button and
    * the "…" menu all mean it. The settings go against the signature the body write returned (one
@@ -2362,14 +2374,14 @@ export default function Workspace({ session }: WorkspaceProps) {
    * parse-error question or a call-site warning has stopped it, and the settings must not outrun it.
    * The pair takes one turn in the document's queue. True when everything it set out to write landed.
    */
-  const saveAll = useCallback((uri: string): Promise<boolean> => inTurn(uri, async () => {
+  const saveAll = useCallback((uri: string, force = false): Promise<boolean> => inTurn(uri, async () => {
     const doc = docsRef.current.find((d) => d.uri === uri);
     if (!doc) return false;
-    if (!settingsDirty(attrsRef.current[uri])) return (await saveDocNow(uri)).landed;
+    if (!settingsDirty(attrsRef.current[uri])) return (await saveDocNow(uri, undefined, force)).landed;
     let signature: string | undefined;
     if (isDirty(doc)) {
       // This save's own result: it can be queued behind another, whose landing says nothing about it.
-      const outcome = await saveDocNow(uri);
+      const outcome = await saveDocNow(uri, undefined, force);
       if (!outcome.landed) return false;
       signature = outcome.signature;
       if (signature === undefined) {
@@ -2445,9 +2457,7 @@ export default function Workspace({ session }: WorkspaceProps) {
       // Close every tab on this resource, not just one: a Web Dev endpoint has
       // up to eight, and leaving the others open means the next Ctrl+S recreates
       // the resource we just deleted.
-      docsRef.current
-        .filter((doc) => doc.project === project && doc.path === entry.path)
-        .forEach((doc) => closeDoc(doc.uri));
+      closeDeletedDocs((doc) => doc.project === project && doc.path === entry.path);
       setTree(await fetchScriptTree(project));
       setNotice({ kind: 'info', text: `Deleted ${entry.name || entry.typeLabel}.` });
     } catch (e) {
@@ -2461,7 +2471,7 @@ export default function Workspace({ session }: WorkspaceProps) {
     } finally {
       setDeleteBusy(false);
     }
-  }, [closeDoc, pendingDelete, project, session.csrfToken]);
+  }, [closeDeletedDocs, pendingDelete, project, session.csrfToken]);
 
   // ---- named queries: create, rename, delete ---------------------------
 
@@ -2597,9 +2607,7 @@ export default function Workspace({ session }: WorkspaceProps) {
       setPendingQueryDelete(null);
       // Close the tab too — an editor left open on a resource that no longer
       // exists means the next Ctrl+S recreates it, silently undoing the delete.
-      docsRef.current
-        .filter((doc) => doc.project === project && doc.path === entry.path)
-        .forEach((doc) => closeDoc(doc.uri));
+      closeDeletedDocs((doc) => doc.project === project && doc.path === entry.path);
       await refreshQueries();
       setNotice({ kind: 'info', text: `Deleted ${entry.name}.` });
     } catch (e) {
@@ -2613,7 +2621,7 @@ export default function Workspace({ session }: WorkspaceProps) {
     } finally {
       setDeleteBusy(false);
     }
-  }, [closeDoc, pendingQueryDelete, project, refreshQueries, session.csrfToken]);
+  }, [closeDeletedDocs, pendingQueryDelete, project, refreshQueries, session.csrfToken]);
 
   // ---- navigation ------------------------------------------------------
 
@@ -3262,7 +3270,7 @@ export default function Workspace({ session }: WorkspaceProps) {
                     onClick={() => {
                       const uri = impactWarning.uri;
                       setImpactWarning(null);
-                      void saveDoc(uri, undefined, true);
+                      void saveAll(uri, true);
                     }}
                   >
                     Save anyway
@@ -3296,7 +3304,7 @@ export default function Workspace({ session }: WorkspaceProps) {
                     onClick={() => {
                       const uri = saveWarning.uri;
                       setSaveWarning(null);
-                      void saveDoc(uri, undefined, true);
+                      void saveAll(uri, true);
                     }}
                   >
                     Save anyway
@@ -3339,7 +3347,7 @@ export default function Workspace({ session }: WorkspaceProps) {
                       // the save puts this straight back, which is the honest
                       // outcome — nothing here pretends to know the answer.
                       setSignedOut(null);
-                      if (activeUri) void saveDoc(activeUri);
+                      if (activeUri) void saveAll(activeUri);
                     }}
                     disabled={!activeUri}
                   >
@@ -3554,7 +3562,7 @@ export default function Workspace({ session }: WorkspaceProps) {
             type="button"
             className="button workspace-save"
             onClick={() => activeUri && void saveAll(activeUri)}
-            disabled={!activeDoc || !activeWritable || saving || savingAttrs || (!isDirty(activeDoc) && !attrsDirty)}
+            disabled={!activeDoc || !activeWritable || saving || savingAttrs || !hasUnsaved(activeDoc, activeAttrs)}
           >
             {saving ? 'Saving…' : activeQueryDoc ? 'Save query' : activeTagDoc ? 'Save tag' : 'Save script'}
           </button>
@@ -3859,6 +3867,7 @@ export default function Workspace({ session }: WorkspaceProps) {
                     : 'Open this document in a second editor beside this one'}
                   splitText={splitUris.size > 0 ? 'Move right' : 'Split'}
                   actions={toolActionsFor(leftActive)}
+                  isUnsaved={(d) => hasUnsaved(d, attrs[d.uri])}
                 />
                 {!focusedPaneIsRight && paneChrome}
                 {tagEditorFor(leftActive)}
@@ -3920,6 +3929,7 @@ export default function Workspace({ session }: WorkspaceProps) {
                     splitLabel="Move this document back to the left-hand editor"
                     splitText="Move left"
                     actions={toolActionsFor(rightActive)}
+                    isUnsaved={(d) => hasUnsaved(d, attrs[d.uri])}
                   />
                   {focusedPaneIsRight && paneChrome}
                   {tagEditorFor(rightActive)}
@@ -4299,7 +4309,7 @@ export default function Workspace({ session }: WorkspaceProps) {
                     // was on the wire. A 409 leaves the conflict dialog up, and a parse or call-site bar
                     // leaves the text unwritten: closing would throw the buffer away.
                     const doc = docsRef.current.find((d) => d.uri === uri);
-                    if (saved && doc && !isDirty(doc) && !settingsDirty(attrsRef.current[uri])) forceCloseDoc(uri);
+                    if (saved && doc && !hasUnsaved(doc, attrsRef.current[uri])) forceCloseDoc(uri);
                   });
                 }}
               >

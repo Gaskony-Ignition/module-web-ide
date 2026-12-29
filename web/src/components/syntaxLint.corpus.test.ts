@@ -6,27 +6,27 @@
  * check produced 21 complaints and every one was a false positive. Invented
  * fixtures only ever contain the cases you already know are right.
  *
- * This is the same test for the browser side. The corpus is `cell3d.html` from
- * `Machine_HMI_Demo` — the 1,559-line WebGL page that is the reason the Web Dev
- * two-shape model exists at all (03/09/2026). It is served to real
- * browsers and renders, so a mark anywhere in it is a defect in the checker.
+ * This is the same test for the browser side. The corpus is the WebGL page
+ * `src/cell3d/page.html` from Gaskony-Ignition/demo-3d-cad (public, Apache-2.0,
+ * commit ec2d5f3), copied unchanged to `__fixtures__/cell3d.html`: the kind of
+ * page that is the reason the Web Dev two-shape model exists. It is served to
+ * real browsers and renders, so a mark anywhere in it is a defect in the checker.
  *
- * Opt-in, because the file is not in the repo: dump it and point
- * `SI_HTML_CORPUS` at it. Without the variable this skips rather than passing
- * vacuously.
+ * `SI_HTML_CORPUS` points it at another page instead.
  */
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { EditorState } from '@codemirror/state';
 import { html } from '@codemirror/lang-html';
 import { ensureSyntaxTree } from '@codemirror/language';
 import { syntaxDiagnostics } from './syntaxLint';
 
-const corpus = process.env.SI_HTML_CORPUS;
+const corpus = process.env.SI_HTML_CORPUS || join(__dirname, '__fixtures__/cell3d.html');
 
-describe.runIf(corpus)('a real page', () => {
+describe('a real page', () => {
   it('is not marked anywhere — every mark in it would be a false positive', () => {
-    const doc = readFileSync(corpus as string, 'utf8');
+    const doc = readFileSync(corpus, 'utf8');
     const state = EditorState.create({ doc, extensions: [html()] });
     // Asked for the whole document — and NOT necessarily given it. Measured on
     // this very file: the tree came back covering 3,041 characters of 72,626.
@@ -47,7 +47,7 @@ describe.runIf(corpus)('a real page', () => {
     //
     // Measured in the real editor on 05/09/2026, not reasoned about: the run
     // reported marks on lines 2 and 1560 where only 1560 was real.
-    const doc = readFileSync(corpus as string, 'utf8');
+    const doc = readFileSync(corpus, 'utf8');
     const state = EditorState.create({ doc, extensions: [html()] });
     ensureSyntaxTree(state, 2000, 5000);                // a screenful, no more
     expect(syntaxDiagnostics(state, 'html')).toEqual([]);

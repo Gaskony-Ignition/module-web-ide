@@ -128,7 +128,9 @@ def commission_signed(thumbprint: str):
     with sync_playwright() as p:
         b = p.chromium.launch()
         try:
-            page = b.new_page()
+            # A headless user agent gets the page's "Browser Not Supported" wall.
+            page = b.new_context(user_agent="Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+                                            "(KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36").new_page()
             page.goto(f"{URL}/welcome", wait_until="networkidle")
             trusted = False
             for _ in range(40):

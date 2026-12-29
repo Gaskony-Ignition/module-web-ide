@@ -1,8 +1,12 @@
 package com.gaskony.scriptide.gateway.routes;
 
 import com.google.gson.JsonObject;
+import com.inductiveautomation.ignition.common.tags.TagUtilities;
 import com.inductiveautomation.ignition.common.tags.config.CollisionPolicy;
+import com.inductiveautomation.ignition.common.tags.config.TagConfigurationModel;
 import com.inductiveautomation.ignition.common.tags.model.SecurityContext;
+import com.inductiveautomation.ignition.common.tags.model.TagPath;
+import com.inductiveautomation.ignition.common.tags.model.TagProvider;
 import com.inductiveautomation.ignition.gateway.dataroutes.RequestContext;
 import com.inductiveautomation.ignition.gateway.model.GatewayContext;
 import com.inductiveautomation.ignition.gateway.tags.model.GatewayTagManager;
@@ -10,6 +14,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.mockito.MockedStatic;
 
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
@@ -18,11 +23,14 @@ import java.util.concurrent.TimeoutException;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -148,6 +156,107 @@ class TagRouteHandlerTest {
         assertThat(writeError(unanswered))
             .contains("was sent, but its outcome is unknown", "no answer in 10 s")
             .doesNotContain("Could not write");
+    }
+
+    @Test
+    @DisplayName("a create that gets no answer in time is reported as outcome unknown")
+    void timedOutCreateIsOutcomeUnknown() throws Exception {
+        TagProvider provider = mock(TagProvider.class);
+        doReturn(unanswered()).when(provider).saveTagConfigsAsync(any(), any(CollisionPolicy.class));
+        try (MockedStatic<TagUtilities> utilities = mockStatic(TagUtilities.class)) {
+            utilities.when(() -> TagUtilities.toTagConfiguration(any(Object.class), any(TagPath.class)))
+                .thenReturn(List.of());
+            assertThat(mutationError(provider, "{\"basePath\":\"[default]f\",\"json\":\"{}\"}", TagRouteHandler::create))
+                .contains("The create under '[default]f' was sent, but its outcome is unknown", "no answer in 30 s");
+        }
+    }
+
+    @Test
+    @DisplayName("a delete that gets no answer in time is reported as outcome unknown, naming what was not sent")
+    void timedOutDeleteIsOutcomeUnknown() throws Exception {
+        TagProvider provider = mock(TagProvider.class);
+        doReturn(unanswered()).when(provider).removeTagConfigsAsync(anyList(), any(SecurityContext.class));
+        assertThat(mutationError(provider, "{\"paths\":[\"[default]a\",\"[default]b\"]}", TagRouteHandler::delete))
+            .contains("The delete of '[default]a' was sent, but its outcome is unknown",
+                "the paths after it were not sent");
+    }
+
+    @Test
+    @DisplayName("a save that gets no answer in time is reported as outcome unknown")
+    void timedOutSaveIsOutcomeUnknown() throws Exception {
+        TagProvider provider = mock(TagProvider.class);
+        doReturn(CompletableFuture.completedFuture(List.of(mock(TagConfigurationModel.class))))
+            .when(provider).getTagConfigsAsync(anyList(), anyBoolean(), anyBoolean());
+        doReturn(unanswered()).when(provider)
+            .saveTagConfigsAsync(any(), any(CollisionPolicy.class), any(SecurityContext.class));
+        String json = "{\"name\":\"a\",\"tagType\":\"AtomicTag\"}";
+        try (MockedStatic<TagUtilities> utilities = mockStatic(TagUtilities.class)) {
+            utilities.when(() -> TagUtilities.jsonToString(any())).thenReturn(json);
+            utilities.when(() -> TagUtilities.toTagConfiguration(any(Object.class), any(TagPath.class)))
+                .thenReturn(List.of());
+            String body = "{\"path\":\"[default]a\",\"json\":\"{}\",\"signature\":\""
+                + TagRouteHandler.signature(json) + "\"}";
+            assertThat(mutationError(provider, body, TagRouteHandler::save))
+                .contains("The save of '[default]a' was sent, but its outcome is unknown");
+        }
+    }
+
+    @Test
+    @DisplayName("a rename that gets no answer in time is reported as outcome unknown")
+    void timedOutRenameIsOutcomeUnknown() throws Exception {
+        assertThat(mutationError(mock(TagProvider.class), "{\"path\":\"[default]a\",\"newName\":\"b\"}",
+            TagRouteHandler::rename))
+            .contains("The rename of '[default]a' was sent, but its outcome is unknown", "no answer in 30 s");
+    }
+
+    @Test
+    @DisplayName("a move that gets no answer in time is reported as outcome unknown")
+    void timedOutMoveIsOutcomeUnknown() throws Exception {
+        assertThat(mutationError(mock(TagProvider.class),
+            "{\"paths\":[\"[default]a\"],\"destination\":\"[default]f\"}", TagRouteHandler::move))
+            .contains("The move to '[default]f' was sent, but its outcome is unknown", "no answer in 30 s");
+    }
+
+    @Test
+    @DisplayName("an import that gets no answer in time is reported as outcome unknown")
+    void timedOutImportIsOutcomeUnknown() throws Exception {
+        TagProvider provider = mock(TagProvider.class);
+        doReturn(unanswered()).when(provider).importTagsAsync(any(TagPath.class), anyString(), anyString(),
+            any(CollisionPolicy.class), any(SecurityContext.class));
+        assertThat(mutationError(provider,
+            "{\"basePath\":\"[default]f\",\"content\":\"{}\",\"collision\":\"Overwrite\"}", TagRouteHandler::importTags))
+            .contains("The import under '[default]f' was sent, but its outcome is unknown", "no answer in 30 s");
+    }
+
+    private static CompletableFuture<?> unanswered() throws Exception {
+        CompletableFuture<?> future = mock(CompletableFuture.class);
+        when(future.get(anyLong(), any(TimeUnit.class))).thenThrow(new TimeoutException());
+        return future;
+    }
+
+    private interface Route {
+        Object call(TagRouteHandler handler, RequestContext req, HttpServletResponse resp) throws Exception;
+    }
+
+    /** Call one mutation route against `provider`, with renames and moves unanswered; the 502's message. */
+    private static String mutationError(TagProvider provider, String requestBody, Route route) throws Exception {
+        GatewayContext context = mock(GatewayContext.class);
+        GatewayTagManager manager = mock(GatewayTagManager.class);
+        when(context.getTagManager()).thenReturn(manager);
+        when(manager.getTagProvider(anyString())).thenReturn(provider);
+        doReturn(unanswered()).when(manager)
+            .renameTag(any(TagPath.class), anyString(), any(CollisionPolicy.class), any(SecurityContext.class));
+        doReturn(unanswered()).when(manager).moveTagsAsync(anyList(), any(TagPath.class), anyBoolean(),
+            any(CollisionPolicy.class), any(SecurityContext.class));
+        RequestContext req = mock(RequestContext.class, RETURNS_DEEP_STUBS);
+        when(req.getRequest()).thenReturn(mock(HttpServletRequest.class));
+        when(req.readBody()).thenReturn(requestBody);
+        HttpServletResponse resp = mock(HttpServletResponse.class);
+
+        Object body = route.call(new TagRouteHandler(context, () -> null), req, resp);
+
+        verify(resp).setStatus(HttpServletResponse.SC_BAD_GATEWAY);
+        return ((JsonObject) body).get("error").getAsString();
     }
 
     /** Write a tag through the route with `answer` as the gateway's future; the 502's message. */

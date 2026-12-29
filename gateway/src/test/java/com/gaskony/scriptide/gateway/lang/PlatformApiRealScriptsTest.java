@@ -2,7 +2,6 @@ package com.gaskony.scriptide.gateway.lang;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -29,10 +28,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  * the walker's output on real code, and the two guards that must hold whatever
  * the index says.</p>
  *
- * <p>Opt-in: dump the corpus and point {@code SI_REAL_SCRIPTS} at it. Without
- * the variable this skips rather than passing vacuously.</p>
+ * <p>The corpus is the one {@link UnknownNamesRealScriptsTest} describes.</p>
  */
-@EnabledIfEnvironmentVariable(named = "SI_REAL_SCRIPTS", matches = ".+")
 class PlatformApiRealScriptsTest {
 
     /** Every dotted path the corpus names, with its file, for the assertions below. */
@@ -40,7 +37,7 @@ class PlatformApiRealScriptsTest {
     }
 
     private static List<Seen> corpus() throws IOException {
-        Path dir = Path.of(System.getenv("SI_REAL_SCRIPTS"));
+        Path dir = UnknownNamesRealScriptsTest.corpusDir();
         List<Seen> out = new java.util.ArrayList<>();
         try (Stream<Path> files = Files.list(dir)) {
             for (Path file : files.sorted().toList()) {

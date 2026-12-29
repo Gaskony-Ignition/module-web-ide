@@ -10,12 +10,13 @@ import type { ScriptEntry } from '../api/scripts';
  * answers it.
  */
 const settled = vi.fn();
+const references = vi.fn();
 vi.mock('../api/lspClient', () => ({
   lspUri: (p: string, path: string) => `ignition://${p}/${path}`,
   sharedLspClient: () => ({
     onDiagnostics: () => () => {},
     settledDiagnostics: settled,
-    references: () => Promise.resolve([]),
+    references,
     didSave: () => {},
   }),
 }));
@@ -45,14 +46,22 @@ vi.mock('../components/CodeEditor', () => ({
         aria-label="buffer"
         value={doc.text}
         onChange={(e) => props.onChange(doc.uri, e.target.value)}
-        onKeyDown={(e) => { if (e.key === 's' && e.ctrlKey) props.onSave(doc.uri); }}
+        // preventDefault, as CodeMirror's keymap does: without it the window's Ctrl+S saves a second time.
+        onKeyDown={(e) => { if (e.key === 's' && e.ctrlKey) { e.preventDefault(); props.onSave(doc.uri); } }}
       />
     ) : null;
   },
 }));
 vi.mock('../components/FileTree', () => ({
-  default: (props: { scripts: ScriptEntry[]; onSelect: (e: ScriptEntry) => void }) => (
-    <button type="button" onClick={() => props.onSelect(props.scripts[0])}>open m</button>
+  default: (props: {
+    scripts: ScriptEntry[];
+    onSelect: (e: ScriptEntry) => void;
+    onDelete?: (e: ScriptEntry) => void;
+  }) => (
+    <>
+      <button type="button" onClick={() => props.onSelect(props.scripts[0])}>open m</button>
+      <button type="button" onClick={() => props.onDelete?.(props.scripts[0])}>delete m</button>
+    </>
   ),
 }));
 vi.mock('../components/ConfigStrip', () => ({
@@ -61,8 +70,15 @@ vi.mock('../components/ConfigStrip', () => ({
   ),
 }));
 vi.mock('../components/NamedQueryTree', () => ({
-  default: (props: { queries: NamedQueryEntry[]; onSelect: (e: NamedQueryEntry) => void }) => (
-    <button type="button" onClick={() => props.onSelect(props.queries[0])}>open q</button>
+  default: (props: {
+    queries: NamedQueryEntry[];
+    onSelect: (e: NamedQueryEntry) => void;
+    onDelete?: (e: NamedQueryEntry) => void;
+  }) => (
+    <>
+      <button type="button" onClick={() => props.onSelect(props.queries[0])}>open q</button>
+      <button type="button" onClick={() => props.onDelete?.(props.queries[0])}>delete q</button>
+    </>
   ),
 }));
 vi.mock('../components/NamedQueryEditor', async (orig) => ({
@@ -95,6 +111,8 @@ interface Write {
 }
 
 let writes: Write[];
+/** What the gateway holds, for the tests that move it under an open tab. */
+let gateway: { querySignature: string; queryDescription: string; body: string };
 
 const DIAGNOSTIC = {
   severity: 1, message: 'bad syntax',
@@ -105,6 +123,9 @@ beforeEach(() => {
   writes = [];
   settled.mockReset();
   settled.mockResolvedValue([]);
+  references.mockReset();
+  references.mockResolvedValue([]);
+  gateway = { querySignature: 'q1', queryDescription: '', body: 'x = 1\n' };
   vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     if (init?.method === 'POST') {
@@ -114,21 +135,26 @@ beforeEach(() => {
       const ifMatch = (init.headers as Record<string, string>)['If-Match'];
       return new Promise<Response>((answer) => { writes.push({ kind, ifMatch, answer }); });
     }
+    if (init?.method === 'DELETE') return Promise.resolve(json({ ok: true }));
     if (url.includes('/api/projects')) return Promise.resolve(json({ projects: [{ name: 'P', mutable: true }] }));
     if (url.includes('/api/scripts/content')) {
-      return Promise.resolve(new Response('x = 1\n', { status: 200, headers: { ETag: '"s1"' } }));
+      return Promise.resolve(new Response(gateway.body, { status: 200, headers: { ETag: '"s1"' } }));
     }
     if (url.includes('/api/scripts/attributes')) {
       return Promise.resolve(json({ editable: ['hintScope'], attributes: { hintScope: 'A' } }));
     }
     if (url.includes('/api/scripts')) return Promise.resolve(json({ project: 'P', mutable: true, scripts: [ENTRY] }));
     if (url.includes('/api/named-queries/content')) {
-      return Promise.resolve(new Response('SELECT 1', { status: 200, headers: { ETag: '"q1"' } }));
+      const headers = { ETag: `"${gateway.querySignature}"` };
+      return Promise.resolve(new Response('SELECT 1', { status: 200, headers }));
     }
     if (url.includes('/api/named-queries/settings')) {
-      return Promise.resolve(json({ signature: 'q1', settings: { enabled: true }, databases: [], editable: [] }));
+      const settings = { enabled: true, description: gateway.queryDescription, permissions: [], parameters: [] };
+      return Promise.resolve(json({ signature: gateway.querySignature, settings, databases: [], editable: [] }));
     }
-    if (url.includes('/api/named-queries')) return Promise.resolve(json({ queries: [QUERY] }));
+    if (url.includes('/api/named-queries')) {
+      return Promise.resolve(json({ queries: [{ ...QUERY, signature: gateway.querySignature }] }));
+    }
     return Promise.resolve(json({}));
   }));
 });
@@ -284,5 +310,141 @@ describe('closing a tab with unsaved work', () => {
 
     expect(screen.getByRole('button', { name: 'Save and close' })).toBeInTheDocument();
     expect(buffer()).toBeInTheDocument();
+  });
+});
+
+async function openQueryTab() {
+  render(<Workspace session={SESSION} />);
+  fireEvent.click(within(await screen.findByRole('navigation', { name: 'Views' }))
+    .getByRole('button', { name: 'Named Queries' }));
+  fireEvent.click(await screen.findByText('open q'));
+  await screen.findByLabelText('buffer');
+}
+
+/** `hidden`: the conflict dialog, when up, takes the toolbar out of the accessibility tree. */
+const saveQuery = () => screen.getByRole('button', { name: 'Save query', hidden: true });
+/** What the 20 s watch does, asked for now. */
+const lookAtGateway = async () => {
+  fireEvent.focus(window);
+  await settle();
+  await settle();
+};
+
+describe('a named query with unsaved settings, changed on the gateway', () => {
+  it('keeps the form after the settings write is refused as a conflict', async () => {
+    await openQueryTab();
+    fireEvent.click(screen.getByText('change query setting'));
+    ctrlS();
+    await waitFor(() => expect(writes).toHaveLength(1));
+    gateway = { ...gateway, querySignature: 'q9', queryDescription: 'theirs' };
+    await answer(0, undefined, 409);
+    await settle();
+
+    expect(saveQuery()).toBeEnabled();
+  });
+
+  it('keeps the form, and says it changed, when the watch finds the gateway settings moved', async () => {
+    await openQueryTab();
+    fireEvent.click(screen.getByText('change query setting'));
+    gateway = { ...gateway, querySignature: 'q9', queryDescription: 'theirs' };
+    await lookAtGateway();
+
+    expect(saveQuery()).toBeEnabled();
+    expect(document.body.textContent).toContain('has changed on the gateway');
+  });
+
+  it('takes the new signature alone when the settings on the gateway did not move', async () => {
+    await openQueryTab();
+    fireEvent.click(screen.getByText('change query setting'));
+    gateway = { ...gateway, querySignature: 'q9' };
+    await lookAtGateway();
+    ctrlS();
+    await waitFor(() => expect(writes).toHaveLength(1));
+
+    expect(writes[0].ifMatch).toBe('q9');
+  });
+});
+
+describe('a script whose settings alone are unsaved', () => {
+  const leave = () => {
+    const event = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+
+  it('carries the unsaved dot and holds the page', async () => {
+    await openScript();
+    expect(screen.queryByLabelText('unsaved changes')).toBeNull();
+    expect(leave()).toBe(false);
+    fireEvent.click(screen.getByText('change setting'));
+
+    expect(screen.getByLabelText('unsaved changes')).toBeInTheDocument();
+    expect(leave()).toBe(true);
+  });
+
+  it('closes without asking once the script is deleted', async () => {
+    await openScript();
+    fireEvent.click(screen.getByText('change setting'));
+    fireEvent.click(screen.getByText('delete m'));
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Delete' }));
+    await settle();
+
+    expect(screen.queryByRole('button', { name: 'Save and close' })).toBeNull();
+    expect(screen.queryByLabelText('buffer')).toBeNull();
+  });
+});
+
+describe('a named query deleted with unsaved settings', () => {
+  it('closes without asking', async () => {
+    await openQueryTab();
+    fireEvent.click(screen.getByText('change query setting'));
+    fireEvent.click(screen.getByText('delete q'));
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Delete' }));
+    await settle();
+
+    expect(screen.queryByRole('button', { name: 'Save and close' })).toBeNull();
+    expect(screen.queryByLabelText('buffer')).toBeNull();
+  });
+});
+
+describe('the other save buttons write the settings too', () => {
+  it('Save anyway on the does-not-parse bar', async () => {
+    settled.mockResolvedValue([DIAGNOSTIC]);
+    await openScript();
+    type('def (:\n');
+    fireEvent.click(screen.getByText('change setting'));
+    ctrlS();
+    await screen.findByText(/does not parse/);
+    fireEvent.click(screen.getByRole('button', { name: 'Save anyway' }));
+    await answer(0, 's2');
+
+    expect(sent()).toEqual(['content', 'attributes']);
+    expect(writes[1].ifMatch).toBe('s2');
+  });
+
+  it('Save anyway on the call-site bar', async () => {
+    gateway = { ...gateway, body: 'def f(a):\n\treturn a\n' };
+    references.mockResolvedValue([{}, {}]);
+    await openScript();
+    type('def f(a, b):\n\treturn a\n');
+    fireEvent.click(screen.getByText('change setting'));
+    ctrlS();
+    await screen.findByText(/Other files call into/);
+    fireEvent.click(screen.getByRole('button', { name: 'Save anyway' }));
+    await answer(0, 's2');
+
+    expect(sent()).toEqual(['content', 'attributes']);
+  });
+
+  it('Retry the save after the session ended', async () => {
+    await openScript();
+    type('x = 2\n');
+    fireEvent.click(screen.getByText('change setting'));
+    ctrlS();
+    await answer(0, undefined, 401);
+    fireEvent.click(await screen.findByRole('button', { name: 'Retry the save' }));
+    await answer(1, 's2');
+
+    expect(sent()).toEqual(['content', 'content', 'attributes']);
   });
 });

@@ -8,7 +8,7 @@ gateway or the browser the row names.
 ## Unit suites
 
 ```bash
-./gradlew --no-daemon :gateway:test      # Java: 790 tests at 2.1.0, 4 skipped
+./gradlew --no-daemon :gateway:test      # Java (JUnit 5); no test is skipped
 ./gradlew --no-daemon :web:frontendTest  # Vitest on the real Vite 8 / TypeScript 7 tree
 ./gradlew --no-daemon :gateway:verifyPackaging   # opens the built .modl
 ./gradlew --no-daemon clean build        # all of the above, plus Checkstyle and SpotBugs
@@ -16,8 +16,10 @@ gateway or the browser the row names.
 
 `:gateway:test` is JUnit 5 with Mockito and AssertJ. It covers the route handlers, the language server, the
 execution service and its private Jython state, the test harness, the terminal policy, presence, history and
-the Git status probe. Four tests skip: the real-scripts checks in `PlatformApiRealScriptsTest` and
-`UnknownNamesRealScriptsTest` need project scripts that are not in the repo.
+the Git status probe. The real-scripts checks in `PlatformApiRealScriptsTest` and `UnknownNamesRealScriptsTest`
+run over `gateway/src/test/resources/real-scripts/`: project scripts copied unchanged from the public
+`Gaskony-Ignition/demo-alarms` (92d42a4) and `demo-3d-cad` (ec2d5f3) repos. `SI_REAL_SCRIPTS=<folder>` runs
+them over another folder of `.py` files.
 
 Two Java tests were racy and were fixed in 2.1.0 rather than listed: `GitStatusRegistryTest.aChangeNotifiesExactlyOnce` rewrote a
 file with the same length inside the commit's mtime second, which git's index cannot tell from an unchanged file (the test now
@@ -25,8 +27,10 @@ moves the mtime on, as a real later edit does), and `ExecutionServiceTest` "subm
 and Stop then lands" read the running count before the worker had removed its entry (it now waits for it, which is the design:
 the entry stays while the thread can still be stopped). The test heap needs no setting: the suite passes at the default.
 
-`:web:frontendTest` runs Vitest under jsdom (1204 pass, 2 skipped at 2.1.0): components, the API clients against fakes,
-the workspace state and the SQL and CSV helpers. `npm ci` runs first whenever `web/package.json` or
+`:web:frontendTest` runs Vitest under jsdom (no test is skipped): components, the API clients against fakes,
+the workspace state and the SQL and CSV helpers. The HTML syntax check reads
+`web/src/components/__fixtures__/cell3d.html` (from `demo-3d-cad` at ec2d5f3); `SI_HTML_CORPUS=<file>` points it
+at another page. `npm ci` runs first whenever `web/package.json` or
 `web/package-lock.json` change.
 
 `:gateway:verifyPackaging` runs `ModuleJarPackagingTest` against the `.modl` that `zipModule` builds, and
@@ -121,7 +125,7 @@ Beyond that:
   `docker exec` on the rig's Postgres (`qb-postgres-<rig>`). It writes then deletes `e2e_run.test_framework`, the tag
   `ZZ_e2e_run_tag` and the row `E2E-RUN-ROW`.
 - `live-terminal` needs `docker exec` on the gateway container, to check a closed shell's process is gone.
-- `live-named-queries` needs `Template` and `Other` (it makes `Template` inherit from `Other` for the discard-override check and puts both `project.json` files back), `Postgres_Test`, and `docker exec` access. It creates only `NQ_V/` queries. `SI_BREAK=query-retry` skips the retry after the refused settings write.
+- `live-named-queries` needs `Template` and `Other` (it makes `Template` inherit from `Other` for the discard-override check and puts both `project.json` files back), `Postgres_Test`, and `docker exec` access. It creates only `NQ_V/` queries. `SI_BREAK=query-retry` skips the retry after the refused settings write, `moved-save` and `moved-watch` the actions of the two settings-changed-on-the-gateway checks.
 - `live-web-dev` needs `Template` and `docker exec` access. It creates endpoints `wd_validate` and `wd_text`; the gateway must have the Web Dev module (the stock image does).
 - `live-workbench` needs `Template`, `Postgres_Test` and `docker exec` access, and Chrome's own headless mode (`channel="chromium"`, which Playwright installs with Chromium) for the pop-up blocker check. It creates only `wbx/` library scripts and logs one WARN line.
 - `live-editor-library` needs a mutable project `Template` (and `Other`) and `docker exec` access. When missing it writes two
@@ -279,6 +283,9 @@ the signed 8.3 and 2027 files.
 | Theme picker: choose a theme | Web page | `scripts/testing/validate_tag_editor.py`, theme <id>: Properties tab of the UDT member is showing with the tree expanded | live-tag-editor, live-release, live-release-2027 |
 | Tab strip: close a tab with its x | Web page | `scripts/testing/validate_editor_buffer.py`, tabs: the x closes the tab and its editor | live-editor-buffer, live-release, live-release-2027 |
 | Tab strip: close a tab whose settings alone are unsaved asks first | Web page | `scripts/testing/validate_editor_buffer.py`, tabs: closing a tab whose settings alone are unsaved asks first | live-editor-buffer, live-release, live-release-2027 |
+| Tab strip: unsaved marker on a tab whose settings alone are unsaved | Web page | `scripts/testing/validate_shell.py`, labels: a tab whose settings alone are unsaved carries the unsaved-changes marker; unit: web/src/workspace/Workspace.save.test.tsx | live-shell, live-release, live-release-2027 |
+| Closing the browser tab with only a setting unsaved | Browser | `scripts/testing/validate_shell.py`, beforeunload: closing the tab with only a script setting unsaved asks first; unit: web/src/workspace/Workspace.save.test.tsx | live-shell, live-release, live-release-2027 |
+| Project Library tree: delete a script with unsaved settings (no question about saving them) | Web page | `scripts/testing/validate_editor_library.py`, tree: deleting a script with unsaved settings asks nothing about saving them; unit: web/src/workspace/Workspace.save.test.tsx | live-editor-library, live-release, live-release-2027 |
 | Close dialog: Save and close writes text and settings, then closes the tab | Web page | `scripts/testing/validate_editor_buffer.py`, tabs: Save and close writes the settings and the text being saved to the gateway; tabs: Save and close closes the tab once text and settings are all on the gateway | live-editor-buffer, live-release, live-release-2027 |
 | Close dialog: Save and close with text typed while it saves | Web page | `scripts/testing/validate_editor_buffer.py`, tabs: Save and close keeps the tab open while text typed during the save is unsaved (the body write's answer held 4 s in the page) | live-editor-buffer, live-release, live-release-2027 |
 | Tab strip: close a dirty tag tab asks to save first | Web page | `scripts/testing/validate_tag_editor.py`, closing a dirty tab asks to save first | live-tag-editor, live-release, live-release-2027 |
@@ -341,7 +348,9 @@ the signed 8.3 and 2027 files.
 | Named Queries tree: open, rename and delete | Web page | `scripts/testing/validate_named_queries.py`, Rename dialog moves the files; Tree delete removes the resource from the gateway and closes its tab | live-named-queries, live-release, live-release-2027 |
 | Named Queries tree: discard a local override | Web page | `scripts/testing/validate_named_queries.py`, Discard override: Template's copy is gone from disk, the parent's stays, and the query is inherited again | live-named-queries, live-release, live-release-2027 |
 | Named query editor: Save query | Web page | `scripts/testing/validate_named_queries.py`, Save query: query.sql holds the typed SQL; parameters, database, description and security are on disk | live-named-queries, live-release, live-release-2027 |
-| Named query editor: Save query again after the settings write was refused | Web page | `scripts/testing/validate_named_queries.py`, Save query: a settings write refused after the SQL landed says so and leaves only the SQL saved; Save query: retrying after a refused settings write raises no conflict and the gateway holds the SQL and the settings (the refusal is made in the page) | live-named-queries, live-release, live-release-2027 |
+| Named query editor: Save query again after the settings write was refused | Web page | `scripts/testing/validate_named_queries.py`, Save query: a settings write refused after the SQL landed says so and leaves only the SQL saved; Save query: retrying after a refused settings write raises no conflict and the gateway holds the SQL and the settings (the refusal is made in the page; the first of the two passes on the code before the fix too, it only proves the setup) | live-named-queries, live-release, live-release-2027 |
+| Named query editor: the query's settings change on the gateway while the form holds unsaved ones (a refused save, and the watch) | Web page | `scripts/testing/validate_named_queries.py`, named query: a save refused because the gateway settings moved keeps the unsaved settings in the form; named query: the watch leaves unsaved settings alone when the gateway settings move and says the query changed; unit: web/src/workspace/Workspace.save.test.tsx | live-named-queries, live-release, live-release-2027 |
+| Named Queries tree: delete a query with unsaved settings (no question about saving them) | Web page | `scripts/testing/validate_named_queries.py`, Tree delete: a query with unsaved settings is deleted with no question about saving them; unit: web/src/workspace/Workspace.save.test.tsx | live-named-queries, live-release, live-release-2027 |
 | Named query editor: add, reorder and remove parameters | Web page | `scripts/testing/validate_named_queries.py`, Parameters: Add, Move up and Remove change the order and rows written to resource.json | live-named-queries, live-release, live-release-2027 |
 | Named query editor: add and remove security rows | Web page | `scripts/testing/validate_named_queries.py`, Security rows: Add and Remove change the permissions written to resource.json | live-named-queries, live-release, live-release-2027 |
 | Named query editor: Run with parameter values | Web page | `scripts/testing/validate_named_queries.py`, Named query editor: Run with parameter values returns the rows the database computes | live-named-queries, live-release, live-release-2027 |
@@ -443,6 +452,8 @@ the signed 8.3 and 2027 files.
 | Save: Show the call sites (the call-sites bar) | Web page | `scripts/testing/validate_flows.py`, Show the call sites opens the search view listing the caller | live-flows, live-release, live-release-2027 |
 | Save: Save anyway on the call-sites bar | Web page | `scripts/testing/validate_flows.py`, Save anyway on the call-sites bar writes the script | live-flows, live-release, live-release-2027 |
 | Save: Keep editing and Save anyway on the does-not-parse bar | Web page | `scripts/testing/validate_flows.py`, Save anyway on the does-not-parse bar writes the broken script as it is | live-flows, live-release, live-release-2027 |
+| Save: Save anyway with a setting also unsaved (does-not-parse bar; the call-sites bar's button is covered by the unit test only) | Web page | `scripts/testing/validate_flows.py`, Save anyway with a setting also unsaved writes the script and the setting; unit: web/src/workspace/Workspace.save.test.tsx | live-flows, live-release, live-release-2027 |
+| Save: Retry the save after the session was refused | Web page | `scripts/testing/validate_flows.py`, Retry the save after a refused session writes the script and the unsaved setting (the 401 is made once in the page); unit: web/src/workspace/Workspace.save.test.tsx | live-flows, live-release, live-release-2027 |
 | Tests panel: Re-run N failed | Web page | `scripts/testing/validate_flows.py`, Tests: Re-run 1 failed runs only the failing test, and it still fails | live-flows, live-release, live-release-2027 |
 | Console: click a traceback frame | Web page | `scripts/testing/validate_flows.py`, a traceback frame in the console opens that script with the caret on the frame's line | live-flows, live-release, live-release-2027 |
 | Query Browser: drag a result column's resize handle | Web page | `scripts/testing/validate_flows.py`, results: dragging a column's resize handle widens that column by about the drag distance | live-flows, live-release, live-release-2027 |

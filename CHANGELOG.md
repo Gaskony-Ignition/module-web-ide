@@ -26,6 +26,16 @@ Fixes from the independent review of 2.1.0 (GAS-636).
 - Tests: the inventory names `live-release`, so the release gate needs the signed 8.3 run; new Suites rows `refusal83`
   and `refusal2027`, and `docker_rig.py refuse` now requires a 404; the Pull check is back to a 10 s wait and records
   the click and the content requests.
+- A named query with unsaved settings lost them to the gateway's when its settings changed there: after a refused
+  (conflicting) save, or on the 20 s watch. The form now keeps what was typed and the tab says the query changed.
+- A tab with only its settings unsaved now counts as unsaved everywhere: the marker on the tab, the prompt on leaving
+  the page and the Save button, not only closing it.
+- Deleting a script or named query with unsaved settings no longer asks to save them.
+- **Save anyway** and **Retry the save** now write unsaved settings with the text.
+- A tag create, delete, save, rename, move or import that got no answer said "Could not …" although it had been sent.
+  It now says its outcome is unknown.
+- Tests: no test is skipped. The real-scripts and HTML syntax checks now run over copies held in the repo; the
+  queued-save live check marks its save as held when it is sent; the signing rig sends a browser user agent.
 
 ## [2.1.0] — 2026-12-24
 

@@ -2,9 +2,9 @@ package com.gaskony.scriptide.gateway.lang;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 
 import java.io.IOException;
+import java.net.URISyntaxException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -19,21 +19,34 @@ import static org.assertj.core.api.Assertions.assertThat;
  * <p>The invented cases in {@link UnknownNamesTest} say what the rule is. This
  * says whether the rule survives contact with the estate's own code, which is
  * the only question that matters for a check whose whole risk is marking
- * working code. Every script in a project on the module rig — the mining and
- * machine demos, Access Manager, Whiteboard — is expected to come back with
+ * working code. Every script in the corpus is expected to come back with
  * NOTHING reported, because all of it runs.</p>
  *
- * <p>Opt-in, because the corpus is not in the repo: dump it with the snippet in
- * docs/STATE.md and point {@code SI_REAL_SCRIPTS} at the directory. Without the
- * variable this skips rather than passing vacuously.</p>
+ * <p>The corpus is {@code src/test/resources/real-scripts}: the project library,
+ * timer and Web Dev scripts of two public Apache-2.0 projects,
+ * Gaskony-Ignition/demo-alarms (commit 92d42a4) and Gaskony-Ignition/demo-3d-cad
+ * (commit ec2d5f3), unchanged. {@code SI_REAL_SCRIPTS} points it at another
+ * directory instead.</p>
  */
-@EnabledIfEnvironmentVariable(named = "SI_REAL_SCRIPTS", matches = ".+")
 class UnknownNamesRealScriptsTest {
+
+    /** The directory of scripts both real-scripts tests read. */
+    static Path corpusDir() {
+        String other = System.getenv("SI_REAL_SCRIPTS");
+        if (other != null && !other.isBlank()) {
+            return Path.of(other);
+        }
+        try {
+            return Path.of(UnknownNamesRealScriptsTest.class.getResource("/real-scripts").toURI());
+        } catch (URISyntaxException e) {
+            throw new IllegalStateException(e);
+        }
+    }
 
     @Test
     @DisplayName("reports nothing in any script that actually runs on the gateway")
     void findsNoFalsePositivesInRealCode() throws IOException {
-        Path dir = Path.of(System.getenv("SI_REAL_SCRIPTS"));
+        Path dir = corpusDir();
         List<String> complaints = new ArrayList<>();
         int checked = 0;
         // The script-library roots the gateway provides, taken from the dumped

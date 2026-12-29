@@ -57,11 +57,13 @@ export interface TabStripProps {
   empty?: ReactNode;
   /** Pane actions for the tab on screen, placed before the split button. */
   actions?: ReactNode;
+  /** Whether a document holds anything the gateway does not. Defaults to `isDirty`. */
+  isUnsaved?: (doc: OpenDoc) => boolean;
 }
 
 export default function TabStrip({
   docs, activeUri, staleUris, onSelect, onClose, onPull, onSplit, splitLabel, splitText,
-  presence, empty, actions,
+  presence, empty, actions, isUnsaved,
 }: TabStripProps) {
   if (docs.length === 0) return empty ? <>{empty}</> : null;
 
@@ -79,6 +81,8 @@ export default function TabStrip({
       <div className="tab-strip" aria-label="Open documents">
       {docs.map((doc) => {
         const dirty = isDirty(doc);
+        // The dot covers unsaved settings too, which live beside the document, not in it.
+        const marked = isUnsaved?.(doc) ?? dirty;
         const stale = staleUris?.has(doc.uri) ?? false;
         const active = doc.uri === activeUri;
         // Measured off the real Designer (see documents.ts): an inherited,
@@ -103,7 +107,7 @@ export default function TabStrip({
               </span>
               {/* Rendered as a marker with a text alternative: a bare bullet is
                   invisible to a screen reader and to a test query alike. */}
-              {dirty && (
+              {marked && (
                 <span className="tab-dirty" aria-label="unsaved changes" title="Unsaved changes">
                   ●
                 </span>

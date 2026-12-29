@@ -219,6 +219,7 @@ validate_editor_library.py	tree: clicking an open Project Library header collaps
 validate_editor_library.py	tree: clicking the Project Library header expands it
 validate_editor_library.py	tree: collapsed package hides its script
 validate_editor_library.py	tree: confirming the delete removes the file from the gateway
+validate_editor_library.py	tree: deleting a script with unsaved settings asks nothing about saving them
 validate_editor_library.py	tree: library group starts collapsed
 validate_editor_library.py	tree: right-clicking a package opens a menu
 validate_editor_library.py	tree: the delete button asks first
@@ -231,8 +232,10 @@ validate_editor_library.py	tree: the package menu is New, Rename (greyed: a pack
 validate_editor_library.py	tree: the package row is listed once the library is open
 validate_editor_library.py	{fn.__name__} ran to the end
 validate_flows.py	Find References on a library function lists its caller once the project index is ready
+validate_flows.py	Retry the save after a refused session writes the script and the unsaved setting
 validate_flows.py	Save anyway on the call-sites bar writes the script
 validate_flows.py	Save anyway on the does-not-parse bar writes the broken script as it is
+validate_flows.py	Save anyway with a setting also unsaved writes the script and the setting
 validate_flows.py	Save as Named Query writes query.sql, and Open in editor opens that query
 validate_flows.py	Show the call sites opens the search view listing the caller
 validate_flows.py	Tests: Re-run 1 failed runs only the failing test, and it still fails
@@ -302,7 +305,10 @@ validate_named_queries.py	Security rows: Add security row adds a second row
 validate_named_queries.py	Security rows: Remove drops the first row, the second moves up
 validate_named_queries.py	Security rows: a fresh query starts with one blank row
 validate_named_queries.py	Tree delete: Cancel leaves the query on the gateway
+validate_named_queries.py	Tree delete: a query with unsaved settings is deleted with no question about saving them
 validate_named_queries.py	Tree delete: confirming removes the resource from the gateway and its tab closes
+validate_named_queries.py	named query: a save refused because the gateway settings moved keeps the unsaved settings in the form
+validate_named_queries.py	named query: the watch leaves unsaved settings alone when the gateway settings move and says the query changed
 validate_p1_p2.py	P1 byte-identical
 validate_p1_p2.py	P1 no trailing newline
 validate_p1_p2.py	P1 saved script is live
@@ -474,6 +480,7 @@ validate_shell.py	Web Dev: the new-endpoint dialog says endpoint and names the h
 validate_shell.py	activity bar: no Problems, Terminal or Tests icons, and Query's glyph is not Named Queries'
 validate_shell.py	beforeunload: a page with nothing unsaved closes without asking
 validate_shell.py	beforeunload: closing the tab with an unsaved edit asks first
+validate_shell.py	beforeunload: closing the tab with only a script setting unsaved asks first
 validate_shell.py	console toolbar: one row at 1366x640 with its occasional controls behind More
 validate_shell.py	console: Clear script empties the buffer and Ctrl+Z brings it back
 validate_shell.py	console: History opens the run history with its search box
@@ -487,6 +494,7 @@ validate_shell.py	header: names the gateway the gateway itself reports, with no 
 validate_shell.py	header: shows the site's environment label, in the production style when marked production
 validate_shell.py	import: Import… on the side bar header opens the file chooser, and the zip lists alpha as replacing it
 validate_shell.py	import: the dialog's list is the 'Resources to import' group
+validate_shell.py	labels: a tab whose settings alone are unsaved carries the unsaved-changes marker
 validate_shell.py	labels: an edited script's tab carries the unsaved-changes marker
 validate_shell.py	labels: the tab strip, the status bar and the header say what they are
 validate_shell.py	messages: Dismiss clears it

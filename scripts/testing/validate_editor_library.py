@@ -144,8 +144,13 @@ def t_tree(page):
     expect("tree: the delete button asks first", confirm.count(), 1)
     confirm.get_by_role("button", name="Cancel").click()
     expect("tree: cancelling the delete leaves the file", disk_exists(PROJECT, A), True)
+    # A setting changed and not saved: the delete must not then ask to save the deleted script.
+    scope = page.locator(".config-strip select").first
+    scope.wait_for(timeout=15000)
+    was = scope.input_value()
+    scope.select_option(next(o for o in scope.locator("option").evaluate_all("els => els.map(e => e.value)") if o != was))
     page.get_by_label("Delete alpha").click()
-    gone = clicked_response(page, "/api/scripts/content/", "DELETE",
+    gone =clicked_response(page, "/api/scripts/content/", "DELETE",
                             page.locator("[role=alertdialog]").get_by_role("button", name="Delete", exact=True).click)
     expect("tree: DELETE /api/scripts/content/:path answers ok and names the path",
            [gone.status, gone.json()], [200, {"ok": True, "deleted": A_PATH}])
@@ -153,6 +158,10 @@ def t_tree(page):
     page.wait_for_timeout(500)
     expect("tree: confirming the delete removes the file from the gateway", disk_exists(PROJECT, A), False)
     expect("tree: the deleted script leaves the tree", row(page, "alpha").count(), 0)
+    discard = page.get_by_role("button", name="Discard changes")
+    expect("tree: deleting a script with unsaved settings asks nothing about saving them", discard.count(), 0)
+    if discard.count():     # only when the check above failed
+        discard.click()
     expect("tree: the deleted script's tab closes",
            page.locator(f".cm-content[aria-label='Code editor: {A_PATH}']").count(), 0)
 

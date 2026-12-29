@@ -8,7 +8,8 @@ Creates the fixtures it destroys (`shellflow/` library scripts, a `ShellFlow/` n
 `shellx_timer`) and clears its own first.
 
 `SI_BREAK=<id>` skips the user action of one check (ids: save-anyway-impact, call-sites, save-anyway-parse,
-rerun, frame, resize, open-in-editor, badge-script, badge-query, queued-save, second-save).
+rerun, frame, resize, open-in-editor, badge-script, badge-query, queued-save, second-save, anyway-settings,
+retry-settings).
 
 Usage:
     SI_GATEWAY_CONFIG=$PWD/config.local.json PLAYWRIGHT_BROWSERS_PATH=$HOME/.cache/ms-playwright \
@@ -61,11 +62,14 @@ LATENCY_JS = """(() => {
   window.__siLag = null;        // {match, ms}: hold back publishDiagnostics frames that mention match
   const nativeFetch = window.fetch.bind(window);
   window.fetch = async (input, init) => {
-    const res = await nativeFetch(input, init);
     const slow = window.__siSlowSave;
     const url = decodeURIComponent(typeof input === 'string' ? input : input.url);
-    if (slow && (init?.method || 'GET') === 'POST' && url.includes('/api/scripts/content') && url.includes(slow.match)) {
-      window.__siHeld = true;   // lets a check prove its next keystroke came while this answer was held
+    const held = slow && (init?.method || 'GET') === 'POST' && url.includes('/api/scripts/content') && url.includes(slow.match);
+    // From the send, not the answer: the file can be on disk, and the next key pressed, before a slow
+    // answer arrives. Lets a check prove that key came while this save was unanswered.
+    if (held) window.__siHeld = true;
+    const res = await nativeFetch(input, init);
+    if (held) {
       await new Promise((r) => setTimeout(r, slow.ms));
       window.__siHeld = false;
     }
@@ -88,8 +92,23 @@ LATENCY_JS = """(() => {
 })();"""
 
 
+REFUSE_ONCE_JS = """(match) => {
+  const nativeFetch = window.fetch.bind(window);
+  let refused = false;
+  window.fetch = async (input, init) => {
+    const url = decodeURIComponent(typeof input === 'string' ? input : input.url);
+    if (!refused && init?.method === 'POST' && url.includes('/api/scripts/content') && url.includes(match)) {
+      refused = true;
+      return new Response(JSON.stringify({message: 'Unauthorized', status: '401'}),
+                          {status: 401, headers: {'Content-Type': 'application/json'}});
+    }
+    return nativeFetch(input, init);
+  };
+}"""
+
+
 def clear(page, csrf, project):
-    for mod in ("callee", "caller", "test_flow", "boom", "twice", "lag", "queued", "both", "audit_a", "audit_b", "race"):
+    for mod in ("callee", "caller", "test_flow", "boom", "twice", "lag", "queued", "both", "audit_a", "audit_b", "race", "anyway", "retry"):
         delete_script(page, csrf, project, f"{PKG}.{mod}")
     listing = api(page, "GET", f"api/named-queries?project={project}")["json"]["queries"]
     for q in sorted((q for q in listing if q["path"].startswith(NQ)), key=lambda e: -e["path"].count("/")):
@@ -123,6 +142,8 @@ def main():
             write_script(page, csrf, project, f"{PKG}.queued", "q = 0\n")
             write_script(page, csrf, project, f"{PKG}.race", "r = 0\n")
             write_script(page, csrf, project, f"{PKG}.both", "b = 0\n")
+            write_script(page, csrf, project, f"{PKG}.anyway", "s = 0\n")
+            write_script(page, csrf, project, f"{PKG}.retry", "t = 0\n")
             write_script(page, csrf, project, f"{PKG}.test_flow",
                          "from scriptide import test, assertEquals\n\n@test\ndef test_ok():\n\tassertEquals(1, 1)\n\n"
                          "@test\ndef test_bad():\n\tassertEquals(1, 2)\n")
@@ -393,6 +414,63 @@ def checks(context, page, frames, csrf, project):
         discard = page.get_by_role("button", name="Discard changes")
         if discard.count():     # only when the check above failed
             discard.click()
+
+    # ---- "Save anyway" and "Retry the save" write the unsaved settings with the text -----------------------------------
+    def open_with_new_setting(leaf):
+        """Open a fixture script and change its hint scope without saving. Returns (read the gateway's, wanted)."""
+        url = f"api/scripts/attributes/{up.quote(f'ignition/script-python/{PKG}/{leaf}', safe='')}?project={up.quote(project)}"
+
+        def held_scope():
+            return str(api(page, "GET", url)["json"]["attributes"].get("hintScope"))
+
+        open_library(page, leaf)
+        field = page.locator(".config-strip select").first
+        field.wait_for(timeout=15000)
+        before = held_scope()
+        wanted = next(o for o in field.locator("option").evaluate_all("els => els.map(e => e.value)")
+                      if o not in (before, field.input_value()))
+        field.select_option(wanted)
+        return held_scope, wanted
+
+    def close_leaf(leaf):
+        page.get_by_role("button", name=re.compile(f"^Close {leaf}")).click()
+        discard = page.get_by_role("button", name="Discard changes")
+        if discard.count():     # only when the check above failed
+            discard.click()
+
+    with section("Save anyway with a setting unsaved"):
+        anyway_rel = f"ignition/script-python/{PKG}/anyway/code.py"
+        held_scope, wanted = open_with_new_setting("anyway")
+        edit(page, "def (:", "anyway")
+        until(page, lambda: "No problems" not in page.locator(".status-problems").inner_text(), 60)
+        page.keyboard.press("Control+s")
+        parse_bar = page.locator(".workspace-savewarn", has_text="does not parse")
+        until(page, lambda: parse_bar.count() == 1, 20)
+        if act("anyway-settings"):
+            parse_bar.get_by_role("button", name="Save anyway").click()
+        until(page, lambda: disk(project, anyway_rel) == "def (:" and held_scope() == wanted, 20)
+        record("Save anyway with a setting also unsaved writes the script and the setting",
+               disk(project, anyway_rel) == "def (:" and held_scope() == wanted,
+               [disk(project, anyway_rel), held_scope(), wanted])
+        close_leaf("anyway")
+
+    with section("Retry the save with a setting unsaved"):
+        retry_rel = f"ignition/script-python/{PKG}/retry/code.py"
+        held_scope, wanted = open_with_new_setting("retry")
+        edit(page, "t = 1", "retry")
+        # The first body write of this script is answered 401 in the page, as a lapsed session answers it.
+        page.evaluate(REFUSE_ONCE_JS, f"{PKG}/retry")
+        page.keyboard.press("Control+s")
+        retry = page.get_by_role("button", name="Retry the save")
+        asked = until(page, lambda: retry.count() == 1, 20)
+        refused = disk(project, retry_rel) == "t = 0\n" and held_scope() != wanted
+        if asked and act("retry-settings"):
+            retry.click()
+        until(page, lambda: disk(project, retry_rel) == "t = 1" and held_scope() == wanted, 20)
+        record("Retry the save after a refused session writes the script and the unsaved setting",
+               bool(asked) and refused and disk(project, retry_rel) == "t = 1" and held_scope() == wanted,
+               [bool(asked), refused, disk(project, retry_rel), held_scope(), wanted])
+        close_leaf("retry")
 
     # ---- Tests: Re-run N failed posts only the failed ids ---------------------------------------------------------------------
     with section("Tests"):
