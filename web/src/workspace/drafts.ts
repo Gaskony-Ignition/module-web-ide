@@ -146,7 +146,8 @@ export function isStored(draft: KeptDraft): boolean {
 
 /** False for a buffer this window has no copy of: refused, or dropped since to make room for another. */
 export function isKept(uri: string): boolean {
-  return tried.get(uri)?.kept !== false;
+  // One with no entry is waiting for another try since `roomFreed`.
+  return tried.get(uri)?.kept === true;
 }
 
 /** Every draft currently held, newest first. */

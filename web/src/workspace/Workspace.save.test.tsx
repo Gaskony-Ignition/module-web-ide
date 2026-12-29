@@ -152,6 +152,7 @@ vi.mock('../components/NamedQueryEditor', async (orig) => ({
   ),
 }));
 
+import { MAX_DRAFT_CHARS } from './drafts';
 import Workspace from './Workspace';
 
 const ENTRY = {
@@ -1501,6 +1502,56 @@ describe('a draft from an earlier session', () => {
     } finally {
       spy.mockRestore();
     }
+  });
+
+  it('gets its copy back as soon as a tab opened later gives up its own', async () => {
+    gateway = { ...gateway, scripts: ['m', 'n'] };
+    const spy = roomForOne();
+    try {
+      await openScript();
+      type('in m\n');
+      await draftsSettle();
+      fireEvent.click(screen.getByText('open n'));
+      await waitFor(() => expect(buffer()).toHaveValue('x = 1\n'));
+      type('in n\n');
+      await draftsSettle();
+      expect(keptTexts()).toEqual(['in n\n']);
+      type('x = 1\n');
+      await draftsSettle();
+      expect(keptTexts()).toEqual(['in m\n']);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('too long to keep is said once, however often another tab is edited and undone', async () => {
+    gateway = { ...gateway, scripts: ['m', 'n'] };
+    await openScript();
+    type('y'.repeat(MAX_DRAFT_CHARS + 1));
+    await draftsSettle();
+    expect(pageText()).toContain('could not keep a copy of the unsaved text in m:');
+    press('Dismiss message');
+    fireEvent.click(screen.getByText('open n'));
+    await waitFor(() => expect(buffer()).toHaveValue('x = 1\n'));
+    for (let round = 1; round <= 2; round += 1) {
+      type(`in n ${round}\n`);
+      await draftsSettle();
+      expect(keptTexts()).toEqual([`in n ${round}\n`]);
+      expect(pageText()).not.toContain('could not keep a copy');
+      type('x = 1\n');
+      await draftsSettle();
+      expect(keptTexts()).toEqual([]);
+      expect(pageText()).not.toContain('could not keep a copy');
+    }
+  });
+
+  it('of a new script with nothing in it is not said to have no copy', async () => {
+    givenDraft({ path: 'ignition/startup', label: 'Startup', text: '', baseText: '', etag: '' });
+    await start();
+    await restore();
+    await draftsSettle();
+    expect(screen.getByLabelText('unsaved changes')).toBeInTheDocument();
+    expect(pageText()).not.toContain('could not keep a copy');
   });
 
   it('that no longer has a copy, and gets none when restored, is said', async () => {

@@ -794,8 +794,12 @@ export default function Workspace({ session }: WorkspaceProps) {
    */
   const keepTabs = useCallback(() => {
     let waiting = recoverable;
-    for (const doc of docsRef.current) {
-      if (doc.kind !== 'script') continue;
+    // Text at risk. A new script is dirty with nothing typed, and has none.
+    const unsaved = (doc: OpenDoc) => doc.text !== doc.baseText;
+    // The tabs that give up their copy go first, so the others can have the room.
+    const needsRoom = (doc: OpenDoc) => unsaved(doc) && doc.text.length <= MAX_DRAFT_CHARS;
+    const scripts = docsRef.current.filter((doc) => doc.kind === 'script');
+    for (const doc of [...scripts.filter((d) => !needsRoom(d)), ...scripts.filter(needsRoom)]) {
       // A waiting draft stays in the bar until it is restored or discarded, unless a tab already shows its text.
       const same = waiting.find((draft) => draft.uri === doc.uri && draft.text === doc.text);
       let kept = true;
@@ -815,7 +819,7 @@ export default function Workspace({ session }: WorkspaceProps) {
 
     // Asked once every tab has had its turn: keeping a later one can drop an earlier one's copy.
     const shows = (doc: OpenDoc) => (draft: KeptDraft) => draft.uri === doc.uri && draft.text === doc.text;
-    const unkept = docsRef.current.filter((doc) => doc.kind === 'script' && isDirty(doc) && !isKept(doc.uri)
+    const unkept = scripts.filter((doc) => unsaved(doc) && !isKept(doc.uri)
       && !waiting.some((draft) => shows(doc)(draft) && isStored(draft))).map((doc) => doc.label);
     // The bar lists the drafts of one project at a time.
     const dropped = droppedRef.current.filter((draft) => !docsRef.current.some((doc) => shows(doc)(draft)))
