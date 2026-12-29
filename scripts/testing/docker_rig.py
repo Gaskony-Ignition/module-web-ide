@@ -2,7 +2,7 @@
 """A throwaway Ignition 8.3 gateway in Docker for the live suites. Needs only Docker and Python.
 
     python docker_rig.py up path/to/WebIDE-x.y.z.unsigned.modl   # gateway + Postgres + config.local.json
-    python docker_rig.py down                                    # remove both containers and the network
+    python docker_rig.py down                                    # remove the containers, their volumes, the network
     python docker_rig.py refuse path/to/<the other version's file> # the gateway must refuse it
 
 Two files per release: WebIDE-x.y.z.modl for Ignition 8.3 and WebIDE-x.y.z-ignition2027.modl for 2027
@@ -264,7 +264,9 @@ def gateway_user():
 
 
 def down():
-    sh("docker", "rm", "-f", NAME, PG, MY, check=False)
+    # -v: the anonymous data volumes the Postgres and MySQL images declare go with their containers; without it
+    # each run left both behind. Only these containers' own volumes: a named volume would stay (the rig makes none).
+    sh("docker", "rm", "-f", "-v", NAME, PG, MY, check=False)
     sh("docker", "network", "rm", NET, check=False)
 
 
