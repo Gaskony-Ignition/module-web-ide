@@ -233,7 +233,17 @@ public final class TagRouteHandler {
                 .writeAsync(List.of(path), List.of(new BasicQualifiedValue(plainValue(body.value))),
                     SecurityContext.systemContext())
                 .get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
-            return qualityResult(resp, writeQualities(raw));
+            List<QualityCode> codes;
+            try {
+                codes = writeQualities(raw);
+            } catch (IllegalStateException e) {
+                // The write was issued and answered: it may have landed, so this is not "could not write".
+                String message = "The write to '" + body.path + "' was sent, but its outcome is unknown";
+                logger.warn(message, e);
+                return HandlerSupport.error(resp, HttpServletResponse.SC_BAD_GATEWAY,
+                    message + ": " + e.getMessage());
+            }
+            return qualityResult(resp, codes);
         } catch (Exception e) {
             return failure(resp, "Could not write '" + body.path + "'", e);
         }
@@ -251,6 +261,7 @@ public final class TagRouteHandler {
                 out.add(code);
                 continue;
             }
+            Exception cause = null;
             try {
                 Object quality = item == null ? null : item.getClass().getMethod("quality").invoke(item);
                 if (quality instanceof QualityCode code) {
@@ -258,10 +269,10 @@ public final class TagRouteHandler {
                     continue;
                 }
             } catch (ReflectiveOperationException e) {
-                // fall through to the error below
+                cause = e;
             }
             throw new IllegalStateException("Unrecognised tag write result: "
-                + (item == null ? "null" : item.getClass().getName()));
+                + (item == null ? "null" : item.getClass().getName()), cause);
         }
         return out;
     }
@@ -917,18 +928,23 @@ public final class TagRouteHandler {
     private static CompletableFuture<List<TagConfigurationModel>> tagConfigs(
         TagProvider provider, List<TagPath> paths, boolean recursive, boolean localOnly) throws Exception {
         try {
-            Method legacy = TagProvider.class.getMethod("getTagConfigsAsync", List.class, boolean.class, boolean.class);
-            return (CompletableFuture<List<TagConfigurationModel>>) legacy.invoke(provider, paths, recursive, localOnly);
-        } catch (NoSuchMethodException notEightThree) {
-            Class<?> queryType = Class.forName("com.inductiveautomation.ignition.common.tags.config.model.TagConfigQuery");
-            Object builder = queryType.getMethod("builder").invoke(null);
-            Class<?> builderType = builder.getClass();
-            builder = builderType.getMethod("tagPaths", List.class).invoke(builder, paths);
-            builder = builderType.getMethod("recursive", boolean.class).invoke(builder, recursive);
-            builder = builderType.getMethod("localPropsOnly", boolean.class).invoke(builder, localOnly);
-            Object query = builderType.getMethod("build").invoke(builder);
-            Method modern = TagProvider.class.getMethod("getTagConfigsAsync", queryType);
-            return (CompletableFuture<List<TagConfigurationModel>>) modern.invoke(provider, query);
+            Method method;
+            Object[] args;
+            try {
+                method = TagProvider.class.getMethod("getTagConfigsAsync", List.class, boolean.class, boolean.class);
+                args = new Object[] {paths, recursive, localOnly};
+            } catch (NoSuchMethodException notEightThree) {
+                Class<?> queryType =
+                    Class.forName("com.inductiveautomation.ignition.common.tags.config.model.TagConfigQuery");
+                Object builder = queryType.getMethod("builder").invoke(null);
+                Class<?> builderType = builder.getClass();
+                builder = builderType.getMethod("tagPaths", List.class).invoke(builder, paths);
+                builder = builderType.getMethod("recursive", boolean.class).invoke(builder, recursive);
+                builder = builderType.getMethod("localPropsOnly", boolean.class).invoke(builder, localOnly);
+                method = TagProvider.class.getMethod("getTagConfigsAsync", queryType);
+                args = new Object[] {builderType.getMethod("build").invoke(builder)};
+            }
+            return (CompletableFuture<List<TagConfigurationModel>>) method.invoke(provider, args);
         } catch (InvocationTargetException e) {
             if (e.getCause() instanceof Exception cause) {
                 throw cause;

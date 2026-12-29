@@ -383,14 +383,36 @@ def checks(browser, context, page, session, frames, csrf, project):
     # ---- Pull: a change made elsewhere shows as a button, and clicking it brings the new text in -----------------------
     write_script(page, csrf, project, f"{PKG}.alpha", "z = 99")
     pull = page.get_by_title("These open documents changed on the gateway — most likely edited in the Designer.")
+    # What went out after the click and what came back, with times: a failure here once had no cause to show.
+    trace, clicked = [], []
+
+    def note(event, request, extra=""):
+        if "/api/scripts/content" in request.url:
+            trace.append((time.time(), f"{event} {request.method} {request.url.split('/api/')[1]} {extra}".strip()))
+
+    listeners = {"request": lambda r: note("sent", r),
+                 "response": lambda r: note("answered", r.request, str(r.status)),
+                 "requestfinished": lambda r: note("finished", r),
+                 "requestfailed": lambda r: note("failed", r, str(r.failure))}
+    for event, listener in listeners.items():
+        page.on(event, listener)
     if act("pull"):
         until(page, lambda: pull.count() == 1, 60)
         if pull.count():
+            clicked.append(time.time())
             pull.click()
-    until(page, lambda: "z = 99" in page.locator(".cm-content").first.inner_text() and pull.count() == 0, 30)
+            clicked.append(time.time())
+    until(page, lambda: "z = 99" in page.locator(".cm-content").first.inner_text() and pull.count() == 0, 10)
+    for event, listener in listeners.items():
+        page.remove_listener(event, listener)
+    start = clicked[0] if clicked else time.time()
     record("pull: a script changed on the gateway offers Pull, and pulling puts the new text in the editor",
            "z = 99" in page.locator(".cm-content").first.inner_text() and pull.count() == 0,
-           [page.locator(".cm-content").first.inner_text()[:60], pull.count(), page.locator(".workspace-notice").all_inner_texts()])
+           # Requests first: record() cuts the detail at 600 characters.
+           [f"click returned after {clicked[1] - clicked[0]:.2f}s" if len(clicked) == 2 else "Pull not clicked",
+            [f"{at - start:+.2f}s {what}" for at, what in trace[-6:]],
+            page.locator(".cm-content").first.inner_text()[:60], pull.count(),
+            page.locator(".workspace-notice").all_inner_texts()])
 
     # ---- controls known by a label or a tooltip -------------------------------------------------------------------------
     panel_tabs = page.get_by_role("tablist", name="Panel views")

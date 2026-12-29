@@ -244,6 +244,7 @@ validate_flows.py	audit: a named query write through the IDE reaches the audit t
 validate_flows.py	audit: a rename through the IDE reaches the audit table as script-ide-write 'RENAME to <new path>'
 validate_flows.py	audit: a resource zip import through the IDE reaches the audit table as script-ide-write 'import …'
 validate_flows.py	results: dragging a column's resize handle widens that column by about the drag distance
+validate_flows.py	save: a save queued behind one on the wire that stops at the does-not-parse bar writes no settings and does not say Saved
 validate_flows.py	save: a script that does not parse raises its own bar, and writes nothing yet
 validate_flows.py	save: a second Ctrl+S while the first is on the wire waits for it: no conflict, the second text on disk, a clean tab
 validate_flows.py	save: a verdict that does not come in time still lets the save through, and the notice says it was saved without a parse check

@@ -8,7 +8,7 @@ Creates the fixtures it destroys (`shellflow/` library scripts, a `ShellFlow/` n
 `shellx_timer`) and clears its own first.
 
 `SI_BREAK=<id>` skips the user action of one check (ids: save-anyway-impact, call-sites, save-anyway-parse,
-rerun, frame, resize, open-in-editor, badge-script, badge-query).
+rerun, frame, resize, open-in-editor, badge-script, badge-query, queued-save).
 
 Usage:
     SI_GATEWAY_CONFIG=$PWD/config.local.json PLAYWRIGHT_BROWSERS_PATH=$HOME/.cache/ms-playwright \
@@ -87,7 +87,7 @@ LATENCY_JS = """(() => {
 
 
 def clear(page, csrf, project):
-    for mod in ("callee", "caller", "test_flow", "boom", "twice", "lag", "audit_a", "audit_b", "race"):
+    for mod in ("callee", "caller", "test_flow", "boom", "twice", "lag", "queued", "audit_a", "audit_b", "race"):
         delete_script(page, csrf, project, f"{PKG}.{mod}")
     listing = api(page, "GET", f"api/named-queries?project={project}")["json"]["queries"]
     for q in sorted((q for q in listing if q["path"].startswith(NQ)), key=lambda e: -e["path"].count("/")):
@@ -118,6 +118,7 @@ def main():
             write_script(page, csrf, project, f"{PKG}.boom", "def go():\n\traise ValueError('boom')\n")
             write_script(page, csrf, project, f"{PKG}.twice", "a = 0\n")
             write_script(page, csrf, project, f"{PKG}.lag", "x = 1\n")
+            write_script(page, csrf, project, f"{PKG}.queued", "q = 0\n")
             write_script(page, csrf, project, f"{PKG}.race", "r = 0\n")
             write_script(page, csrf, project, f"{PKG}.test_flow",
                          "from scriptide import test, assertEquals\n\n@test\ndef test_ok():\n\tassertEquals(1, 1)\n\n"
@@ -305,6 +306,47 @@ def checks(context, page, frames, csrf, project):
         page.wait_for_timeout(3500)     # the held verdict lands before the next section types
         if parse_bar.count():
             parse_bar.get_by_role("button", name="Keep editing").click()
+
+    # ---- a save queued behind one on the wire is judged on its own result, not on the earlier one's --------------------
+    with section("a queued save that stops at the does-not-parse bar"):
+        queued_rel = f"ignition/script-python/{PKG}/queued/code.py"
+        attrs_url = f"api/scripts/attributes/{up.quote(f'ignition/script-python/{PKG}/queued', safe='')}?project={up.quote(project)}"
+
+        def hint_scope():
+            return str(api(page, "GET", attrs_url)["json"]["attributes"].get("hintScope"))
+
+        open_library(page, "queued")
+        field = page.locator(".config-strip select").first
+        field.wait_for(timeout=15000)
+        before = hint_scope()
+        wanted = next(o for o in field.locator("option").evaluate_all("els => els.map(e => e.value)")
+                      if o not in (before, field.input_value()))
+        # The first save's answer is held, so the second is still queued behind it when the file is on disk.
+        page.evaluate("window.__siSlowSave = {match: 'shellflow/queued', ms: 4000}")
+        edit(page, "q = 1", "queued")
+        page.keyboard.press("Control+s")
+        first = until(page, lambda: disk(project, queued_rel) == "q = 1", 15)
+        edit(page, "def (:", "queued")
+        field.select_option(wanted)
+        page.locator(f".cm-content[aria-label='Code editor: ignition/script-python/{PKG}/queued']").click()
+        if act("queued-save"):
+            page.keyboard.press("Control+s")
+        parse_bar = page.locator(".workspace-savewarn", has_text="does not parse")
+        asked = until(page, lambda: parse_bar.count() == 1, 30)
+        page.wait_for_timeout(2000)     # a settings write sent after all would have reached the gateway by now
+        said = " ".join(page.locator(".workspace-notice").all_inner_texts())
+        record("save: a save queued behind one on the wire that stops at the does-not-parse bar writes no settings and does not say Saved",
+               bool(first) and bool(asked) and hint_scope() == before and disk(project, queued_rel) == "q = 1"
+               and "Saved" not in said,
+               [bool(first), bool(asked), before, wanted, hint_scope(), disk(project, queued_rel), said])
+        page.evaluate("window.__siSlowSave = null")
+        if asked:
+            parse_bar.get_by_role("button", name="Keep editing").click()
+        # Leave nothing unsaved behind for the sections after this one.
+        page.get_by_role("button", name=re.compile("^Close queued")).click()
+        discard = page.get_by_role("button", name="Discard changes")
+        if discard.count():
+            discard.click()
 
     # ---- Tests: Re-run N failed posts only the failed ids ---------------------------------------------------------------------
     with section("Tests"):

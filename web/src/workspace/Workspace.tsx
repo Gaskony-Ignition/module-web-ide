@@ -205,6 +205,10 @@ type PanelId = 'problems' | 'terminal' | 'tests';
 
 type Notice = { kind: 'error' | 'info'; text: string } | null;
 
+/** What one save did: whether it wrote the body, and the signature that write returned, if any. */
+type SaveOutcome = { landed: boolean; signature?: string };
+const NOT_SAVED: SaveOutcome = { landed: false };
+
 /** How long a success or note stays up. Errors are not on a timer. */
 const NOTICE_TIMEOUT_MS = 8000;
 
@@ -1475,20 +1479,12 @@ export default function Workspace({ session }: WorkspaceProps) {
    * become the version the gateway agreed to or the document reads as clean
    * over an unsaved change.
    */
-  // The signature the last body write returned, per document: a settings write straight after it
-  // must use that one, and the document in state has not re-rendered with it yet.
-  const latestSig = useRef<Record<string, string | undefined>>({});
-  // How many saves have landed per document. A caller that must act only if its save landed reads this
-  // before and after: the documents in state have not re-rendered by the time `await saveDoc` returns.
-  const commitCount = useRef<Record<string, number>>({});
   const commitSaved = useCallback((
     uri: string,
     saved: string,
     signature: string | undefined,
     savedSettings?: NamedQuerySettings
   ) => {
-    latestSig.current[uri] = signature;
-    commitCount.current[uri] = (commitCount.current[uri] ?? 0) + 1;
     const committed = (current: OpenDoc[]) =>
       current.map((d) =>
         d.uri === uri
@@ -1725,25 +1721,27 @@ export default function Workspace({ session }: WorkspaceProps) {
    * the ordinary conflict dialog.
    */
   const saveTagDoc = useCallback(
-    async (doc: OpenDoc, baseSignature?: string) => {
-      if (!tagsWritable) return;
+    async (doc: OpenDoc, baseSignature?: string): Promise<SaveOutcome> => {
+      if (!tagsWritable) return NOT_SAVED;
       const source = doc.text;
       try {
         JSON.parse(source);
       } catch (e: unknown) {
         setNotice({ kind: 'error', text: `${doc.label} is not valid JSON, so it was not saved: ${describe(e)}` });
-        return;
+        return NOT_SAVED;
       }
       setSaving(true);
       beginSaving(doc.uri);
       setNotice(null);
+      let outcome = NOT_SAVED;
       try {
         const result = await saveTagConfig(doc.path, source, baseSignature ?? doc.etag, session.csrfToken);
         if (!result.ok) {
           setNotice({ kind: 'error', text: `The gateway refused ${doc.label}: ${result.results.join(', ')}` });
-          return;
+          return NOT_SAVED;
         }
         commitSaved(doc.uri, source, result.signature);
+        outcome = { landed: true, signature: result.signature };
         setConflict(null);
         setNotice({ kind: 'info', text: `Saved ${doc.label}.` });
         setTagTreeNonce((n) => n + 1);
@@ -1764,6 +1762,7 @@ export default function Workspace({ session }: WorkspaceProps) {
         setSaving(false);
         endSaving(doc.uri);
       }
+      return outcome;
     },
     [beginSaving, commitSaved, endSaving, raiseConflict, session.csrfToken, tagsWritable]
   );
@@ -1782,7 +1781,7 @@ export default function Workspace({ session }: WorkspaceProps) {
    * whichever way the user asks.
    */
   const saveQueryDoc = useCallback(
-    async (doc: OpenDoc, source: string, baseSignature?: string) => {
+    async (doc: OpenDoc, source: string, baseSignature?: string): Promise<SaveOutcome> => {
       let signature: string | undefined = baseSignature ?? doc.etag;
       if (doc.text !== doc.baseText) {
         const written = await saveNamedQuerySql({
@@ -1816,25 +1815,23 @@ export default function Workspace({ session }: WorkspaceProps) {
       // A first save against an inherited query created the local override, so
       // the listing's origin and signature for this row are both stale.
       await refreshQueries();
+      return { landed: true, signature };
     },
     [commitSaved, refreshQueries, session.csrfToken]
   );
 
   const saveDocNow = useCallback(
-    async (uri: string, baseSignature?: string, force = false) => {
+    async (uri: string, baseSignature?: string, force = false): Promise<SaveOutcome> => {
       const doc = docsRef.current.find((d) => d.uri === uri);
       // A tool tab has nothing to save; without this a Ctrl+S or a stray
       // "Save" would reach the script write path with an empty path.
-      if (doc && toolOf(doc)) return;
+      if (doc && toolOf(doc)) return NOT_SAVED;
       // Before the project gate below: a tag is not in any project.
-      if (doc?.kind === 'tag') {
-        await saveTagDoc(doc, baseSignature);
-        return;
-      }
+      if (doc?.kind === 'tag') return saveTagDoc(doc, baseSignature);
       // Locked as well as read-only: without this, Ctrl+S on an inherited tab
       // would fork the parent's script even though the buffer refused to be
       // typed into — the keybinding does not go through the disabled button.
-      if (!doc || readOnly || isReadOnlyDoc(doc)) return;
+      if (!doc || readOnly || isReadOnlyDoc(doc)) return NOT_SAVED;
 
       // Code that does not PARSE gets one question before it reaches a running
       // gateway. Not a refusal: saving broken code deliberately is legitimate —
@@ -1863,7 +1860,7 @@ export default function Workspace({ session }: WorkspaceProps) {
       }
       if (!force && fatal) {
         setSaveWarning({ uri, detail: fatal, label: doc.label });
-        return;
+        return NOT_SAVED;
       }
       setSaveWarning(null);
 
@@ -1894,7 +1891,7 @@ export default function Workspace({ session }: WorkspaceProps) {
               names,
               detail: describeImpact(impact, callSites),
             });
-            return;
+            return NOT_SAVED;
           }
         }
       }
@@ -1909,11 +1906,9 @@ export default function Workspace({ session }: WorkspaceProps) {
       // create. Remembered up front because commitSaved below already moves
       // doc.origin off 'new'.
       const wasNew = doc.origin === 'new';
+      let outcome = NOT_SAVED;
       try {
-        if (doc.kind === 'named-query') {
-          await saveQueryDoc(doc, source, baseSignature);
-          return;
-        }
+        if (doc.kind === 'named-query') return await saveQueryDoc(doc, source, baseSignature);
         const result = await saveScriptContent({
           project: doc.project,
           path: doc.path,
@@ -1923,6 +1918,7 @@ export default function Workspace({ session }: WorkspaceProps) {
           csrfToken: session.csrfToken,
         });
         commitSaved(uri, source, result.signature);
+        outcome = { landed: true, signature: result.signature };
         // The server does nothing with didSave today, but it is the notification
         // a future diagnostics pass will hang off, and sending it is free. Note
         // the LSP document URI is NOT this workspace `uri`: documents are keyed
@@ -1975,6 +1971,7 @@ export default function Workspace({ session }: WorkspaceProps) {
         setSaving(false);
         endSaving(uri);
       }
+      return outcome;
     },
     [beginSaving, commitSaved, endSaving, lsp, project, raiseConflict, readOnly,
       saveQueryDoc, saveTagDoc, session.csrfToken]
@@ -1983,10 +1980,10 @@ export default function Workspace({ session }: WorkspaceProps) {
   // The body save in flight per document. A second Ctrl+S while one is on the wire used to send the
   // signature from before it, and the gateway refused it as a conflict the user had not caused: the only
   // change on the gateway was their own save. It now waits for that one, then reads the moved signature.
-  const bodySaving = useRef<Record<string, Promise<void>>>({});
+  const bodySaving = useRef<Record<string, Promise<SaveOutcome>>>({});
   const saveDoc = useCallback(
-    (uri: string, baseSignature?: string, force = false): Promise<void> => {
-      const run = (bodySaving.current[uri] ?? Promise.resolve())
+    (uri: string, baseSignature?: string, force = false): Promise<SaveOutcome> => {
+      const run = (bodySaving.current[uri] ?? Promise.resolve<unknown>(undefined))
         .catch(() => undefined)
         .then(() => saveDocNow(uri, baseSignature, force));
       bodySaving.current[uri] = run;
@@ -2371,17 +2368,15 @@ export default function Workspace({ session }: WorkspaceProps) {
     }
     let signature: string | undefined;
     if (isDirty(doc)) {
-      latestSig.current[uri] = undefined;
-      const landedBefore = commitCount.current[uri] ?? 0;
-      await saveDoc(uri);
-      signature = latestSig.current[uri];
+      // This save's own result: it can be queued behind another, whose landing says nothing about it.
+      const outcome = await saveDoc(uri);
+      if (!outcome.landed) return;
+      signature = outcome.signature;
       if (signature === undefined) {
         // The body landed, but its answer carried no signature: another user's save reached the gateway
         // while this one was there. The settings are not sent, and stay dirty in the form; say so.
-        if ((commitCount.current[uri] ?? 0) > landedBefore) {
-          setNotice({ kind: 'error', text: `Saved ${doc.label}, but not its settings: the script changed `
-            + 'on the gateway while it was saving, so the settings were not saved.' });
-        }
+        setNotice({ kind: 'error', text: `Saved ${doc.label}, but not its settings: the script changed `
+          + 'on the gateway while it was saving, so the settings were not saved.' });
         return;
       }
     }
@@ -4299,13 +4294,10 @@ export default function Workspace({ session }: WorkspaceProps) {
                 onClick={() => {
                   const uri = pendingClose.uri;
                   setPendingClose(null);
-                  const landedBefore = commitCount.current[uri] ?? 0;
-                  void saveDoc(uri).then(() => {
-                    // Only close if the save actually landed. A 409 leaves the
-                    // conflict dialog up, and closing the tab under it would
-                    // throw away the very buffer being compared. Read from the count, not from the
-                    // documents in state: those have not re-rendered with the save yet.
-                    if ((commitCount.current[uri] ?? 0) > landedBefore) forceCloseDoc(uri);
+                  void saveDoc(uri).then((outcome) => {
+                    // Only close if THIS save landed. A 409 leaves the conflict dialog up, and a parse
+                    // or call-site bar leaves the text unwritten: closing would throw the buffer away.
+                    if (outcome.landed) forceCloseDoc(uri);
                   });
                 }}
               >

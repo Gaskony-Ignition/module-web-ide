@@ -2,6 +2,20 @@
 
 All notable changes to this module (Script IDE until 1.28.0). Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [2.1.1] — 2026-12-29
+
+Fixes from the independent review of 2.1.0 (GAS-636).
+
+- A save queued behind one still on the wire was judged on the earlier save's result. If it then stopped at the
+  does-not-parse or call-site question, the script's settings were still written (or the page said "Saved … but not its
+  settings"), and **Save and close** closed the tab and lost the unsaved text. Each save now returns its own result.
+- On Ignition 2027, a tag write whose result could not be read said "Could not write". It now says the write was sent
+  and its outcome is unknown, and the gateway log keeps the cause.
+- On Ignition 2027, a failure reading a tag's configuration lost its cause in the debug log.
+- Tests: the inventory names `live-release`, so the release gate needs the signed 8.3 run; new Suites rows `refusal83`
+  and `refusal2027`, and `docker_rig.py refuse` now requires a 404; the Pull check is back to a 10 s wait and records
+  the click and the content requests.
+
 ## [2.1.0] — 2026-12-24
 
 The UI review's fixes (GAS-455), the test fixes of GAS-456, and a second file for the Ignition 2027 beta (GAS-459). Each release from 2.1.0 carries both files: `WebIDE-2.1.0.modl` for Ignition 8.3 and `WebIDE-2.1.0-ignition2027.modl` for Ignition 2027. Done on unattended runs. Items that were not finished are listed at the end.

@@ -10,7 +10,7 @@ Two files per release: WebIDE-x.y.z.modl for Ignition 8.3 and WebIDE-x.y.z-ignit
 inductiveautomation/ignition:2027.2.0-beta4). `up` refuses a file whose module.xml requires another major
 than the image, before a container starts. `refuse` is the opposite check: it needs the other version's
 file, installs it the same way, and passes only if the gateway logs `Module "Web IDE" requires Ignition
-... and is not compatible with Ignition ...` and the module's page does not answer; then it removes the
+... and is not compatible with Ignition ...` and the module's page answers 404; then it removes the
 container.
 
 `up` does what a person would do by hand, headlessly:
@@ -254,11 +254,12 @@ def refused():
         code = urllib.request.urlopen(f"{URL}/data/scriptide/", timeout=10).status
     except urllib.error.HTTPError as e:
         code = e.code
-    except Exception:  # noqa: BLE001 - no answer at all is also "not served"
-        code = None
+    except Exception as e:  # noqa: BLE001 - a gateway that does not answer has shown nothing either way
+        code = f"no answer ({e})"
     line = seen.group(0)
-    if code == 200:
-        raise SystemExit(f"FAIL refusal: the gateway logged {line!r} but /data/scriptide/ answers 200")
+    # Only a 404 shows the route is not mounted; anything else, or silence, does not.
+    if code != 404:
+        raise SystemExit(f"FAIL refusal: the gateway logged {line!r} but /data/scriptide/ answers {code}, not 404")
     print(f"PASS refusal on {IMAGE}: {line} (/data/scriptide/ answers {code})")
 
 
