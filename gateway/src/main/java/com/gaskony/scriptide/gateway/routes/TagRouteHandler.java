@@ -556,8 +556,12 @@ public final class TagRouteHandler {
             // The write has answered: whatever happens to this read, the save happened.
             try {
                 TagConfigurationModel after = fetch(provider, path, false, true);
-                if (after != null) {
-                    result.addProperty("signature", signature(toJson(after)));
+                // Another user's save can land before this read. Their signature handed back as ours would let
+                // the next save overwrite them; with none, that save is refused and the page merges.
+                String now = after == null ? null : toJson(after);
+                JsonObject written = asStored(edited, path.getParentPath());
+                if (now != null && written != null && written.equals(asStored(parseObject(now), path.getParentPath()))) {
+                    result.addProperty("signature", signature(now));
                 }
             } catch (Exception e) {
                 logger.warn("Saved '{}', but reading it back failed", body.path, e);
@@ -1048,6 +1052,18 @@ public final class TagRouteHandler {
 
     private static String toJson(TagConfigurationModel model) throws Exception {
         return TagUtilities.jsonToString(TagUtilities.toJsonObject(model));
+    }
+
+    /**
+     * One tag's configuration as the platform reads and writes it, without its children, so two documents
+     * that differ only in how they were typed compare equal. {@code null} when it holds no tag.
+     */
+    private static JsonObject asStored(JsonObject config, TagPath parent) throws Exception {
+        JsonObject own = config.deepCopy();
+        own.remove("tags");
+        List<TagConfiguration> parsed = TagUtilities.toTagConfiguration(HandlerSupport.GSON.toJson(own), parent);
+        return parsed == null || parsed.isEmpty() ? null
+            : parseObject(TagUtilities.jsonToString(TagUtilities.toJsonObject(parsed.get(0))));
     }
 
     /** A path with no tag behind it comes back as a model of type Unknown, not as null. */

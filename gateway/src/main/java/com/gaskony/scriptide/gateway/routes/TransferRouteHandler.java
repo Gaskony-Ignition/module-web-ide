@@ -584,8 +584,7 @@ public final class TransferRouteHandler {
      * push, and importing somebody else's would make this project's history say
      * a change happened before it did.</p>
      */
-    private static final Set<String> SKIPPED_ATTRIBUTES =
-        Set.of("lastModification", "lastModificationSignature");
+    private static final Set<String> SKIPPED_ATTRIBUTES = HandlerSupport.MODIFICATION_ATTRIBUTES;
 
     /**
      * One attribute, onto the builder's typed overloads.

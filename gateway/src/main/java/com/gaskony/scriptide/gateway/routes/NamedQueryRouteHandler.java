@@ -365,7 +365,7 @@ public final class NamedQueryRouteHandler {
         if (pushError != null) {
             return pushError;
         }
-        return okWithSignature(project, path);
+        return okWithSignature(project, path, op);
     }
 
     // ==================== GET /api/named-queries/settings/:path ====================
@@ -573,7 +573,7 @@ public final class NamedQueryRouteHandler {
         if (pushError != null) {
             return pushError;
         }
-        return okWithSignature(project, path);
+        return okWithSignature(project, path, op);
     }
 
     // ==================== DELETE /api/named-queries/content/:path ====================
@@ -989,12 +989,13 @@ public final class NamedQueryRouteHandler {
         return null;
     }
 
-    private JsonObject okWithSignature(String project, ResourcePath path) {
+    private JsonObject okWithSignature(String project, ResourcePath path, ChangeOperation written) {
         JsonObject out = new JsonObject();
         out.addProperty("ok", true);
-        // The new signature, so the client can save again without re-reading.
-        projectManager.getResource(project, path)
-            .ifPresent(now -> out.addProperty("signature", now.getResourceSignature().toString()));
+        // Not another user's signature handed back as ours: see HandlerSupport.signatureIfStillOurs.
+        HandlerSupport.signatureIfStillOurs(projectManager.getResource(project, path),
+                ChangeOperation.getResourceFromChange(written))
+            .ifPresent(signature -> out.addProperty("signature", signature));
         return out;
     }
 

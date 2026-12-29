@@ -28,6 +28,7 @@ import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
@@ -245,6 +246,64 @@ class TagRouteHandlerTest {
             assertThat(answer.get("warning").getAsString()).contains("Reading it back afterwards timed out");
             assertThat(answer.has("signature")).isFalse();
         }
+    }
+
+    /** Save `sent` over tag [default]a while the gateway then reads back `after`; the whole answer. */
+    private static JsonObject saveThenRead(String sent, String after) throws Exception {
+        String before = "{\"name\":\"a\",\"tagType\":\"AtomicTag\",\"value\":1}";
+        TagConfigurationModel read = mock(TagConfigurationModel.class);
+        TagConfigurationModel now = mock(TagConfigurationModel.class);
+        TagProvider provider = mock(TagProvider.class);
+        doReturn(CompletableFuture.completedFuture(List.of(read)), CompletableFuture.completedFuture(List.of(read)),
+            CompletableFuture.completedFuture(List.of(now)))
+            .when(provider).getTagConfigsAsync(anyList(), anyBoolean(), anyBoolean());
+        doReturn(CompletableFuture.completedFuture(List.of(QualityCode.Good))).when(provider)
+            .saveTagConfigsAsync(any(), any(CollisionPolicy.class), any(SecurityContext.class));
+        var beforeJson = TagUtilities.stringToJson(before).getAsJsonObject();
+        var afterJson = TagUtilities.stringToJson(after).getAsJsonObject();
+        // Only the two models are stood in for: the platform's own parser decides what is the same tag.
+        try (MockedStatic<TagUtilities> utilities = mockStatic(TagUtilities.class, CALLS_REAL_METHODS)) {
+            utilities.when(() -> TagUtilities.toJsonObject(read)).thenReturn(beforeJson);
+            utilities.when(() -> TagUtilities.toJsonObject(now)).thenReturn(afterJson);
+            GatewayContext context = mock(GatewayContext.class);
+            GatewayTagManager manager = mock(GatewayTagManager.class);
+            when(context.getTagManager()).thenReturn(manager);
+            when(manager.getTagProvider(anyString())).thenReturn(provider);
+            RequestContext req = mock(RequestContext.class, RETURNS_DEEP_STUBS);
+            when(req.getRequest()).thenReturn(mock(HttpServletRequest.class));
+            JsonObject body = new JsonObject();
+            body.addProperty("path", "[default]a");
+            body.addProperty("json", sent);
+            body.addProperty("signature", TagRouteHandler.signature(TagUtilities.jsonToString(beforeJson)));
+            when(req.readBody()).thenReturn(body.toString());
+
+            JsonObject answer = (JsonObject) new TagRouteHandler(context, () -> null)
+                .save(req, mock(HttpServletResponse.class));
+
+            assertThat(answer.get("ok").getAsBoolean()).isTrue();
+            assertThat(answer.has("warning")).isFalse();
+            if (answer.has("signature")) {
+                assertThat(answer.get("signature").getAsString())
+                    .isEqualTo(TagRouteHandler.signature(TagUtilities.jsonToString(afterJson)));
+            }
+            return answer;
+        }
+    }
+
+    @Test
+    @DisplayName("a save answers with the signature of what it wrote, however that was typed")
+    void saveAnswersWithItsOwnSignature() throws Exception {
+        assertThat(saveThenRead("{\"tagType\":\"AtomicTag\",\"value\":2.0,\"tooltip\":\"mine\"}",
+            "{\"tooltip\":\"mine\",\"value\":2,\"tagType\":\"AtomicTag\",\"name\":\"a\"}").has("signature")).isTrue();
+    }
+
+    @Test
+    @DisplayName("a save that somebody else's landed on top of answers with no signature")
+    void saveAnswersWithNoSignatureForSomebodyElses() throws Exception {
+        assertThat(saveThenRead("{\"tagType\":\"AtomicTag\",\"value\":2}",
+            "{\"name\":\"a\",\"tagType\":\"AtomicTag\",\"value\":3}").has("signature")).isFalse();
+        assertThat(saveThenRead("{\"tagType\":\"AtomicTag\",\"value\":2}",
+            "{\"name\":\"a\",\"tagType\":\"AtomicTag\",\"value\":2,\"tooltip\":\"theirs\"}").has("signature")).isFalse();
     }
 
     @Test

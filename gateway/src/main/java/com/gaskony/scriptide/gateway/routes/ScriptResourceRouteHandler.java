@@ -677,7 +677,7 @@ public final class ScriptResourceRouteHandler {
         // Return the new signature so the client can save again without re-reading, unless another write
         // landed after ours: then none, so the next save conflicts instead of overwriting it.
         HandlerSupport.signatureIfStillOurs(projectManager.getResource(project, resourcePath),
-                ChangeOperation.getResourceFromChange(op), List.of())
+                ChangeOperation.getResourceFromChange(op))
             .ifPresent(signature -> out.addProperty("signature", signature));
         return out;
     }

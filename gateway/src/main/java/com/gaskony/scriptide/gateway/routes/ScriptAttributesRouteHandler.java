@@ -210,8 +210,7 @@ public final class ScriptAttributesRouteHandler {
         JsonObject out = new JsonObject();
         out.addProperty("ok", true);
         // Not another user's signature handed back as ours: see HandlerSupport.signatureIfStillOurs.
-        HandlerSupport.signatureIfStillOurs(projectManager.getResource(project, path), updated,
-                body.attributes.keySet())
+        HandlerSupport.signatureIfStillOurs(projectManager.getResource(project, path), updated)
             .ifPresent(signature -> out.addProperty("signature", signature));
         return out;
     }

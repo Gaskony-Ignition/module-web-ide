@@ -7,7 +7,6 @@ import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
 import com.inductiveautomation.ignition.common.resourcecollection.ChangeOperation;
 import com.inductiveautomation.ignition.common.resourcecollection.Resource;
-import com.inductiveautomation.ignition.common.resourcecollection.ResourceBuilder;
 import com.inductiveautomation.ignition.common.resourcecollection.ResourcePath;
 import com.inductiveautomation.ignition.gateway.dataroutes.RequestContext;
 import com.inductiveautomation.ignition.gateway.project.ProjectManager;
@@ -228,10 +227,10 @@ public final class WebDevConfigRouteHandler {
         // writes — a compact rewrite would show every endpoint as fully changed
         // in the next diff.
         byte[] bytes = WebDevResources.serialise(config);
-        ResourceBuilder builder = existing.toBuilder()
-            .putData(ScriptResourceTypes.WEBDEV_CONFIG_KEY, bytes);
-        ChangeOperation op =
-            ChangeOperation.newModifyOp(builder.build(), existing.getResourceSignature());
+        Resource updated = existing.toBuilder()
+            .putData(ScriptResourceTypes.WEBDEV_CONFIG_KEY, bytes)
+            .build();
+        ChangeOperation op = ChangeOperation.newModifyOp(updated, existing.getResourceSignature());
 
         try {
             projectManager.push(new com.inductiveautomation.ignition.gateway.resourcecollection
@@ -250,8 +249,9 @@ public final class WebDevConfigRouteHandler {
 
         JsonObject out = new JsonObject();
         out.addProperty("ok", true);
-        projectManager.getResource(project, path)
-            .ifPresent(now -> out.addProperty("signature", now.getResourceSignature().toString()));
+        // Not another user's signature handed back as ours: see HandlerSupport.signatureIfStillOurs.
+        HandlerSupport.signatureIfStillOurs(projectManager.getResource(project, path), updated)
+            .ifPresent(signature -> out.addProperty("signature", signature));
         return out;
     }
 

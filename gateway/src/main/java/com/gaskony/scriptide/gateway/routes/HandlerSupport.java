@@ -13,9 +13,12 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.Arrays;
-import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * Shared helpers for the JSON route handlers.
@@ -187,8 +190,8 @@ final class HandlerSupport {
 
     /**
      * The signature to hand back after a write: that of the resource now on the gateway, but only while it
-     * still holds what this request wrote — the same data files, byte for byte, and the same value for each
-     * of {@code attributes}. Empty otherwise.
+     * still holds what this request wrote — the same data files, byte for byte, the same attributes and the
+     * same documentation, where a named query keeps its description. Empty otherwise.
      *
      * <p>A write is pushed, then the resource is read again for its signature, and another user's write can
      * land between the two. Their signature handed back as ours would let the next save pass {@code If-Match}
@@ -196,13 +199,15 @@ final class HandlerSupport {
      * save is refused and the user sees the conflict. The platform's own modification attributes are not
      * compared: they change on every push.</p>
      */
-    static Optional<String> signatureIfStillOurs(Optional<Resource> now, Resource pushed,
-                                                 Collection<String> attributes) {
+    static Optional<String> signatureIfStillOurs(Optional<Resource> now, Resource pushed) {
         if (now.isEmpty()) {
             return Optional.empty();
         }
         Resource current = now.get();
-        if (!current.getDataKeys().equals(pushed.getDataKeys())) {
+        if (!current.getDataKeys().equals(pushed.getDataKeys())
+                || !ownAttributes(current).equals(ownAttributes(pushed))
+                || !Objects.requireNonNullElse(current.getDocumentation(), "")
+                    .equals(Objects.requireNonNullElse(pushed.getDocumentation(), ""))) {
             return Optional.empty();
         }
         for (String key : pushed.getDataKeys()) {
@@ -212,12 +217,16 @@ final class HandlerSupport {
                 return Optional.empty();
             }
         }
-        for (String name : attributes) {
-            if (!pushed.getAttribute(name).equals(current.getAttribute(name))) {
-                return Optional.empty();
-            }
-        }
         return Optional.of(current.getResourceSignature().toString());
+    }
+
+    /** What the platform stamps on a resource at every push: who wrote it and when. */
+    static final Set<String> MODIFICATION_ATTRIBUTES = Set.of("lastModification", "lastModificationSignature");
+
+    private static Map<String, Object> ownAttributes(Resource resource) {
+        Map<String, Object> out = new HashMap<>(resource.getAttributes());
+        out.keySet().removeAll(MODIFICATION_ATTRIBUTES);
+        return out;
     }
 
     /** A resource signature as the {@code ETag} header value — quoted, per RFC 9110. */
