@@ -613,14 +613,18 @@ public final class ScriptResourceRouteHandler {
             ResourceBuilder builder = Resource.newBuilder()
                 .setResourceCollectionName(project)
                 .setResourcePath(resourcePath);
-            // The first save of an override keeps the inherited copy's settings (a library
-            // script's hint scope, a timer's delay and enabled flag, ...), as the Designer's
-            // override does; only the text is the child's. A new script has none to keep.
+            // The first save of an override starts from the inherited copy, as the Designer's
+            // override does: its settings (a library script's hint scope, a timer's delay and
+            // enabled flag, ...) and its files (a Web Dev endpoint's config.json, with
+            // require-auth and the roles, and its other verbs). Only the file being saved is the
+            // child's. A new script has none to keep.
             // Not the parent's modification stamp: who saved the parent, and when, is not
             // the child's history. A new script pushed here gets no stamp, so neither does this.
             inheritedOpt.ifPresent(inherited -> {
                 builder.setAttributes(inherited.getAttributes());
                 HandlerSupport.MODIFICATION_ATTRIBUTES.forEach(builder::removeAttribute);
+                inherited.getDataKeys().forEach(dataKey ->
+                    inherited.getData(dataKey).ifPresent(data -> builder.putData(dataKey, data)));
             });
             try {
                 applyScriptBody(builder, resourcePath, body.key, body.source, newBytes,

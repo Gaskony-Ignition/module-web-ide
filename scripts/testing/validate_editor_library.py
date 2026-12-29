@@ -5,7 +5,7 @@ history, script settings, inherited scripts, and the REST routes behind them.
 Every check clicks the real page on a real gateway and reads the result where it lands: the
 resource file in the container (`docker exec cat`), or the REST route's own answer. Fixtures
 are made by the suite and removed by it (scratch package `edlib`, event scripts on Template,
-and a script and a timer in EdParent/EdChild, a scratch parent and child project the suite writes into the
+and a script, a timer and a Web Dev endpoint in EdParent/EdChild, a scratch parent and child project the suite writes into the
 gateway's projects folder when they are missing).
 """
 import json
@@ -13,6 +13,8 @@ import re
 import sys
 import time
 import traceback
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
@@ -26,6 +28,8 @@ B = f"{PKG}/beta"
 SHARED = "edinh/shared"        # lives in EdParent, overridden in EdChild
 SHARED_PATH = LIB + SHARED
 INH_TIMER = "ignition/timer/EdInhTick"   # a parent timer, overridden in EdChild
+WD = "com.inductiveautomation.webdev/resources"
+INH_WD = "edinh_guarded"   # a parent Web Dev endpoint (sign-in required, two verbs), overridden in EdChild
 TREE = "nav[aria-label='Scripting']"
 
 
@@ -33,7 +37,8 @@ def cleanup(page):
     for project in (PROJECT, CHILD, PARENT, "Other"):
         sh(f"rm -rf {PROJECTS_DIR}/{project}/{LIB}edlib* {PROJECTS_DIR}/{project}/{LIB}edinh "
            f"{PROJECTS_DIR}/{project}/ignition/startup {PROJECTS_DIR}/{project}/ignition/timer "
-           f"{PROJECTS_DIR}/{project}/{LIB}edx {PROJECTS_DIR}/{project}/{LIB}edtree {PROJECTS_DIR}/{project}/{LIB}edpick")
+           f"{PROJECTS_DIR}/{project}/{LIB}edx {PROJECTS_DIR}/{project}/{LIB}edtree {PROJECTS_DIR}/{project}/{LIB}edpick "
+           f"{PROJECTS_DIR}/{project}/{WD}/{INH_WD}")
     run_jython(page, "system.project.requestScan()\n")
     page.wait_for_timeout(1500)
 
@@ -436,6 +441,67 @@ def t_inherit(page):
            disk_attributes(CHILD, INH_TIMER), settings)
 
 
+def served(project, endpoint, method):
+    """What the gateway's Web Dev module answers a client that has not signed in: the status."""
+    req = urllib.request.Request(f"{GATEWAY_URL}/system/webdev/{project}/{endpoint}", method=method,
+                                 data=b"{}" if method == "POST" else None)
+    try:
+        with urllib.request.urlopen(req, timeout=20) as r:
+            return r.status
+    except urllib.error.HTTPError as e:
+        return e.code
+
+
+def endpoint_files(project):
+    """Each file of the endpoint as the gateway holds it on disk, resource.json's `files` and the rest by name."""
+    base = f"{PROJECTS_DIR}/{project}/{WD}/{INH_WD}"
+    _, listing = sh(f"ls {base}")
+    out = {}
+    for name in listing.split():
+        if name != "resource.json":
+            out[name] = sh(f"cat {base}/{name}")[1]
+    _, meta = sh(f"cat {base}/resource.json")
+    return [sorted(json.loads(meta)["files"]) if meta.strip() else None, out]
+
+
+def t_inherit_web_dev(page):
+    """An inherited Web Dev endpoint overridden by saving one verb keeps its settings and its other verbs."""
+    verb = {"enabled": True, "require-auth": True, "require-https": False, "required-roles": "Administrator",
+            "user-source": "", "max-retry-attempts": 3}
+    config = json.dumps({"resource-type": "python-resource", "doGet": verb, "doPost": verb})
+    get_py = "def doGet(request, session):\n\treturn {'json': {'who': 'parent get'}}"
+    post_py = "def doPost(request, session):\n\treturn {'json': {'who': 'parent post'}}"
+    base = f"{PROJECTS_DIR}/{PARENT}/{WD}/{INH_WD}"
+    meta = {"scope": "A", "version": 1, "restricted": False, "overridable": True,
+            "files": ["config.json", "doGet.py", "doPost.py"], "attributes": {}}
+    sh(f"mkdir -p {base} && cat > {base}/resource.json <<'EOF'\n{json.dumps(meta)}\nEOF\n"
+       f"printf '%s' '{config}' > {base}/config.json && printf '%s' \"{get_py}\" > {base}/doGet.py && "
+       f"printf '%s' \"{post_py}\" > {base}/doPost.py", check=True)
+    run_jython(page, "system.project.requestScan()\n")
+    # The fixture, not a check: the child must serve the parent's endpoint, asking for a sign-in, before the override.
+    wait_for(lambda: [served(CHILD, INH_WD, "GET"), served(CHILD, INH_WD, "POST")] == [401, 401],
+             "the parent's endpoint to be served in the child, asking for a sign-in", 30)
+
+    open_ide(page, CHILD)
+    page.get_by_role("button", name="Web Dev", exact=True).click()
+    endpoint = page.locator("nav[aria-label='Web Dev'] .file-tree-package", has_text=INH_WD).first
+    endpoint.wait_for(timeout=10000)
+    if endpoint.get_attribute("aria-expanded") != "true":
+        endpoint.click()
+    page.locator("nav[aria-label='Web Dev'] .file-tree-item", has_text="doGet").first.click()
+    page.wait_for_selector(".cm-content", timeout=15000)
+    page.get_by_role("button", name=f"Override in {CHILD}").click()
+    child_get = "def doGet(request, session):\n\treturn {'json': {'who': 'child get'}}"
+    type_into_editor(page, child_get)
+    page.get_by_role("button", name="Save script").click()
+    page.wait_for_function("() => document.querySelector('.workspace-notice')?.innerText.startsWith('Saved')")
+    expect("inherit web dev: saving doGet keeps the parent's config.json and doPost in the child's copy, read from the gateway",
+           endpoint_files(CHILD),
+           [["config.json", "doGet.py", "doPost.py"], {"config.json": config, "doGet.py": child_get, "doPost.py": post_py}])
+    expect("inherit web dev: the child's endpoint still refuses GET and POST without sign-in",
+           [served(CHILD, INH_WD, "GET"), served(CHILD, INH_WD, "POST")], [401, 401])
+
+
 def t_events(page):
     """Gateway Events tree: create from a singleton row and from the + button, open, delete."""
     open_ide(page)
@@ -567,7 +633,7 @@ def main():
         ensure_scratch_projects(page)
         cleanup(page)
         try:
-            for fn in (t_tree, t_edit, t_inherit, t_events, t_project_and_chrome):
+            for fn in (t_tree, t_edit, t_inherit, t_inherit_web_dev, t_events, t_project_and_chrome):
                 try:
                     cleanup(page)
                     fn(page)

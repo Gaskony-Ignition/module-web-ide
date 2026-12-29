@@ -1,5 +1,6 @@
 package com.gaskony.scriptide.gateway.routes;
 
+import com.google.common.collect.ImmutableSet;
 import com.google.gson.JsonObject;
 import com.inductiveautomation.ignition.common.ImmutableBytes;
 import com.inductiveautomation.ignition.common.resourcecollection.ChangeOperation;
@@ -70,6 +71,8 @@ class ScriptWriteHandlerTest {
     private void givenInherited(String token) {
         Resource parent = Mockito.mock(Resource.class);
         when(parent.getResourceSignature()).thenReturn(signature(token));
+        // A real resource answers an empty set, never null; a bare mock answers null for Guava's type.
+        when(parent.getDataKeys()).thenReturn(ImmutableSet.of());
         when(collection.getResource(any(ResourcePath.class))).thenReturn(Optional.of(parent));
     }
 
@@ -177,6 +180,24 @@ class ScriptWriteHandlerTest {
         assertThat(written.getAttributes()).doesNotContainKeys(
             HandlerSupport.MODIFICATION_ATTRIBUTES.toArray(String[]::new));
         assertThat(written.getAttribute("hintScope").map(Object::toString)).contains("1");
+    }
+
+    @Test
+    @DisplayName("the first save of an overridden Web Dev endpoint keeps its config.json and its other verbs")
+    void webDevOverrideKeepsTheInheritedFiles() throws IOException, PushException {
+        String endpoint = "com.inductiveautomation.webdev/resources/guarded";
+        String config = "{\"resource-type\":\"python-resource\",\"doGet\":{\"enabled\":true,\"require-auth\":true,"
+            + "\"required-roles\":\"Administrator\"},\"doPost\":{\"enabled\":true,\"require-auth\":true}}";
+        Resource written = pushedOverride(endpoint, "doGet.py", Resource.newBuilder()
+            .setResourceCollectionName("Parent").setResourcePath(HandlerSupport.decodePath(endpoint))
+            .putData("config.json", config).putData("doGet.py", "def doGet(request, session):\n\tpass")
+            .putData("doPost.py", "def doPost(request, session):\n\tpass").build());
+
+        assertThat(written.getDataKeys()).containsExactlyInAnyOrder("config.json", "doGet.py", "doPost.py");
+        assertThat(written.getData("config.json").map(b -> b.getBytesAsString())).contains(config);
+        assertThat(written.getData("doPost.py").map(b -> b.getBytesAsString()))
+            .contains("def doPost(request, session):\n\tpass");
+        assertThat(written.getData("doGet.py").map(b -> b.getBytesAsString())).contains("x = 1\n");
     }
 
     @Test
