@@ -775,7 +775,12 @@ def t_frozen_window(page, wire):
     for a page it shows and does nothing: no freeze event, timers run on, and the page answers on the channel
     at once. Nor paused in the debugger: a message that arrives during a pause is dropped, where a frozen page
     is handed it once it runs again. So what reaches the page on the channel, and what it sends, waits while it
-    is held and goes in order when it is let go, as the browser does for a frozen page."""
+    is held and goes in order when it is let go.
+
+    What this proves: the product offers a window's draft in another while that window does not answer,
+    withdraws the offer when the late answer comes, and keeps the draft again once the window has the focus.
+    What it does not prove: that a real browser freezes a page this way, or that it hands the page the held
+    channel messages afterwards (the freeze above did nothing, so neither was seen)."""
     put_fixtures(page, {"shared": "s = 1"})
     open_ide(page)      # clears the store the two pages below share
 
