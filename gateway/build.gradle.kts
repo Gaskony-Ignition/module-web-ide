@@ -38,6 +38,9 @@ dependencies {
     // contain zero com/google/gson references (IA use a shaded fork), and the
     // default dataroutes ResponseRenderer is Object::toString, so a returned
     // JsonObject is serialised by calling toString() on it — classloader-agnostic.
+    // At run time, though, com.google.gson resolves to the gateway's gson-2.8.9 first
+    // (seen on 8.3.10, 29/12/2026: JsonObject.asMap() threw NoSuchMethodError), so
+    // the code may use only what 2.8.9 has.
     modlImplementation(libs.gson)
 
     // JGit, read-only. The gateway bundles none and the rig's image has no

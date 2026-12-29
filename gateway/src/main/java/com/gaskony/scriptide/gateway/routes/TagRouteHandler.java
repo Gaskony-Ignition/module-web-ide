@@ -53,6 +53,8 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.function.Supplier;
+import java.util.stream.Stream;
+import java.util.stream.StreamSupport;
 
 /**
  * The Tag Browser: browse, read, write, export, create and delete tags from the
@@ -1154,8 +1156,9 @@ public final class TagRouteHandler {
         // What the platform takes a tag, and a parameter, that names no data type for.
         String problem = rangeProblem(config, "Int4");
         if (problem == null && config.get("parameters") instanceof JsonObject parameters) {
-            for (JsonElement each : parameters.asMap().values()) {
-                if (problem == null && each instanceof JsonObject parameter) {
+            for (Map.Entry<String, JsonElement> each : parameters.entrySet()) {
+                // entrySet, not asMap: the gateway's own gson-2.8.9 is the one loaded, and it has no asMap.
+                if (problem == null && each.getValue() instanceof JsonObject parameter) {
                     problem = rangeProblem(parameter, "Integer");
                 }
             }
@@ -1200,11 +1203,12 @@ public final class TagRouteHandler {
 
     /** The first number in it that is a fraction or outside the range, or {@code null}. */
     private static JsonPrimitive misfit(JsonElement element, Range range) {
+        // Only what gson-2.8.9 has (no asMap, no asList): the gateway's own gson is the one this class runs against.
         if (element instanceof JsonObject object) {
-            return firstMisfit(object.asMap().values(), range);
+            return firstMisfit(object.entrySet().stream().map(Map.Entry::getValue), range);
         }
         if (element instanceof JsonArray array) {
-            return firstMisfit(array.asList(), range);
+            return firstMisfit(StreamSupport.stream(array.spliterator(), false), range);
         }
         if (!(element instanceof JsonPrimitive primitive) || !primitive.isNumber()) {
             return null;
@@ -1219,8 +1223,8 @@ public final class TagRouteHandler {
         }
     }
 
-    private static JsonPrimitive firstMisfit(Collection<JsonElement> elements, Range range) {
-        return elements.stream().map(each -> misfit(each, range)).filter(Objects::nonNull).findFirst().orElse(null);
+    private static JsonPrimitive firstMisfit(Stream<JsonElement> elements, Range range) {
+        return elements.map(each -> misfit(each, range)).filter(Objects::nonNull).findFirst().orElse(null);
     }
 
     /** 4.7, but not 4.0. */
