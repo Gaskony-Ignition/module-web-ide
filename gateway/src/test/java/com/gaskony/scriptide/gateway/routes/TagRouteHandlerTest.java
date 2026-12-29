@@ -302,7 +302,14 @@ class TagRouteHandlerTest {
         Object body = route.call(new TagRouteHandler(context, () -> null), req, resp);
 
         verify(resp).setStatus(HttpServletResponse.SC_BAD_GATEWAY);
-        return ((JsonObject) body).get("error").getAsString();
+        return unknownOutcome(body);
+    }
+
+    /** The message of an answer that also carries the field the page decides on. */
+    private static String unknownOutcome(Object body) {
+        JsonObject json = (JsonObject) body;
+        assertThat(json.has("outcomeUnknown") && json.get("outcomeUnknown").getAsBoolean()).isTrue();
+        return json.get("error").getAsString();
     }
 
     /** Write a tag through the route with `answer` as the gateway's future; the 502's message. */
@@ -319,6 +326,6 @@ class TagRouteHandlerTest {
         Object body = new TagRouteHandler(context, () -> null).write(req, resp);
 
         verify(resp).setStatus(HttpServletResponse.SC_BAD_GATEWAY);
-        return ((JsonObject) body).get("error").getAsString();
+        return unknownOutcome(body);
     }
 }

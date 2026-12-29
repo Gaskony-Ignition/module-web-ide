@@ -1,0 +1,119 @@
+package com.gaskony.scriptide.gateway.routes;
+
+import com.google.gson.JsonObject;
+import com.inductiveautomation.ignition.common.ImmutableBytes;
+import com.inductiveautomation.ignition.common.resourcecollection.PushException;
+import com.inductiveautomation.ignition.common.resourcecollection.Resource;
+import com.inductiveautomation.ignition.common.resourcecollection.ResourceId;
+import com.inductiveautomation.ignition.common.resourcecollection.ResourcePath;
+import com.inductiveautomation.ignition.common.resourcecollection.ResourceSignature;
+import com.inductiveautomation.ignition.common.resourcecollection.RuntimeResourceCollection;
+import com.inductiveautomation.ignition.gateway.dataroutes.RequestContext;
+import com.inductiveautomation.ignition.gateway.project.ProjectManager;
+import com.inductiveautomation.ignition.gateway.resourcecollection.PushOperation;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
+
+import java.io.IOException;
+import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+/**
+ * Writing a script this project does not hold: a create, the first save over an
+ * inherited script, or a page saving to a path that was renamed or deleted under
+ * it. Only the signature the page sent tells the last one from the other two.
+ */
+class ScriptWriteHandlerTest {
+
+    private static final String PROJECT = "MyProject";
+    private static final String PATH = "ignition/script-python/util/helpers";
+
+    private ProjectManager projectManager;
+    private RuntimeResourceCollection collection;
+    private RequestContext req;
+    private HttpServletResponse resp;
+
+    @BeforeEach
+    void setUp() throws IOException, PushException {
+        projectManager = Mockito.mock(ProjectManager.class);
+        collection = Mockito.mock(RuntimeResourceCollection.class);
+        req = Mockito.mock(RequestContext.class, Mockito.RETURNS_DEEP_STUBS);
+        resp = Mockito.mock(HttpServletResponse.class);
+        when(projectManager.find(PROJECT)).thenReturn(Optional.of(collection));
+        when(projectManager.isMutable(PROJECT)).thenReturn(true);
+        when(projectManager.getResource(anyString(), any(ResourcePath.class))).thenReturn(Optional.empty());
+        when(projectManager.push(any(PushOperation.class))).thenReturn(CompletableFuture.completedFuture(null));
+        when(collection.getResource(any(ResourcePath.class))).thenReturn(Optional.empty());
+        when(req.getParameter("project")).thenReturn(PROJECT);
+        when(req.getParameter("path")).thenReturn(PATH);
+        when(req.readBody()).thenReturn("{\"source\":\"x = 1\\n\",\"key\":\"code.py\"}");
+    }
+
+    private static ResourceSignature signature(String token) {
+        return new ResourceSignature(new ResourceId(PROJECT, HandlerSupport.decodePath(PATH)),
+            ImmutableBytes.ofString(token));
+    }
+
+    private void givenInherited(String token) {
+        Resource parent = Mockito.mock(Resource.class);
+        when(parent.getResourceSignature()).thenReturn(signature(token));
+        when(collection.getResource(any(ResourcePath.class))).thenReturn(Optional.of(parent));
+    }
+
+    private Object write(String ifMatch) throws IOException {
+        HttpServletRequest raw = Mockito.mock(HttpServletRequest.class);
+        when(raw.getHeader("If-Match")).thenReturn(ifMatch);
+        when(req.getRequest()).thenReturn(raw);
+        return new ScriptResourceRouteHandler(projectManager).write(req, resp);
+    }
+
+    @Test
+    @DisplayName("a write carrying the signature of a script that is gone is a 404, never a create")
+    void signedWriteToAGoneScriptIs404() throws IOException, PushException {
+        Object body = write(signature("read").toString());
+
+        verify(resp).setStatus(HttpServletResponse.SC_NOT_FOUND);
+        verify(projectManager, never()).push(any(PushOperation.class));
+        assertThat(((JsonObject) body).get("error").getAsString()).contains("renamed or deleted");
+    }
+
+    @Test
+    @DisplayName("a write with no signature still creates the script")
+    void unsignedWriteCreates() throws IOException, PushException {
+        write(null);
+
+        verify(projectManager).push(any(PushOperation.class));
+    }
+
+    @Test
+    @DisplayName("the first save over an inherited script sends the parent's signature and creates the override")
+    void inheritedWithItsOwnSignatureCreatesTheOverride() throws IOException, PushException {
+        givenInherited("parent");
+
+        write(signature("parent").toString());
+
+        verify(projectManager).push(any(PushOperation.class));
+    }
+
+    @Test
+    @DisplayName("an inherited script that changed since it was read is a 409")
+    void inheritedThatMovedIs409() throws IOException, PushException {
+        givenInherited("parent, saved again");
+
+        write(signature("parent").toString());
+
+        verify(resp).setStatus(HttpServletResponse.SC_CONFLICT);
+        verify(projectManager, never()).push(any(PushOperation.class));
+    }
+}

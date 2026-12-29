@@ -260,8 +260,9 @@ public final class NamedQueryRouteHandler {
      * Write the SQL of one query, creating it if this project does not define it.
      *
      * <p>Status map, matching the script routes exactly: 400 bad input, 403 CSRF,
-     * 404 missing project, 409 signature mismatch or push conflict, 428 modify
-     * without a base signature, 502 push failure.</p>
+     * 404 missing project or a signature for a query that is gone, 409 signature
+     * mismatch or push conflict, 428 modify without a base signature, 502 push
+     * failure.</p>
      */
     public Object writeContent(RequestContext req, HttpServletResponse resp) throws IOException {
         String project = req.getParameter("project");
@@ -308,6 +309,11 @@ public final class NamedQueryRouteHandler {
         Resource existing = existingOpt.orElse(null);
         if (existing == null) {
             Optional<Resource> inherited = findMerged(project, path);
+            Object gone = HandlerSupport.refuseUnlessCreating(resp, expected, inherited,
+                "query", path, project);
+            if (gone != null) {
+                return gone;
+            }
             if (inherited.isPresent()) {
                 // Overriding an inherited query: start from what the parent holds,
                 // so the override keeps its parameters and settings and changes
@@ -519,6 +525,11 @@ public final class NamedQueryRouteHandler {
                 // and this way a typo'd path cannot conjure an empty resource.
                 return HandlerSupport.error(resp, HttpServletResponse.SC_NOT_FOUND,
                     "No such named query: " + path.getPath() + " in project " + project);
+            }
+            Object stale = HandlerSupport.refuseUnlessCreating(resp, expected, inherited,
+                "query", path, project);
+            if (stale != null) {
+                return stale;
             }
             try {
                 q = NamedQueryCodec.read(inherited.get());

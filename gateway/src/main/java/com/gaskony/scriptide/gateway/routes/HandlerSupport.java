@@ -112,6 +112,34 @@ final class HandlerSupport {
     }
 
     /**
+     * Refuse a write to a resource this project does not hold, when the caller
+     * sent the signature of a copy it had read. Null to go on and create it.
+     *
+     * <p>Without this a page whose resource was renamed or deleted under it saves
+     * to the old path and the old resource comes back. A create sends no
+     * signature. The first save over an inherited resource sends the parent's, so
+     * that one is compared with the {@code merged} copy: 404 when nothing is there
+     * any more, 409 when what is there is not what the caller read.</p>
+     */
+    static JsonObject refuseUnlessCreating(HttpServletResponse resp, String expected,
+                                           Optional<Resource> merged, String noun,
+                                           ResourcePath path, String project) {
+        if (expected == null || expected.isBlank()) {
+            return null;
+        }
+        if (merged.isEmpty()) {
+            return error(resp, HttpServletResponse.SC_NOT_FOUND, "No " + noun + " at "
+                + path.getPath() + " in " + project
+                + " any more. It was renamed or deleted on the gateway, so nothing was written");
+        }
+        if (!expected.equals(merged.get().getResourceSignature().toString())) {
+            return error(resp, HttpServletResponse.SC_CONFLICT, "This " + noun
+                + " changed on the gateway since you opened it (concurrent edit)");
+        }
+        return null;
+    }
+
+    /**
      * An entity tag reduced to the signature inside it.
      *
      * <p>RFC 9110 §8.8.3 says an {@code ETag} is a quoted string, optionally with a

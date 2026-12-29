@@ -548,8 +548,9 @@ public final class ScriptResourceRouteHandler {
      *
      * <p>Administrator-gated by the route strategy, plus a CSRF check and an
      * optimistic-concurrency guard here. Status map: 400 bad input, 403 CSRF, 404
-     * missing project, 409 signature mismatch or push conflict, 428 modify without
-     * a base signature, 502 push failure.</p>
+     * missing project or a signature for a script that is gone, 409 signature
+     * mismatch or push conflict, 428 modify without a base signature, 502 push
+     * failure.</p>
      */
     public Object write(RequestContext req, HttpServletResponse resp) throws IOException {
         String project = req.getParameter("project");
@@ -602,6 +603,12 @@ public final class ScriptResourceRouteHandler {
 
         ChangeOperation op;
         if (existingOpt.isEmpty()) {
+            Object gone = HandlerSupport.refuseUnlessCreating(resp, expected,
+                projectManager.find(project).flatMap(c -> c.getResource(resourcePath)),
+                "script", resourcePath, project);
+            if (gone != null) {
+                return gone;
+            }
             ResourceBuilder builder = Resource.newBuilder()
                 .setResourceCollectionName(project)
                 .setResourcePath(resourcePath);

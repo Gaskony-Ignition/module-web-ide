@@ -255,7 +255,9 @@ public final class TagRouteHandler {
     private static Object outcomeUnknown(HttpServletResponse resp, String change, String reason, Exception e) {
         String message = change + " was sent, but its outcome is unknown";
         logger.warn(message, e);
-        return HandlerSupport.error(resp, HttpServletResponse.SC_BAD_GATEWAY, message + ": " + reason);
+        JsonObject body = HandlerSupport.error(resp, HttpServletResponse.SC_BAD_GATEWAY, message + ": " + reason);
+        body.addProperty("outcomeUnknown", true);
+        return body;
     }
 
     /**

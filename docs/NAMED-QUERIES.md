@@ -188,7 +188,7 @@ runnable path anyway. Every route and every example below uses that form.
 | --- | --- |
 | `GET /api/named-queries?project=P` | listing: `{project, mutable, queries:[…]}` — see below |
 | `GET /api/named-queries/content/Orders%2FInsert?project=P` | `text/plain` SQL from the `query.sql` data key, `ETag` header. Reads the DATA KEY, not `NamedQuery.getQuery()`, so a legacy query still opens |
-| `POST /api/named-queries/content/Orders%2FInsert?project=P` | body `{sql, settings?}`; `If-Match` required for a modify, absent for a create; `{ok, signature}` |
+| `POST /api/named-queries/content/Orders%2FInsert?project=P` | body `{sql, settings?}`; `If-Match` required for a modify, absent for a create; with `If-Match` and no query there, 404 and nothing written; `{ok, signature}` |
 | `DELETE /api/named-queries/content/Orders%2FInsert?project=P` | `If-Match` required; 428 without. A folder takes its children with it |
 | `GET /api/named-queries/settings/Orders%2FInsert?project=P` | `{path, signature, version, legacy, origin, owner, mutable, settings, databases, editable, vocabulary}` |
 | `POST /api/named-queries/settings/Orders%2FInsert?project=P` | body `{settings}` + `If-Match`; unknown keys are a 400, never dropped; `{ok, signature}` |

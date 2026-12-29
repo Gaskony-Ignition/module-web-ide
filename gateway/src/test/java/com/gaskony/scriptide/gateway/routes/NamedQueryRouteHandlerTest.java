@@ -200,6 +200,62 @@ class NamedQueryRouteHandlerTest {
             .isEqualTo(100L);
     }
 
+    /** In the merged view only: the parent's copy, which this project does not own. */
+    private void givenInheritedResource(Resource resource) {
+        when(collection.getResource(resource.getResourcePath())).thenReturn(Optional.of(resource));
+    }
+
+    @Test
+    @DisplayName("content: the signature of a query that is gone is a 404, never a create")
+    void contentWithASignatureForAGoneQueryIs404() throws IOException, PushException {
+        givenRequest(PROJECT, PATH, signature(PATH, "read").toString());
+        givenBody("{\"sql\":\"SELECT 1\"}");
+
+        handler.writeContent(req, resp);
+
+        verify(resp).setStatus(HttpServletResponse.SC_NOT_FOUND);
+        verifyNothingPushed();
+    }
+
+    @Test
+    @DisplayName("content: an inherited query is overridden with the parent's signature")
+    void contentOverridesAnInheritedQuery() throws IOException, PushException {
+        givenInheritedResource(realResource(PATH, "SELECT 1", "parent"));
+        givenRequest(PROJECT, PATH, signature(PATH, "parent").toString());
+        givenBody("{\"sql\":\"SELECT 2\"}");
+        givenPushSucceeds();
+
+        handler.writeContent(req, resp);
+
+        assertThat(capturePushedOps()).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("content: an inherited query that changed since it was read is a 409")
+    void contentOverAnInheritedQueryThatMovedIs409() throws IOException, PushException {
+        givenInheritedResource(realResource(PATH, "SELECT 1", "parent, saved again"));
+        givenRequest(PROJECT, PATH, signature(PATH, "parent").toString());
+        givenBody("{\"sql\":\"SELECT 2\"}");
+
+        handler.writeContent(req, resp);
+
+        verify(resp).setStatus(HttpServletResponse.SC_CONFLICT);
+        verifyNothingPushed();
+    }
+
+    @Test
+    @DisplayName("settings: an inherited query that changed since it was read is a 409")
+    void settingsOverAnInheritedQueryThatMovedIs409() throws IOException, PushException {
+        givenInheritedResource(realResource(PATH, "SELECT 1", "parent, saved again"));
+        givenRequest(PROJECT, PATH, signature(PATH, "parent").toString());
+        givenBody("{\"settings\":{\"enabled\":false}}");
+
+        handler.writeSettings(req, resp);
+
+        verify(resp).setStatus(HttpServletResponse.SC_CONFLICT);
+        verifyNothingPushed();
+    }
+
     @Test
     @DisplayName("content: settings ride along in the SAME push, so Ctrl+S cannot race itself")
     void contentWriteCarriesSettings() throws IOException, PushException {
