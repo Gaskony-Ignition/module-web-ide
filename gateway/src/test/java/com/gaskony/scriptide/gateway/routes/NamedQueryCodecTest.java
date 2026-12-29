@@ -190,6 +190,20 @@ class NamedQueryCodecTest {
     }
 
     @Test
+    @DisplayName("a max return size a long cannot hold is refused, not cut to its low 64 bits")
+    void tooLongMaxReturnSizeIsRefused() {
+        for (String size : new String[] {"18446744073709551617", "9223372036854775808", "1e30", "4.5"}) {
+            assertThatThrownBy(() ->
+                NamedQueryCodec.apply(new NamedQuery(), parse("{\"maxReturnSize\":" + size + "}")))
+                .isInstanceOf(NamedQueryCodec.BadValueException.class)
+                .hasMessage("maxReturnSize must be a whole number up to 9223372036854775807, got " + size);
+        }
+        NamedQuery query = new NamedQuery();
+        NamedQueryCodec.apply(query, parse("{\"maxReturnSize\":9223372036854775807}"));
+        assertThat(query.getMaxReturnSize()).isEqualTo(Long.MAX_VALUE);
+    }
+
+    @Test
     @DisplayName("a Database parameter must use the RESERVED name the platform looks for")
     void databaseParameterMustUseTheReservedName() {
         // NamedQuery.isValidParamName("database") is FALSE — it is reserved — and

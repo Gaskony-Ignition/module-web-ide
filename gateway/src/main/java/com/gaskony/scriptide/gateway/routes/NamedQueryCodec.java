@@ -549,7 +549,13 @@ public final class NamedQueryCodec {
         if (v == null || !v.isJsonPrimitive() || !v.getAsJsonPrimitive().isNumber()) {
             throw new BadValueException(key + " must be a number, got " + v);
         }
-        long value = v.getAsLong();
+        long value;
+        try {
+            // Not getAsLong, which keeps the low 64 bits of a longer number.
+            value = v.getAsBigDecimal().longValueExact();
+        } catch (ArithmeticException | NumberFormatException e) {
+            throw new BadValueException(key + " must be a whole number up to " + Long.MAX_VALUE + ", got " + v);
+        }
         if (value < 0) {
             throw new BadValueException(key + " must not be negative, got " + value);
         }

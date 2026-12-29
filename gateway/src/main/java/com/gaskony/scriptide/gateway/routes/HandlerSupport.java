@@ -2,7 +2,11 @@ package com.gaskony.scriptide.gateway.routes;
 
 import com.gaskony.scriptide.common.ModuleConstants;
 import com.google.gson.Gson;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import com.google.gson.JsonPrimitive;
 import com.inductiveautomation.ignition.common.resourcecollection.Resource;
 import com.inductiveautomation.ignition.common.resourcecollection.ResourcePath;
 import com.inductiveautomation.ignition.common.resourcecollection.ResourceType;
@@ -12,13 +16,13 @@ import jakarta.servlet.http.HttpServletResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.math.BigDecimal;
 import java.util.Arrays;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.IntStream;
 
 /**
  * Shared helpers for the JSON route handlers.
@@ -205,7 +209,7 @@ final class HandlerSupport {
         }
         Resource current = now.get();
         if (!current.getDataKeys().equals(pushed.getDataKeys())
-                || !ownAttributes(current).equals(ownAttributes(pushed))
+                || !sameJson(ownAttributes(current), ownAttributes(pushed))
                 || !Objects.requireNonNullElse(current.getDocumentation(), "")
                     .equals(Objects.requireNonNullElse(pushed.getDocumentation(), ""))) {
             return Optional.empty();
@@ -223,10 +227,39 @@ final class HandlerSupport {
     /** What the platform stamps on a resource at every push: who wrote it and when. */
     static final Set<String> MODIFICATION_ATTRIBUTES = Set.of("lastModification", "lastModificationSignature");
 
-    private static Map<String, Object> ownAttributes(Resource resource) {
-        Map<String, Object> out = new HashMap<>(resource.getAttributes());
-        out.keySet().removeAll(MODIFICATION_ATTRIBUTES);
+    private static JsonObject ownAttributes(Resource resource) {
+        JsonObject out = new JsonObject();
+        // Through text: the platform's JsonElement is its own shaded copy of Gson's.
+        resource.getAttributes().forEach((name, value) -> out.add(name, JsonParser.parseString(String.valueOf(value))));
+        MODIFICATION_ATTRIBUTES.forEach(out::remove);
         return out;
+    }
+
+    /**
+     * Whether two JSON values are the same, whatever the order of their keys and however their numbers are
+     * written. Not Gson's {@code equals}: that reads numbers as doubles, to which 9007199254740993 and
+     * 9007199254740992 are one number.
+     */
+    static boolean sameJson(JsonElement a, JsonElement b) {
+        if (a instanceof JsonObject mine && b instanceof JsonObject theirs) {
+            return mine.keySet().equals(theirs.keySet())
+                && mine.keySet().stream().allMatch(key -> sameJson(mine.get(key), theirs.get(key)));
+        }
+        if (a instanceof JsonArray mine && b instanceof JsonArray theirs) {
+            return mine.size() == theirs.size()
+                && IntStream.range(0, mine.size()).allMatch(i -> sameJson(mine.get(i), theirs.get(i)));
+        }
+        if (a instanceof JsonPrimitive mine && b instanceof JsonPrimitive theirs && mine.isNumber() && theirs.isNumber()) {
+            if (mine.getAsString().equals(theirs.getAsString())) {
+                return true;
+            }
+            try {
+                return new BigDecimal(mine.getAsString()).compareTo(new BigDecimal(theirs.getAsString())) == 0;
+            } catch (NumberFormatException e) {
+                return false;
+            }
+        }
+        return a.equals(b);
     }
 
     /** A resource signature as the {@code ETag} header value — quoted, per RFC 9110. */

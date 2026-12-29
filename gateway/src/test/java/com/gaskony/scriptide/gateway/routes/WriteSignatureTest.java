@@ -1,6 +1,7 @@
 package com.gaskony.scriptide.gateway.routes;
 
 import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import com.inductiveautomation.ignition.common.ImmutableBytes;
 import com.inductiveautomation.ignition.common.db.namedquery.NamedQuery;
 import com.inductiveautomation.ignition.common.resourcecollection.ChangeOperation;
@@ -181,6 +182,42 @@ class WriteSignatureTest {
         assertThat(queryWrite(true, theirs -> theirs.putData("query.sql", "SELECT 3"))).isNull();
         assertThat(queryWrite(true, theirs -> theirs.putAttribute("maxReturnSize", 7))).isNull();
         assertThat(queryWrite(true, theirs -> theirs.setDocumentation("theirs"))).isNull();
+    }
+
+    @Test
+    @DisplayName("a query's row limit is told from somebody else's by its last digit, which a double rounds away")
+    void queryRowLimitBeyondADouble() throws IOException, PushException {
+        assertThat(rowLimitWrite(NOBODY)).isEqualTo(after(QUERY));
+        // As the gateway reads it from resource.json: a number whose digits Gson compares as doubles.
+        assertThat(rowLimitWrite(theirs -> theirs.putAttribute("maxReturnSize",
+            new com.inductiveautomation.ignition.common.gson.JsonParser().parse("9007199254740992")))).isNull();
+    }
+
+    private String rowLimitWrite(Consumer<ResourceBuilder> other) throws IOException, PushException {
+        NamedQuery query = NamedQueryRouteHandler.newQuery();
+        query.setQuery("SELECT 1");
+        held(Resource.newBuilder().copyFrom(NamedQueryCodecTest.build(query))
+            .setResourceCollectionName(PROJECT).setResourcePath(QUERY).build(), "read");
+        return answered(QUERY, "{\"settings\":{\"maxReturnSize\":9007199254740993}}",
+            () -> new NamedQueryRouteHandler(projectManager, null).writeSettings(req, resp), other);
+    }
+
+    @Test
+    @DisplayName("JSON is the same whatever its key order and number form, and different in any digit or type")
+    void sameJson() {
+        for (String[] same : new String[][] {
+            {"{\"a\":1,\"b\":[1,{\"c\":null}]}", "{\"b\":[1.0,{\"c\":null}],\"a\":1.0}"},
+            {"1.0E16", "10000000000000000"}, {"9007199254740993", "9007199254740993.0"}, {"\"x\"", "\"x\""}}) {
+            assertThat(HandlerSupport.sameJson(JsonParser.parseString(same[0]), JsonParser.parseString(same[1])))
+                .as("%s and %s", same[0], same[1]).isTrue();
+        }
+        for (String[] other : new String[][] {
+            {"9007199254740993", "9007199254740992"}, {"0.1", "0.10000000000000000001"}, {"1", "\"1\""},
+            {"1", "true"}, {"[1,2]", "[2,1]"}, {"[1]", "[1,1]"}, {"{\"a\":1}", "{\"a\":1,\"b\":null}"},
+            {"{\"a\":1}", "{\"b\":1}"}, {"{}", "[]"}, {"null", "0"}}) {
+            assertThat(HandlerSupport.sameJson(JsonParser.parseString(other[0]), JsonParser.parseString(other[1])))
+                .as("%s and %s", other[0], other[1]).isFalse();
+        }
     }
 
     // ==================== Web Dev endpoint settings ====================

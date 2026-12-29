@@ -34,6 +34,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -225,6 +226,24 @@ public final class TagRouteHandler {
         TagPath path = parse(body.path);
         if (path == null) {
             return badPath(resp);
+        }
+        if (holdsBeyondLong(body.value)) {
+            try {
+                TagProvider provider = manager.getTagProvider(path.getSource());
+                TagConfigurationModel local = provider == null ? null : fetch(provider, path, false, true);
+                String localJson = local == null ? null : toJson(local);
+                // With no tag there, the write itself answers so.
+                if (localJson != null && !isUnknown(localJson)) {
+                    JsonObject config = parseObject(localJson);
+                    config.add("value", body.value);
+                    String problem = rangeProblem(provider, path, config);
+                    if (problem != null) {
+                        return HandlerSupport.error(resp, HttpServletResponse.SC_BAD_REQUEST, problem);
+                    }
+                }
+            } catch (Exception e) {
+                return failure(resp, "Could not write '" + body.path + "'", e);
+            }
         }
         audit(req, "tag-write:" + body.path, body.value.toString());
         try {
@@ -530,6 +549,9 @@ public final class TagRouteHandler {
                 return conflict;
             }
             String problem = identityProblem(edited, path.getItemName(), tagTypeOf(currentJson));
+            if (problem == null) {
+                problem = rangeProblem(provider, path, edited);
+            }
             if (problem != null) {
                 return HandlerSupport.error(resp, HttpServletResponse.SC_BAD_REQUEST, problem);
             }
@@ -560,7 +582,8 @@ public final class TagRouteHandler {
                 // the next save overwrite them; with none, that save is refused and the page merges.
                 String now = after == null ? null : toJson(after);
                 JsonObject written = asStored(edited, path.getParentPath());
-                if (now != null && written != null && written.equals(asStored(parseObject(now), path.getParentPath()))) {
+                JsonObject stored = now == null ? null : asStored(parseObject(now), path.getParentPath());
+                if (written != null && stored != null && HandlerSupport.sameJson(written, stored)) {
                     result.addProperty("signature", signature(now));
                 }
             } catch (Exception e) {
@@ -1114,6 +1137,59 @@ public final class TagRouteHandler {
     }
 
     /**
+     * What is wrong with a number in this configuration that a whole-number tag or parameter cannot hold: the
+     * platform would keep some other number without a word. {@code null} when nothing is. The data type can be
+     * the UDT definition's, so what the tag inherits is read when there is such a number.
+     */
+    private static String rangeProblem(TagProvider provider, TagPath path, JsonObject config) throws Exception {
+        return holdsBeyondLong(config.get("value")) || holdsBeyondLong(config.get("parameters"))
+            ? rangeProblem(merge(inheritedJson(path, fetch(provider, path, false, false)), config)) : null;
+    }
+
+    static String rangeProblem(JsonObject config) {
+        List<JsonElement> typed = new ArrayList<>(List.of(config));
+        if (config.get("parameters") instanceof JsonObject parameters) {
+            typed.addAll(parameters.asMap().values());
+        }
+        for (JsonElement each : typed) {
+            if (each instanceof JsonObject one && isWhole(one.get("dataType")) && holdsBeyondLong(one.get("value"))) {
+                return one.get("value") + " is too long for a whole number here: the range is "
+                    + Long.MIN_VALUE + " to " + Long.MAX_VALUE;
+            }
+        }
+        return null;
+    }
+
+    /** Int1 to Int8, a parameter's Integer and Long; a configuration that names no data type is an Int4. */
+    private static boolean isWhole(JsonElement dataType) {
+        return dataType == null || dataType.isJsonNull()
+            || dataType.getAsString().startsWith("Int") || "Long".equals(dataType.getAsString());
+    }
+
+    private static final BigDecimal LONG_MIN = BigDecimal.valueOf(Long.MIN_VALUE);
+    private static final BigDecimal LONG_MAX = BigDecimal.valueOf(Long.MAX_VALUE);
+
+    /** Whether there is a number in it outside the 64 bits of a {@code long}. */
+    private static boolean holdsBeyondLong(JsonElement element) {
+        if (element instanceof JsonObject object) {
+            return object.asMap().values().stream().anyMatch(TagRouteHandler::holdsBeyondLong);
+        }
+        if (element instanceof JsonArray array) {
+            return array.asList().stream().anyMatch(TagRouteHandler::holdsBeyondLong);
+        }
+        if (!(element instanceof JsonPrimitive primitive) || !primitive.isNumber()) {
+            return false;
+        }
+        try {
+            BigDecimal number = primitive.getAsBigDecimal();
+            return number.compareTo(LONG_MIN) < 0 || number.compareTo(LONG_MAX) > 0;
+        } catch (NumberFormatException e) {
+            // An exponent too long for Gson to read.
+            return true;
+        }
+    }
+
+    /**
      * The policy for a move or copy: the named one, else Rename for a copy into
      * the tag's own folder (a duplicate), else Abort.
      */
@@ -1334,7 +1410,7 @@ public final class TagRouteHandler {
             return primitive.getAsBoolean();
         }
         if (primitive.isNumber()) {
-            java.math.BigDecimal number = primitive.getAsBigDecimal();
+            BigDecimal number = primitive.getAsBigDecimal();
             try {
                 return number.intValueExact();
             } catch (ArithmeticException notInt) {

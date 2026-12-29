@@ -8,6 +8,7 @@ import com.inductiveautomation.ignition.common.tags.config.TagConfigurationModel
 import com.inductiveautomation.ignition.common.tags.model.SecurityContext;
 import com.inductiveautomation.ignition.common.tags.model.TagPath;
 import com.inductiveautomation.ignition.common.tags.model.TagProvider;
+import com.inductiveautomation.ignition.common.model.values.QualifiedValue;
 import com.inductiveautomation.ignition.common.model.values.QualityCode;
 import com.inductiveautomation.ignition.gateway.dataroutes.RequestContext;
 import com.inductiveautomation.ignition.gateway.model.GatewayContext;
@@ -30,11 +31,13 @@ import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -315,6 +318,93 @@ class TagRouteHandlerTest {
             "{\"name\":\"a\",\"tagType\":\"AtomicTag\",\"value\":3}").has("signature")).isFalse();
         assertThat(saveThenRead("{\"tagType\":\"AtomicTag\",\"value\":2}",
             "{\"name\":\"a\",\"tagType\":\"AtomicTag\",\"value\":2,\"tooltip\":\"theirs\"}").has("signature")).isFalse();
+    }
+
+    @Test
+    @DisplayName("a save is told from somebody else's by the last digit of an Int8, which a double rounds away")
+    void saveIsToldFromAnotherByItsLastDigit() throws Exception {
+        String sent = "{\"tagType\":\"AtomicTag\",\"dataType\":\"Int8\",\"value\":9007199254740993}";
+        assertThat(saveThenRead(sent, "{\"name\":\"a\",\"tagType\":\"AtomicTag\",\"dataType\":\"Int8\","
+            + "\"value\":9007199254740992}").has("signature")).isFalse();
+        assertThat(saveThenRead(sent, "{\"name\":\"a\",\"tagType\":\"AtomicTag\",\"dataType\":\"Int8\","
+            + "\"value\":9007199254740993}").has("signature")).isTrue();
+    }
+
+    @Test
+    @DisplayName("a number longer than 64 bits is refused where the tag or the parameter holds whole numbers")
+    void tooLongNumbersAreFound() {
+        for (String type : List.of("\"dataType\":\"Int8\",", "\"dataType\":\"Int4\",", "")) {
+            assertThat(range("{" + type + "\"value\":9223372036854775808}")).contains("9223372036854775808 is too long");
+            assertThat(range("{" + type + "\"value\":-9223372036854775809}")).contains("is too long");
+            assertThat(range("{" + type + "\"value\":1e99999}")).contains("is too long");
+            assertThat(range("{" + type + "\"value\":9223372036854775807}")).isNull();
+            assertThat(range("{" + type + "\"value\":-9223372036854775808}")).isNull();
+        }
+        assertThat(range("{\"dataType\":\"Int8Array\",\"value\":[1,18446744073709551617]}")).contains("is too long");
+        assertThat(range("{\"dataType\":\"Float8\",\"value\":10000000000000000000}")).isNull();
+        assertThat(range("{\"parameters\":{\"p\":{\"dataType\":\"Integer\",\"value\":18446744073709551617}}}"))
+            .contains("is too long");
+        assertThat(range("{\"parameters\":{\"p\":{\"dataType\":\"Float\",\"value\":10000000000000000000}}}")).isNull();
+    }
+
+    private static String range(String config) {
+        return TagRouteHandler.rangeProblem(TagRouteHandler.parseObject(config));
+    }
+
+    @Test
+    @DisplayName("Write Value refuses a number too long for the tag, and sends a Float8 the same one")
+    void writeRefusesTooLongNumber() throws Exception {
+        GatewayTagManager manager = mock(GatewayTagManager.class);
+        HttpServletResponse resp = mock(HttpServletResponse.class);
+        assertThat(sendTooLong(manager, "Int8", resp, "{\"path\":\"[default]a\",\"value\":10000000000000000000}",
+            TagRouteHandler::write).get("error").getAsString()).contains("10000000000000000000 is too long");
+        verify(resp).setStatus(HttpServletResponse.SC_BAD_REQUEST);
+        verify(manager, never()).writeAsync(anyList(), anyList(), any(SecurityContext.class));
+
+        doReturn(CompletableFuture.completedFuture(List.of(QualityCode.Good))).when(manager)
+            .writeAsync(anyList(), anyList(), any(SecurityContext.class));
+        assertThat(sendTooLong(manager, "Float8", resp, "{\"path\":\"[default]a\",\"value\":10000000000000000000}",
+            TagRouteHandler::write).get("ok").getAsBoolean()).isTrue();
+        verify(manager).writeAsync(anyList(),
+            argThat(values -> ((QualifiedValue) values.get(0)).getValue().equals(1e19)), any(SecurityContext.class));
+    }
+
+    @Test
+    @DisplayName("a tag save with a number too long for its data type is refused before anything is written")
+    void saveRefusesTooLongNumber() throws Exception {
+        HttpServletResponse resp = mock(HttpServletResponse.class);
+        JsonObject body = new JsonObject();
+        body.addProperty("path", "[default]a");
+        body.addProperty("json", "{\"tagType\":\"AtomicTag\",\"dataType\":\"Int8\",\"value\":18446744073709551617}");
+        body.addProperty("signature", TagRouteHandler.signature(
+            TagUtilities.jsonToString(TagUtilities.stringToJson(tagOf("Int8")))));
+        assertThat(sendTooLong(mock(GatewayTagManager.class), "Int8", resp, body.toString(), TagRouteHandler::save)
+            .get("error").getAsString()).contains("18446744073709551617 is too long");
+        verify(resp).setStatus(HttpServletResponse.SC_BAD_REQUEST);
+    }
+
+    private static String tagOf(String dataType) {
+        return "{\"name\":\"a\",\"tagType\":\"AtomicTag\",\"dataType\":\"" + dataType + "\"}";
+    }
+
+    /** What the route answers `requestBody` for a tag [default]a of this data type. */
+    private static JsonObject sendTooLong(GatewayTagManager manager, String dataType, HttpServletResponse resp,
+                                          String requestBody, Route route) throws Exception {
+        TagConfigurationModel tag = mock(TagConfigurationModel.class);
+        TagProvider provider = mock(TagProvider.class);
+        doReturn(CompletableFuture.completedFuture(List.of(tag)))
+            .when(provider).getTagConfigsAsync(anyList(), anyBoolean(), anyBoolean());
+        when(manager.getTagProvider(anyString())).thenReturn(provider);
+        GatewayContext context = mock(GatewayContext.class);
+        when(context.getTagManager()).thenReturn(manager);
+        RequestContext req = mock(RequestContext.class, RETURNS_DEEP_STUBS);
+        when(req.getRequest()).thenReturn(mock(HttpServletRequest.class));
+        when(req.readBody()).thenReturn(requestBody);
+        var config = TagUtilities.stringToJson(tagOf(dataType)).getAsJsonObject();
+        try (MockedStatic<TagUtilities> utilities = mockStatic(TagUtilities.class, CALLS_REAL_METHODS)) {
+            utilities.when(() -> TagUtilities.toJsonObject(tag)).thenReturn(config);
+            return (JsonObject) route.call(new TagRouteHandler(context, () -> null), req, resp);
+        }
     }
 
     @Test
