@@ -211,8 +211,8 @@ export function parseTagInput(text: string, dataType: string | null): string | n
   return text;
 }
 
-/** What to say of text `parseTagInput` refuses. */
-export function tagInputError(dataType: string | null): string {
-  return `Not a valid ${dataType} value${/^int/i.test(dataType ?? '')
+/** What to say of text `parseTagInput` refuses. `name` is what the type is called where it was typed. */
+export function tagInputError(dataType: string | null, name = dataType): string {
+  return `Not a valid ${name} value${/^int/i.test(dataType ?? '')
     ? `: it holds whole numbers from ${wholeRange(dataType ?? '').join(' to ')}` : ''}`;
 }

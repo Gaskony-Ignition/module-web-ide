@@ -1164,8 +1164,13 @@ public final class TagRouteHandler {
     }
 
     private static String rangeProblem(JsonObject typed, String untyped) {
-        String dataType = typed.get("dataType") instanceof JsonPrimitive named ? named.getAsString() : untyped;
-        Range range = WHOLE_NUMBERS.get(dataType.replace("Array", ""));
+        JsonElement dataType = typed.get("dataType");
+        if (dataType == null || dataType.isJsonNull()) {
+            dataType = new JsonPrimitive(untyped);
+        }
+        // One bound to a UDT parameter is an object, and what it comes to is not known here.
+        Range range = dataType instanceof JsonPrimitive named
+            ? WHOLE_NUMBERS.get(named.getAsString().replace("Array", "")) : null;
         JsonPrimitive misfit = range == null ? null : misfit(typed.get("value"), range);
         if (misfit == null) {
             return null;

@@ -354,9 +354,18 @@ class TagRouteHandlerTest {
         assertRange("\"dataType\":\"Int4\",", -2147483648, 2147483647);
         assertRange("", -2147483648, 2147483647);
         assertThat(range("{\"dataType\":\"Int2Array\",\"value\":[1,70000]}")).contains("70000 is too long");
-        assertThat(range("{\"dataType\":{\"bindType\":\"parameter\"},\"value\":70000}")).isNull();
         for (String type : List.of("Integer", "Long")) {
             assertThat(range("{\"parameters\":{\"p\":{\"dataType\":\"" + type + "\",\"value\":3000000000}}}")).isNull();
+        }
+    }
+
+    @Test
+    @DisplayName("a number is not judged where the data type is bound to a UDT parameter, and is where it is null")
+    void numbersOfABoundDataTypeAreLeftAlone() {
+        String bound = "{\"bindType\":\"parameter\",\"binding\":\"{type}\"}";
+        for (String number : List.of("4.7", "3000000000")) {
+            assertThat(range("{\"dataType\":" + bound + ",\"value\":" + number + "}")).isNull();
+            assertThat(range("{\"dataType\":null,\"value\":" + number + "}")).contains("-2147483648 to 2147483647");
         }
     }
 

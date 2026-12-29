@@ -19,7 +19,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type Reac
 import { Compartment, EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { fetchTagModel, parseTagInput, tagInputError, type TagPropertyDescriptor } from '../api/tags';
-import { exactNumber, fitsLong, parseJson, stringifyJson } from '../lib/exactJson';
+import { parseJson, stringifyJson } from '../lib/exactJson';
 import type { OpenDoc } from '../workspace/documents';
 import { byteFidelity, editorTheme, pythonKeymap, pythonSurface } from './editorCore';
 import './TagPropertyForm.css';
@@ -138,7 +138,8 @@ const MULTILINE = new Set(['expression', 'query', 'documentation', 'deriveExpres
 const MODEL_TRIGGERS = ['valueSource', 'dataType', 'historyEnabled', 'scaleMode', 'tagType', 'sampleMode', 'deadbandMode'];
 
 const NUMBER_TYPES = new Set(['Double', 'Float', 'Integer', 'Long', 'Short', 'Number']);
-const INTEGER_TYPES = new Set(['Integer', 'Long', 'Short']);
+/** The tag data type that holds what a whole-number property's Java type does. */
+const INTEGER_TYPES: Record<string, string> = { Short: 'Int2', Integer: 'Int4', Long: 'Int8' };
 
 export function propertyLabel(name: string, model?: string | null): string {
   return model ?? PROPERTY_LABELS[name] ?? name;
@@ -476,7 +477,7 @@ function Widget({ id, name, descriptor, value, dataType, readOnly, onSet }: {
     return <TypedValueField id={id} value={value} dataType={dataType} readOnly={readOnly} onSet={onSet} />;
   }
   if (NUMBER_TYPES.has(type)) {
-    return <NumberField id={id} value={value} integer={INTEGER_TYPES.has(type)} readOnly={readOnly} onSet={onSet} />;
+    return <NumberField id={id} value={value} type={type} readOnly={readOnly} onSet={onSet} />;
   }
   if (type === 'String' || typeof value === 'string' || (value == null && type !== 'Object' && !looksComplex(type))) {
     if (MULTILINE.has(name)) {
@@ -532,33 +533,34 @@ function isHeld(typed: unknown, value: unknown): boolean {
  * A number held as typed text, committed only when it parses — an empty box or
  * a half-typed "1e" is not written to the tag.
  */
-function NumberField({ id, value, integer, readOnly, onSet }: {
+function NumberField({ id, value, type, readOnly, onSet }: {
   id: string;
   value: unknown;
-  integer: boolean;
+  type: string;
   readOnly: boolean;
   onSet: (value: unknown) => void;
 }) {
   const shown = value == null ? '' : String(value);
   const [draft, setDraft] = useState(shown);
   const [bad, setBad] = useState(false);
-  const read = integer ? exactNumber : Number;
+  const integer = INTEGER_TYPES[type];
+  const dataType = integer ?? 'Float8';
   useEffect(() => {
-    setDraft((d) => (d.trim() !== '' && isHeld(read(d.trim()), value) ? d : shown));
+    setDraft((d) => (isHeld(parseTagInput(d, dataType), value) ? d : shown));
     setBad(false);
-  }, [shown, value, read]);
+  }, [shown, value, dataType]);
   return (
-    <input id={id} type="text" inputMode={integer ? 'numeric' : 'decimal'} value={draft}
-      readOnly={readOnly} aria-invalid={bad || undefined}
-      onChange={(e) => {
-        const text = e.target.value;
-        setDraft(text);
-        const n = Number(text.trim());
-        const ok = text.trim() !== '' && Number.isFinite(n)
-          && (!integer || (Number.isInteger(n) && fitsLong(exactNumber(text.trim()))));
-        setBad(!ok);
-        if (ok) onSet(read(text.trim()));
-      }} />
+    <>
+      <input id={id} type="text" inputMode={integer ? 'numeric' : 'decimal'} value={draft}
+        readOnly={readOnly} aria-invalid={bad || undefined}
+        onChange={(e) => {
+          setDraft(e.target.value);
+          const parsed = parseTagInput(e.target.value, dataType);
+          setBad(parsed === undefined);
+          if (parsed !== undefined) onSet(parsed);
+        }} />
+      {bad && integer && <span className="tag-form-error" role="alert">{tagInputError(integer, type)}</span>}
+    </>
   );
 }
 

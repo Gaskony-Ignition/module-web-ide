@@ -34,9 +34,6 @@ export function exactNumber(text: string): number | bigint {
   return /[^0]/.test(digits.slice(zeros)) ? n : BigInt(sign + digits.slice(0, zeros));
 }
 
-/** Whether a whole number fits the 64 bits the gateway keeps an Int8 and a Long in. */
-export const fitsLong = (n: number | bigint) => n >= -(2n ** 63n) && n < 2n ** 63n;
-
 /** `JSON.parse`, with whole numbers beyond the safe range as `bigint`. */
 export function parseJson(text: string): unknown {
   const plain: unknown = JSON.parse(text);

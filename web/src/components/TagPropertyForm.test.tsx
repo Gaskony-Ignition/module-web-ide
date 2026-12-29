@@ -150,9 +150,13 @@ describe('TagPropertyForm', () => {
       const age = await screen.findByLabelText('Max Time Between Samples');
       fireEvent.change(age, { target: { value: '9223372036854775808' } });
       expect(age).toHaveAttribute('aria-invalid', 'true');
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'Not a valid Long value: it holds whole numbers from -9223372036854775808 to 9223372036854775807');
       fireEvent.change(value(), { target: { value: '18446744073709551617' } });
       expect(value()).toHaveAttribute('aria-invalid', 'true');
-      expect(screen.getByRole('alert')).toHaveTextContent('-9223372036854775808 to 9223372036854775807');
+      const alerts = screen.getAllByRole('alert');
+      expect(alerts).toHaveLength(2);
+      for (const alert of alerts) expect(alert).toHaveTextContent('-9223372036854775808 to 9223372036854775807');
       expect(h.onChange).not.toHaveBeenCalled();
     });
 
@@ -179,6 +183,33 @@ describe('TagPropertyForm', () => {
       fireEvent.change(value(), { target: { value: '1e16' } });
       expect(value()).toHaveValue('1e16');
     });
+  });
+
+  it.each([
+    ['Short', '-32768', '32767', '32768', '-32769'],
+    ['Integer', '-2147483648', '2147483647', '3000000000', '-2147483649'],
+  ])('refuses what a property of type %s would wrap, and a fraction, saying what fits', async (type, min, max, over, under) => {
+    mockModel.mockResolvedValue([...MEMORY_MODEL, prop('scanLimit', type, 'numeric')]);
+    const h = harness(doc({ name: 'M' }));
+    const field = await screen.findByLabelText('scanLimit');
+    for (const fits of [min, max]) {
+      fireEvent.change(field, { target: { value: fits } });
+      expect(h.last().scanLimit).toBe(Number(fits));
+    }
+    for (const refused of [over, under, '4.7']) {
+      fireEvent.change(field, { target: { value: refused } });
+      expect(field).toHaveAttribute('aria-invalid', 'true');
+      expect(screen.getByRole('alert')).toHaveTextContent(`Not a valid ${type} value: it holds whole numbers from ${min} to ${max}`);
+      expect(h.last().scanLimit).toBe(Number(max));
+    }
+  });
+
+  it.each(['4.7', '3000000000'])('takes %s as the value where the data type is bound to a UDT parameter', async (typed) => {
+    const h = harness(doc({ name: 'M', dataType: { bindType: 'parameter', binding: '{type}' }, value: 1 }));
+    await screen.findByLabelText('Tooltip');
+    fireEvent.change(screen.getByRole('textbox', { name: 'Value' }), { target: { value: typed } });
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(String(h.last().value)).toBe(typed);
   });
 
   it('reset removes the key from the local JSON', async () => {

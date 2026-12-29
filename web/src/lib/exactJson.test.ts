@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { exactNumber, fitsLong, parseJson, stringifyJson } from './exactJson';
+import { exactNumber, parseJson, stringifyJson } from './exactJson';
 
 describe('JSON with whole numbers a double rounds', () => {
   it.each([
@@ -47,10 +47,5 @@ describe('a typed number', () => {
     expect(exactNumber('90071992547409930.5')).toBeTypeOf('number');
     expect(exactNumber('1e999')).toBe(Infinity);
     expect(exactNumber('abc')).toBeNaN();
-  });
-
-  it('fits the gateway\'s 64 bits or does not', () => {
-    for (const n of [0, 4.5, 2n ** 63n - 1n, -(2n ** 63n)]) expect(fitsLong(n)).toBe(true);
-    for (const n of [2n ** 63n, -(2n ** 63n) - 1n, 1e30]) expect(fitsLong(n)).toBe(false);
   });
 });
