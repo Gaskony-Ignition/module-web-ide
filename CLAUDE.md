@@ -22,6 +22,7 @@ builds and tests it with the other released modules.
 | The Designer's export zip format | `docs/EXPORT-FORMAT.md` |
 | The named-query resource contract | `docs/NAMED-QUERIES.md` |
 | Writing Jython tests | `docs/TEST-FRAMEWORK.md` |
+| The Ignition 2027 file, and what was tested on the beta | `docs/IGNITION-2027.md` |
 
 ## Build, deploy, verify
 
