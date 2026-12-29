@@ -52,6 +52,8 @@ validate_editor_buffer.py	editor: Ctrl+S saves the outdented text
 validate_editor_buffer.py	editor: Ctrl+S saves: the tab character is in the file on the gateway
 validate_editor_buffer.py	editor: Shift+Tab outdents
 validate_editor_buffer.py	editor: Tab inserts a literal tab character
+validate_editor_buffer.py	frozen window: a draft another window discarded meanwhile is kept again once it has the focus
+validate_editor_buffer.py	frozen window: its unsaved text is offered in another while it cannot answer, and no longer once it does
 validate_editor_buffer.py	git: GET /api/git/status reports the same repository and marks
 validate_editor_buffer.py	git: the channel sends a status frame for the open project
 validate_editor_buffer.py	git: the frame marks the edited script modified and the new one added
@@ -321,6 +323,7 @@ validate_named_queries.py	GET /api/named-queries/content/:path: opening a query 
 validate_named_queries.py	GET /api/named-queries/settings/:path: opening returns the parameters and description on disk
 validate_named_queries.py	GET /api/named-queries: the listing carries the new query and its folders,
 validate_named_queries.py	Inheritance fixture: Template lists the parent's query as inherited
+validate_named_queries.py	Named query editor: Run shows a whole number beyond 2^53 digit for digit
 validate_named_queries.py	Named query editor: Run with parameter values returns the rows the database computes
 validate_named_queries.py	New named query: Create writes an empty query.sql and a resource.json of type Query
 validate_named_queries.py	New named query: a name with a space is refused, Create stays disabled
@@ -338,6 +341,7 @@ validate_named_queries.py	Rename dialog: an illegal name is refused
 validate_named_queries.py	Rename dialog: opens on the current path and Rename is disabled until it changes
 validate_named_queries.py	Rename dialog: the listing has the new path and not the old one
 validate_named_queries.py	Rename folder: every open query in it moves with its unsaved settings, and none is recreated at the old path
+validate_named_queries.py	Save query: a row limit beyond 2^53 is written digit for digit, and stays so when only the description is edited
 validate_named_queries.py	Save query: a settings write refused after the SQL landed says so and leaves only the SQL saved
 validate_named_queries.py	Save query: database, documentation and the one remaining security row are on disk
 validate_named_queries.py	Save query: parameters on disk are in the table's order, with the integer sqlType codes
@@ -687,6 +691,7 @@ validate_tag_editor.py	UDT definition save adds the parameter...
 validate_tag_editor.py	UDT instance save writes its parameter override...
 validate_tag_editor.py	Write Value is disabled on a folder
 validate_tag_editor.py	Write Value refuses a non-number for an Int4 as you type
+validate_tag_editor.py	Write Value writes an Int8 beyond 2^53 digit for digit
 validate_tag_editor.py	Write Value writes to the gateway
 validate_tag_editor.py	XML export -> XML import into another folder: recursive configs are equal (nesting, alarms, OPC, UDT instance parameters)
 validate_tag_editor.py	XML export of a missing tag is a 404
@@ -702,6 +707,7 @@ validate_tag_editor.py	a freshly opened tag is clean
 validate_tag_editor.py	a memory tag has no OPC fields
 validate_tag_editor.py	a memory tag's Properties tab (the default) shows Basic, Value, Numeric, Metadata, Security, Scripting, Alarms and History
 validate_tag_editor.py	a mode that needs a second setpoint shows High Setpoint
+validate_tag_editor.py	a move of two tags where one name is taken takes along the tab of the one that moved, leaves the other's, and each saves where its tag is
 validate_tag_editor.py	a new-tag name with / is refused as you type and Create stays disabled
 validate_tag_editor.py	a pre-8 flat XML import lands under the base path, nested
 validate_tag_editor.py	a read with no paths is a 400
@@ -714,6 +720,7 @@ validate_tag_editor.py	a save the gateway could not read back says it was saved 
 validate_tag_editor.py	a save whose outcome is unknown says so in the gateway's words
 validate_tag_editor.py	a second tag opens in the left pane
 validate_tag_editor.py	a tag rename asked for while a save is under way waits for it: the edit is on the renamed tag and the old one does not come back
+validate_tag_editor.py	a tag rename that lands only after the page reported no answer is followed by the next save, which writes the new path and brings nothing back
 validate_tag_editor.py	a tag with no alarms says so
 validate_tag_editor.py	a write to a missing tag reports not ok
 validate_tag_editor.py	a write with no value is a 400
@@ -769,6 +776,7 @@ validate_tag_editor.py	edit with no path is a 400
 validate_tag_editor.py	edit's signature is stable across two reads
 validate_tag_editor.py	editing a field marks the tab and the header dirty and enables Save tag
 validate_tag_editor.py	editing an alarm saves the changes
+validate_tag_editor.py	editing only the tooltip of an Int8 tag holding 9007199254740993 leaves its value exact on the gateway
 validate_tag_editor.py	enabling history re-asks the model: Storage Provider and Sample Mode appear
 validate_tag_editor.py	execution.enabled=false refuses every mutation route with 403
 validate_tag_editor.py	export format=xml returns the Designer's XML (MinVersion, nested Tags, UdtInstance, alarms)

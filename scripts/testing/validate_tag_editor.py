@@ -1851,6 +1851,83 @@ def editor_checks():
            until(lambda: "rt1c" not in tabs(), 20) is True and not exists(FP + "/sub"), tabs())
     close_all_tabs()
 
+    # a rename that lands after the page gave up on it
+    create(FP, atomic("late1", "Int4", 5), "Overwrite")
+    page.get_by_role("button", name="Refresh", exact=True).click()
+    until(lambda: row(FP + "/late1").count() == 1, 6)
+    open_tag(FP + "/late1")
+    field("Tooltip", "Metadata").fill("typed before it landed")
+    unknown = f"The rename of '{FP}/late1' was sent, but its outcome is unknown: no answer in 30 s"
+    # Not sent on: the page is told there was no answer, and the gateway renames it only afterwards.
+    page.route("**/api/tags/rename", lambda route: route.fulfill(
+        status=502, content_type="application/json", body=json.dumps({"error": unknown, "outcomeUnknown": True})))
+    try:
+        ctx(FP + "/late1", "Rename")
+        fill_dialog("late2")
+        told = until(lambda: unknown in dialog().inner_text(), 8)
+    finally:
+        page.unroute("**/api/tags/rename")
+    dialog().get_by_role("button", name="Cancel", exact=True).click()
+    stayed = "late1" in tabs() and dirty_tab()
+    late = call("POST", "/api/tags/rename", {"path": FP + "/late1", "newName": "late2"})
+    page.locator(".workspace-save").click()
+    ok = wait_saved(FP + "/late2", lambda e: e["local_obj"].get("tooltip") == "typed before it landed")
+    record("a tag rename that lands only after the page reported no answer is followed by the next save, which writes the new path and brings nothing back",  # noqa: E501 - one literal, read by check_inventory.py
+           told is True and stayed and late["status"] == 200 and bool(ok) and not exists(FP + "/late1")
+           and until(lambda: "late2" in tabs() and "late1" not in tabs() and not dirty_tab(), 8) is True
+           and page.locator(".conflict-dialog").count() == 0,
+           [told, stayed, late["text"], ok and ok["local_obj"], exists(FP + "/late1"), tabs(), notice()])
+    close_all_tabs()
+
+    # a move of two that lands in part: the destination already has a tag of one name
+    create(FP, {"name": "part", "tagType": "Folder", "tags": [atomic("pt2", "Int4", 99)]}, "Overwrite")
+    create(FP, atomic("pt1", "Int4", 1), "Overwrite")
+    create(FP, atomic("pt2", "Int4", 2), "Overwrite")
+    page.get_by_role("button", name="Refresh", exact=True).click()
+    until(lambda: row(FP + "/pt2").count() == 1 and row(FP + "/part").count() == 1, 6)
+    for leaf in ("pt1", "pt2"):
+        open_tag(FP + "/" + leaf)
+        field("Tooltip", "Metadata").fill(f"typed in {leaf}")
+    row(FP + "/pt1").click()
+    row(FP + "/pt2").click(modifiers=["Control"])
+    ctx(FP + "/pt2", "Cut")
+    ctx(FP + "/part", "Paste")
+    until(lambda: exists(FP + "/part/pt1"), 8)
+    until(lambda: page.locator(f'section.tag-doc[aria-label="Tag {FP}/part/pt1"]').count() == 1, 8)
+    landed = [exists(FP + "/part/pt1"), exists(FP + "/pt1"), exists(FP + "/pt2"), edit(FP + "/part/pt2")["local_obj"].get("value")]
+    wrote = []
+    for leaf, path in (("pt1", FP + "/part/pt1"), ("pt2", FP + "/pt2")):
+        page.locator(".tab-strip .tab", has_text=leaf).click()
+        page.locator(".workspace-save").click()
+        wrote.append(bool(wait_saved(path, lambda e, leaf=leaf: e["local_obj"].get("tooltip") == f"typed in {leaf}")))
+    record("a move of two tags where one name is taken takes along the tab of the one that moved, leaves the other's, and each saves where its tag is",  # noqa: E501 - one literal, read by check_inventory.py
+           landed == [True, False, True, 99] and wrote == [True, True] and not exists(FP + "/pt1")
+           and edit(FP + "/part/pt2")["local_obj"].get("tooltip") is None and page.locator(".conflict-dialog").count() == 0,
+           [landed, wrote, exists(FP + "/pt1"), tabs(), notice()])
+    close_all_tabs()
+
+    # whole numbers JavaScript rounds
+    big = 9007199254740993
+    create(FP, atomic("big8", "Int8", big), "Overwrite")
+    page.get_by_role("button", name="Refresh", exact=True).click()
+    until(lambda: row(FP + "/big8").count() == 1, 6)
+    before = edit(FP + "/big8")["local_obj"].get("value")
+    open_tag(FP + "/big8")
+    shown = field("Value", "Value").input_value()
+    field("Tooltip", "Metadata").fill("only this")
+    page.locator(".workspace-save").click()
+    ok = wait_saved(FP + "/big8", lambda e: e["local_obj"].get("tooltip") == "only this")
+    record("editing only the tooltip of an Int8 tag holding 9007199254740993 leaves its value exact on the gateway",
+           before == big and shown == str(big) and bool(ok) and ok["local_obj"].get("value") == big
+           and read_values(FP + "/big8")[0].get("value") == str(big),
+           [before, shown, ok and ok["local_obj"], read_values(FP + "/big8")])
+    close_all_tabs()
+    ctx(FP + "/big8", "Write Value…")
+    fill_dialog("9007199254740995")
+    record("Write Value writes an Int8 beyond 2^53 digit for digit",
+           until(lambda: read_values(FP + "/big8")[0].get("value") == "9007199254740995", 8) is True,
+           read_values(FP + "/big8"))
+
 
 def save_ctrl_s_in_form():
     pg().locator(".tag-doc").focus() if False else None

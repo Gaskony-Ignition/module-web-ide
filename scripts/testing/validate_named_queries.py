@@ -377,6 +377,7 @@ def run(page, csrf):
     refused_settings_retry(page, csrf)
     settings_moved_on_the_gateway(page, csrf)
     renames_carry_unsaved(page, csrf)
+    big_row_limit(page, csrf)
 
 
 def refused_settings_retry(page, csrf):
@@ -413,7 +414,8 @@ def refused_settings_retry(page, csrf):
     sql, description = held()
     refused = page.evaluate("window.__siRefused")
     record("Save query: a settings write refused after the SQL landed says so and leaves only the SQL saved",
-           refused == 1 and "Could not save Retry" in said and sql == "SELECT 2 AS a"
+           refused == 1 and sql == "SELECT 2 AS a"
+           and "The SQL of Retry was saved. Could not save the settings of Retry: refused by the live suite" in said
            and description != "kept after a retry", [refused, said, sql, description])
     save.click()
     for _ in range(60):
@@ -571,6 +573,50 @@ def renames_carry_unsaved(page, csrf):
            asked == 0 and seen == ["typed in MovedOne"] * 2 + ["typed in CarryTwo"] * 2
            and not disk_exists(f"{NQ_DIR}/{folder}/MovedOne") and not disk_exists(f"{NQ_DIR}/{folder}/CarryTwo"),
            [asked, seen])
+
+
+def big_row_limit(page, csrf):
+    """Whole numbers JavaScript rounds: in a test run's result, and a maximum return size read back while another
+    setting is edited."""
+    path = f"{ROOT}/Big"
+    made = call(page, f"api/named-queries/content/{enc(path)}?project={PROJECT}", "POST",
+                {"sql": "SELECT 9007199254740993 AS n", "settings": {"database": DATASOURCE}}, csrf)
+    assert made["status"] == 200, made
+    cells = []
+
+    def on_disk():
+        # From the file: the page's own JSON.parse would round what this is about.
+        held = disk_json(f"{NQ_DIR}/{path}/resource.json")
+        return held["attributes"].get("maxReturnSize"), held.get("documentation")
+
+    def edit(change):
+        page.reload(wait_until="load")
+        page.wait_for_selector(".activity-bar")
+        pick_project(page, PROJECT)
+        open_nq_view(page)
+        reveal(page, ROOT)
+        tree_item(page, "Big").click()
+        page.wait_for_selector(".nq-editor", timeout=15000)
+        page.get_by_role("tab", name="Settings").click()
+        change()
+        page.locator("button.workspace-save").click()
+        page.wait_for_function("() => !document.querySelector('.tab.is-active .tab-dirty')")
+        return on_disk()
+
+    def limit():
+        page.get_by_role("tab", name="Testing").click()
+        page.locator("button.nq-run").click()
+        page.wait_for_selector(".nq-result table td", timeout=30000)
+        cells.extend(page.locator(".nq-result table tbody td").all_inner_texts())
+        page.get_by_role("tab", name="Settings").click()
+        page.get_by_label("Limit the number of rows returned").check()
+        page.get_by_label("Rows", exact=True).fill("9007199254740993")
+
+    typed = edit(limit)
+    record("Named query editor: Run shows a whole number beyond 2^53 digit for digit", cells == ["9007199254740993"], cells)
+    kept = edit(lambda: page.get_by_label("Description").fill("beside it"))
+    record("Save query: a row limit beyond 2^53 is written digit for digit, and stays so when only the description is edited",
+           typed[0] == 9007199254740993 and kept == (9007199254740993, "beside it"), [typed, kept])
 
 
 if __name__ == "__main__":

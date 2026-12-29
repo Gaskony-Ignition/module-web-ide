@@ -691,6 +691,55 @@ def t_two_windows(page, wire):
                 opened.close()
 
 
+def t_frozen_window(page, wire):
+    """A window the browser has frozen cannot answer when another asks who is open. Frozen over CDP; no
+    Playwright call may touch it until it is running again, because its page cannot answer that either."""
+    put_fixtures(page, {"shared": "s = 1"})
+    open_ide(page)      # clears the store the two pages below share
+
+    def kept():
+        return page.evaluate(
+            "() => Object.entries(localStorage).filter(([k]) => k.startsWith('scriptide.draft.'))"
+            ".map(([, v]) => JSON.parse(v).text)")
+
+    first, second = page.context.new_page(), page.context.new_page()
+    cdp = page.context.new_cdp_session(first)
+    try:
+        first.goto(GATEWAY_URL + SPA, wait_until="load", timeout=30000)
+        first.wait_for_selector("text=Language server connected", timeout=30000)
+        select_project(first, PROJECT)
+        open_script(first, "shared")
+        set_buffer(first, "s = 'frozen'")
+        wait_for(lambda: kept() == ["s = 'frozen'"], "the first window's draft")
+
+        cdp.send("Page.setWebLifecycleState", {"state": "frozen"})
+        second.goto(GATEWAY_URL + SPA, wait_until="load", timeout=30000)
+        second.wait_for_selector("text=Language server connected", timeout=30000)
+        select_project(second, PROJECT)
+        bar = second.locator(".workspace-recover")
+        bar.wait_for()      # it did not answer, so it is taken for closed
+        cdp.send("Page.setWebLifecycleState", {"state": "active"})
+        bar.wait_for(state="detached")
+        expect("frozen window: its unsaved text is offered in another while it cannot answer, and no longer once it does",
+               [bar.count(), kept()], [0, ["s = 'frozen'"]])
+
+        cdp.send("Page.setWebLifecycleState", {"state": "frozen"})
+        reload_ide(second)
+        bar.get_by_role("button", name="Discard").click()
+        wait_for(lambda: kept() == [], "the draft to be discarded in the other window")
+        cdp.send("Page.setWebLifecycleState", {"state": "active"})
+        first.bring_to_front()
+        # Headless pages count as focused throughout, so the browser sends no event of its own.
+        first.evaluate("() => window.dispatchEvent(new Event('focus'))")
+        wait_for(lambda: kept() == ["s = 'frozen'"], "the first window's draft to be written again")
+        expect("frozen window: a draft another window discarded meanwhile is kept again once it has the focus",
+               [editor(first).inner_text(), first.locator(".tab-dirty").count()], ["s = 'frozen'", 1])
+    finally:
+        cdp.send("Page.setWebLifecycleState", {"state": "active"})
+        for opened in (first, second):
+            opened.close()
+
+
 def t_session_banner(page, wire):
     """The gateway-session-ended banner, on a context of its own so the others keep their login."""
     browser, ctx, bpage = new_page(PW)
@@ -818,7 +867,7 @@ def main():
         cleanup(page)
         try:
             only = os.environ.get("SI_ONLY")
-            for fn in [f for f in (t_editor, t_navigation, t_sync, t_two_windows, t_session_banner, t_presence_and_git, t_lsp_wire,
+            for fn in [f for f in (t_editor, t_navigation, t_sync, t_two_windows, t_frozen_window, t_session_banner, t_presence_and_git, t_lsp_wire,
                                    t_close)
                        if not only or f.__name__ in only.split(",")]:
                 try:
