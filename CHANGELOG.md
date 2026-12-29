@@ -101,8 +101,8 @@ Fixes from the independent review of 2.1.0 (GAS-636).
   was not saved. It now says which part was and was not.
 - When a save puts somebody else's text or settings in your tab, the message saying so now stays until you dismiss it.
 - Saving the text of a Project Library script put its **Script Hint Scope** back to the default (Designer), so a scope
-  saved before it, by you or by somebody else, was lost on the next text save. The text is now written with the scope
-  the script has.
+  saved before it, by you or by somebody else, was lost on the next text save. This was so in 2.1.0 too. The text is now
+  written with the scope the script has.
 - The message after a settings save said "Saved settings." without naming the script. It now names it, which matters
   when it also says what was taken from the gateway: that message stays until dismissed.
 - Tests: the flows suite sends **Script Hint Scope** as a number, as the page does (the gateway refuses text, as in
@@ -115,6 +115,12 @@ Fixes from the independent review of 2.1.0 (GAS-636).
   that a check catches a broken product; `docs/TESTING.md` says how that is shown, and names the source change for each
   check of the shell suite that had a switch.
 - Build: `npm run lint` runs oxlint and is part of `./gradlew build`. It named ESLint, which was never installed.
+- Build: the gateway code compiles and is tested against Gson 2.8.9, the copy Ignition loads (8.3.10; 2027.2.0-beta5 also
+  carries 2.10.1), and the module no longer ships its own Gson 2.15, which the gateway never used. A newer Gson call
+  now fails the build. One such call had made every UDT save answer 500 in this release's testing.
+- Tests: live checks for **Reset** on a number field holding text it refused, and for a window whose browser refuses the
+  channel to other windows; `docker_rig.py down` removes its Postgres and MySQL volumes; the 2027 suites run on
+  2027.2.0-beta5.
 
 ## [2.1.0] — 2026-12-24
 
