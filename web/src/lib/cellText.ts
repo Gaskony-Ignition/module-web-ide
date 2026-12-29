@@ -61,6 +61,31 @@ export function truncatedCharTotal(value: DbQueryValue): number | null {
   return match ? Number(match[1]) : null;
 }
 
+/** A JSON string, a bracket, comma or colon, or a number or word. */
+const JSON_TOKENS = /"[^"\\]*(?:\\.[^"\\]*)*"|[{}[\],:]|[^\s{}[\],:"]+/g;
+
+/** Valid JSON laid out as `JSON.stringify(…, null, 2)` does, but with its numbers as written: reading one can round it. */
+function indentJson(json: string): string {
+  const tokens = json.match(JSON_TOKENS) ?? [];
+  let line = '\n';
+  return tokens.map((token, i) => {
+    if (token === '{' || token === '[') {
+      if (/^[}\]]$/.test(tokens[i + 1])) return token;
+      line += '  ';
+      return token + line;
+    }
+    if (token === '}' || token === ']') {
+      if (/^[{[]$/.test(tokens[i - 1])) return token;
+      line = line.slice(0, -2);
+      return line + token;
+    }
+    if (token === ',') return token + line;
+    if (token === ':') return ': ';
+    // A string shows its characters, not their \u escapes.
+    return token.startsWith('"') ? JSON.stringify(JSON.parse(token)) : token;
+  }).join('');
+}
+
 /** The value, pretty-printed, when it parses whole as JSON — otherwise `null`. */
 export function prettyJsonIfParsable(value: DbQueryValue): string | null {
   if (typeof value !== 'string') {
@@ -71,8 +96,9 @@ export function prettyJsonIfParsable(value: DbQueryValue): string | null {
     return null;
   }
   try {
-    return JSON.stringify(JSON.parse(trimmed), null, 2);
+    JSON.parse(trimmed);
   } catch {
     return null;
   }
+  return indentJson(trimmed);
 }

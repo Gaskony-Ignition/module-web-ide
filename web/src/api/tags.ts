@@ -7,7 +7,7 @@
  */
 import { apiUrl } from './urls';
 import { CSRF_HEADER, toApiError } from './scripts';
-import { exactNumber, parseJson, stringifyJson } from '../lib/exactJson';
+import { exactNumber, fitsLong, parseJson, stringifyJson } from '../lib/exactJson';
 
 export interface TagNode {
   name: string;
@@ -195,7 +195,15 @@ export function parseTagInput(text: string, dataType: string | null): string | n
   }
   if (type.startsWith('int') || type.startsWith('float')) {
     if (trimmed === '' || !Number.isFinite(Number(trimmed))) return undefined;
-    return exactNumber(trimmed);
+    if (type.startsWith('float')) return Number(trimmed);
+    const whole = exactNumber(trimmed);
+    return fitsLong(whole) ? whole : undefined;
   }
   return text;
+}
+
+/** What to say of text `parseTagInput` refuses. */
+export function tagInputError(dataType: string | null): string {
+  return `Not a valid ${dataType} value${dataType === 'Int8'
+    ? ': it holds whole numbers from -9223372036854775808 to 9223372036854775807' : ''}`;
 }

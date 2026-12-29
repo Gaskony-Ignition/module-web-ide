@@ -3,6 +3,7 @@ import { EditorView } from '@codemirror/view';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TagPropertyDescriptor } from '../api/tags';
 import { fetchTagModel } from '../api/tags';
+import { parseJson, stringifyJson } from '../lib/exactJson';
 import { newTagDoc, type OpenDoc } from '../workspace/documents';
 import TagPropertyForm from './TagPropertyForm';
 
@@ -134,12 +135,33 @@ describe('TagPropertyForm', () => {
     });
 
     it('is kept as typed, as a value and as a number', async () => {
+      mockModel.mockResolvedValue([...MEMORY_MODEL, prop('historyMaxAge', 'Long', 'history')]);
       const h = harness(int8('{"name":"N","dataType":"Int8","value":1}'));
-      fireEvent.change(await screen.findByLabelText('Deadband'), { target: { value: BIG } });
+      fireEvent.change(await screen.findByLabelText('Max Time Between Samples'), { target: { value: BIG } });
       fireEvent.change(value(), { target: { value: BIG } });
       expect(value()).toHaveValue(BIG);
       expect(h.lastText()).toContain(`"value": ${BIG}`);
-      expect(h.lastText()).toContain(`"deadband": ${BIG}`);
+      expect(h.lastText()).toContain(`"historyMaxAge": ${BIG}`);
+    });
+
+    it('is refused beyond 64 bits, saying what fits, and the text keeps the value it had', async () => {
+      mockModel.mockResolvedValue([...MEMORY_MODEL, prop('historyMaxAge', 'Long', 'history')]);
+      const h = harness(int8('{"name":"N","dataType":"Int8","value":1}'));
+      const age = await screen.findByLabelText('Max Time Between Samples');
+      fireEvent.change(age, { target: { value: '9223372036854775808' } });
+      expect(age).toHaveAttribute('aria-invalid', 'true');
+      fireEvent.change(value(), { target: { value: '18446744073709551617' } });
+      expect(value()).toHaveAttribute('aria-invalid', 'true');
+      expect(screen.getByRole('alert')).toHaveTextContent('-9223372036854775808 to 9223372036854775807');
+      expect(h.onChange).not.toHaveBeenCalled();
+    });
+
+    it('typed in a Float8 or a Double is the number the gateway writes back', async () => {
+      const h = harness(int8('{"name":"N","dataType":"Float8","value":1}'));
+      fireEvent.change(await screen.findByLabelText('Deadband'), { target: { value: '1000000000000000000000' } });
+      fireEvent.change(value(), { target: { value: '1000000000000000000000' } });
+      const theirs = '{"name":"N","dataType":"Float8","value":1.0E21,"deadband":1.0E21}';
+      expect(h.lastText()).toBe(stringifyJson(parseJson(theirs), 2));
     });
 
     it('stays in the inherited parameters when one beside it is edited', async () => {

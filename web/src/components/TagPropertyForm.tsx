@@ -18,8 +18,8 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Compartment, EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
-import { fetchTagModel, parseTagInput, type TagPropertyDescriptor } from '../api/tags';
-import { exactNumber, parseJson, stringifyJson } from '../lib/exactJson';
+import { fetchTagModel, parseTagInput, tagInputError, type TagPropertyDescriptor } from '../api/tags';
+import { exactNumber, fitsLong, parseJson, stringifyJson } from '../lib/exactJson';
 import type { OpenDoc } from '../workspace/documents';
 import { byteFidelity, editorTheme, pythonKeymap, pythonSurface } from './editorCore';
 import './TagPropertyForm.css';
@@ -523,7 +523,7 @@ function SelectField({ id, value, options, readOnly, onSet }: {
   );
 }
 
-/** Whether what is typed is the value held. `1e16` is held as a whole number once it is in the JSON. */
+/** Whether what is typed is the value held. A double of `1e16` is read back from the JSON as a `bigint`. */
 function isHeld(typed: unknown, value: unknown): boolean {
   return typed === value || (typeof typed === 'number' && typeof value === 'bigint' && typed === Number(value));
 }
@@ -542,10 +542,11 @@ function NumberField({ id, value, integer, readOnly, onSet }: {
   const shown = value == null ? '' : String(value);
   const [draft, setDraft] = useState(shown);
   const [bad, setBad] = useState(false);
+  const read = integer ? exactNumber : Number;
   useEffect(() => {
-    setDraft((d) => (d.trim() !== '' && isHeld(exactNumber(d.trim()), value) ? d : shown));
+    setDraft((d) => (d.trim() !== '' && isHeld(read(d.trim()), value) ? d : shown));
     setBad(false);
-  }, [shown, value]);
+  }, [shown, value, read]);
   return (
     <input id={id} type="text" inputMode={integer ? 'numeric' : 'decimal'} value={draft}
       readOnly={readOnly} aria-invalid={bad || undefined}
@@ -553,9 +554,10 @@ function NumberField({ id, value, integer, readOnly, onSet }: {
         const text = e.target.value;
         setDraft(text);
         const n = Number(text.trim());
-        const ok = text.trim() !== '' && Number.isFinite(n) && (!integer || Number.isInteger(n));
+        const ok = text.trim() !== '' && Number.isFinite(n)
+          && (!integer || (Number.isInteger(n) && fitsLong(exactNumber(text.trim()))));
         setBad(!ok);
-        if (ok) onSet(exactNumber(text.trim()));
+        if (ok) onSet(read(text.trim()));
       }} />
   );
 }
@@ -580,13 +582,16 @@ function TypedValueField({ id, value, dataType, readOnly, onSet }: {
       onChange={(e) => onSet(e.target.checked)} />;
   }
   return (
-    <input id={id} type="text" value={draft} readOnly={readOnly} aria-invalid={bad || undefined}
-      onChange={(e) => {
-        setDraft(e.target.value);
-        const parsed = parseTagInput(e.target.value, dataType);
-        setBad(parsed === undefined);
-        if (parsed !== undefined) onSet(parsed);
-      }} />
+    <>
+      <input id={id} type="text" value={draft} readOnly={readOnly} aria-invalid={bad || undefined}
+        onChange={(e) => {
+          setDraft(e.target.value);
+          const parsed = parseTagInput(e.target.value, dataType);
+          setBad(parsed === undefined);
+          if (parsed !== undefined) onSet(parsed);
+        }} />
+      {bad && <span className="tag-form-error" role="alert">{tagInputError(dataType)}</span>}
+    </>
   );
 }
 

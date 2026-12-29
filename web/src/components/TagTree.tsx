@@ -24,7 +24,7 @@ import {
 } from 'react';
 import {
   browseTags, createTags, deleteTags, exportTags, fetchTagProviders, importTags, moveTags,
-  parseTagInput, qualityCode, readTags, renameTag, writeTag,
+  parseTagInput, qualityCode, readTags, renameTag, tagInputError, writeTag,
   type TagCollision, type TagMutationResult, type TagNode, type TagValue,
 } from '../api/tags';
 import { ApiError } from '../api/scripts';
@@ -1011,7 +1011,7 @@ export default function TagTree({
             label: `Value (${prompt.dataType ?? 'unknown type'})`,
             initial: prompt.initial,
             validate: (raw) => (parseTagInput(raw, prompt.dataType) === undefined
-              ? `Not a valid ${prompt.dataType} value` : null),
+              ? tagInputError(prompt.dataType) : null),
           }}
           submitLabel={busy ? 'Writing…' : 'Write'}
           busy={busy}

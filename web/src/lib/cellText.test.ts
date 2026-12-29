@@ -122,6 +122,19 @@ describe('prettyJsonIfParsable', () => {
     expect(prettyJsonIfParsable('[1,2,3]')).toBe('[\n  1,\n  2,\n  3\n]');
   });
 
+  it('keeps every number as it is written', () => {
+    expect(prettyJsonIfParsable('{"id":9007199254740993,"p":1.10,"e":[-1.0E+16]}'))
+      .toBe('{\n  "id": 9007199254740993,\n  "p": 1.10,\n  "e": [\n    -1.0E+16\n  ]\n}');
+  });
+
+  it.each([
+    '{}', '[ ]', '{"a":{},"b":[],"c":[{}, [[]]]}',
+    '{"s":"a \\"{[1,2]:9007199254740993}\\", \\\\","u":"\\u00e9\\n","t":true,"f":false,"n":null}',
+    ' [\n1 ,\t"x" , {"a" : {"b":[1,{"c":2}]}}]\n',
+  ])('otherwise lays it out as JSON.stringify does: %s', (text) => {
+    expect(prettyJsonIfParsable(text)).toBe(JSON.stringify(JSON.parse(text), null, 2));
+  });
+
   it('returns null for plain text', () => {
     expect(prettyJsonIfParsable('hello')).toBeNull();
   });

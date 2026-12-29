@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { exactNumber, parseJson, stringifyJson } from './exactJson';
+import { exactNumber, fitsLong, parseJson, stringifyJson } from './exactJson';
 
 describe('JSON with whole numbers a double rounds', () => {
   it.each([
@@ -27,9 +27,30 @@ describe('JSON with whole numbers a double rounds', () => {
   });
 });
 
-it('a typed number is a bigint only where a double may round it', () => {
-  expect(exactNumber('9007199254740993')).toBe(9007199254740993n);
-  expect(exactNumber('9007199254740991')).toBe(9007199254740991);
-  expect(exactNumber('1e16')).toBe(1e16);
-  expect(exactNumber('4.5')).toBe(4.5);
+describe('a typed number', () => {
+  it.each([
+    '9007199254740993', '+9007199254740993', ' 9007199254740993 ', '9007199254740993.0', '9007199254740993.',
+    '9.007199254740993e15', '90071992547409930e-1', '0x20000000000001',
+  ])('is exact where a double rounds it, however it is written: %s', (text) => {
+    expect(exactNumber(text)).toBe(9007199254740993n);
+  });
+
+  it('is one kind of number for one value', () => {
+    expect(exactNumber('1e16')).toBe(10000000000000000n);
+    expect(exactNumber('10000000000000000')).toBe(10000000000000000n);
+    expect(exactNumber('-9.223372036854775808E+18')).toBe(-9223372036854775808n);
+    expect(exactNumber('9007199254740991')).toBe(9007199254740991);
+  });
+
+  it('is a plain number when it is not whole, or none', () => {
+    expect(exactNumber('4.5')).toBe(4.5);
+    expect(exactNumber('90071992547409930.5')).toBeTypeOf('number');
+    expect(exactNumber('1e999')).toBe(Infinity);
+    expect(exactNumber('abc')).toBeNaN();
+  });
+
+  it('fits the gateway\'s 64 bits or does not', () => {
+    for (const n of [0, 4.5, 2n ** 63n - 1n, -(2n ** 63n)]) expect(fitsLong(n)).toBe(true);
+    for (const n of [2n ** 63n, -(2n ** 63n) - 1n, 1e30]) expect(fitsLong(n)).toBe(false);
+  });
 });

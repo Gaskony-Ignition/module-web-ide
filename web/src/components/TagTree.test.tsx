@@ -19,6 +19,7 @@ const BROWSE: Record<string, unknown[]> = {
   '[default]Line': [
     { name: 'Motor', hasChildren: false, objectType: 'AtomicTag', dataType: 'Int4' },
     { name: 'Pump', hasChildren: true, objectType: 'UdtInstance', dataType: null, typeId: 'PumpType' },
+    { name: 'Total', hasChildren: false, objectType: 'AtomicTag', dataType: 'Int8' },
   ],
   '[default]_types_': [
     { name: 'PumpType', hasChildren: true, objectType: 'UdtType', dataType: null },
@@ -286,6 +287,20 @@ describe('TagTree', () => {
     expect(JSON.parse(String(create?.json))).toEqual({
       tagType: 'AtomicTag', valueSource: 'memory', dataType: 'Int4', name: 'T1',
     });
+  });
+
+  it('refuses a value too long for an Int8 before any round trip, saying what fits', async () => {
+    const calls = mockApi();
+    await renderOpen(props(), true);
+    fireEvent.contextMenu(row('[default]Line/Total'));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Write Value…' }));
+    const input = await screen.findByLabelText('Value (Int8)');
+    fireEvent.change(input, { target: { value: '9223372036854775808' } });
+    expect(screen.getByRole('alert')).toHaveTextContent('from -9223372036854775808 to 9223372036854775807');
+    expect(screen.getByRole('button', { name: 'Write' })).toBeDisabled();
+    fireEvent.change(input, { target: { value: '7' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Write' }));
+    await waitFor(() => expect(posted(calls, 'write')).toEqual([{ path: '[default]Line/Total', value: 7 }]));
   });
 
   it('exports JSON by default, asking for the format first', async () => {

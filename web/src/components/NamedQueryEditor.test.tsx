@@ -2,6 +2,8 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import NamedQueryEditor, { showsBuffer, type QueryTab } from './NamedQueryEditor';
 import { emptySettings, type NamedQuerySettings, type TestRunResult } from '../api/namedQueries';
+import { parseJson } from '../lib/exactJson';
+import { settingsEqual } from '../workspace/documents';
 
 function settings(overrides: Partial<NamedQuerySettings> = {}): NamedQuerySettings {
   return { ...emptySettings(), ...overrides };
@@ -88,6 +90,14 @@ describe('Settings', () => {
       target: { value: 'ScalarQuery' },
     });
     expect(props.onChange).toHaveBeenCalledWith(expect.objectContaining({ type: 'ScalarQuery' }));
+  });
+
+  it('holds a row limit typed as 1e16 as the same number the saved one is read back as', () => {
+    const props = renderEditor({ settings: settings({ useMaxReturnSize: true }) });
+    fireEvent.change(screen.getByLabelText('Rows'), { target: { value: '1e16' } });
+    const typed = vi.mocked(props.onChange).mock.calls[0][0];
+    const readBack = settings({ useMaxReturnSize: true, maxReturnSize: parseJson('10000000000000000') as bigint });
+    expect(settingsEqual(typed, readBack)).toBe(true);
   });
 
   it('offers all eight cache units, MS included', () => {

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  exportTags, fetchTagEdit, moveTags, parseTagInput, qualityCode, renameTag, saveTagConfig, tagPath, writeTag,
+  exportTags, fetchTagEdit, moveTags, parseTagInput, qualityCode, renameTag, saveTagConfig, tagInputError, tagPath,
+  writeTag,
 } from './tags';
 import { ApiError } from './scripts';
 
@@ -28,6 +29,20 @@ describe('parseTagInput', () => {
 
   it('keeps every digit of an Int8', () => {
     expect(parseTagInput(' 9007199254740993 ', 'Int8')).toBe(9007199254740993n);
+    expect(parseTagInput('+9007199254740993.0', 'Int8')).toBe(9007199254740993n);
+  });
+
+  it('refuses a whole number too long for an Int8, and says what fits', () => {
+    expect(parseTagInput('9223372036854775807', 'Int8')).toBe(9223372036854775807n);
+    expect(parseTagInput('9223372036854775808', 'Int8')).toBeUndefined();
+    expect(parseTagInput('-9223372036854775809', 'Int8')).toBeUndefined();
+    expect(tagInputError('Int8')).toContain('-9223372036854775808 to 9223372036854775807');
+    expect(tagInputError('Int4')).toBe('Not a valid Int4 value');
+  });
+
+  it('gives a float a plain number, as the gateway\'s 1.0E21 is read', () => {
+    expect(parseTagInput('1000000000000000000000', 'Float8')).toBe(1e21);
+    expect(parseTagInput('9007199254740993', 'Float4')).toBe(9007199254740992);
   });
 
   it('passes a string tag through untouched, spaces included', () => {

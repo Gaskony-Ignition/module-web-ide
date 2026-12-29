@@ -17,10 +17,25 @@ const TOKEN = /"[^"\\]*(?:\\.[^"\\]*)*"|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g;
 
 const isBigWhole = (text: string) => /^-?\d+$/.test(text) && !Number.isSafeInteger(Number(text));
 
-/** The number some text writes: a `bigint` where a double may not hold every digit. */
+/**
+ * The number some text writes, a `bigint` for every whole number a double may not hold exactly, however it is
+ * written: `+9007199254740993`, `9007199254740993.0` and `1e16` too.
+ */
 export function exactNumber(text: string): number | bigint {
-  return isBigWhole(text) ? BigInt(text) : Number(text);
+  const n = Number(text);
+  if (!Number.isInteger(n) || Number.isSafeInteger(n)) return n;
+  const decimal = /^([+-]?)(\d*)\.?(\d*)(?:e([+-]?\d+))?$/i.exec(text.trim());
+  // `0x…`, `0o…` and `0b…`, which `BigInt` reads as `Number` does.
+  if (!decimal) return BigInt(text);
+  const [, sign, whole, fraction, exponent = '0'] = decimal;
+  const digits = whole + fraction;
+  const zeros = Number(exponent) - fraction.length;
+  if (zeros >= 0) return BigInt(sign + digits + '0'.repeat(zeros));
+  return /[^0]/.test(digits.slice(zeros)) ? n : BigInt(sign + digits.slice(0, zeros));
 }
+
+/** Whether a whole number fits the 64 bits the gateway keeps an Int8 and a Long in. */
+export const fitsLong = (n: number | bigint) => n >= -(2n ** 63n) && n < 2n ** 63n;
 
 /** `JSON.parse`, with whole numbers beyond the safe range as `bigint`. */
 export function parseJson(text: string): unknown {
