@@ -243,6 +243,17 @@ describe('a store with no room', () => {
     expect(pass(wide('a', 5), wide('b', 5))).toEqual({ unkept: ['a'], newlyUnkept: true });
   });
 
+  it('keeps the tab being typed in, not the idle one after it', () => {
+    room = 2500;
+    const pass = (...tabs: Draft[]) => keepDrafts(tabs, []).unkept.map((tab) => tab.uri);
+    const typed = (text: string, at: number) => ({ ...wide('typed', at), text: text.repeat(1000) });
+    pass(wide('idle', 1));
+    for (const [at, text] of [[2, 'x'], [3, 'y'], [4, 'z']] as const) {
+      expect(pass(typed(text, at), wide('idle', at))).toEqual(['idle']);
+      expect(allDrafts().map((d) => d.text)).toEqual([text.repeat(1000)]);
+    }
+  });
+
   it('holds a restored draft in place of the one it came from, or leaves that one', () => {
     room = 2500;
     putDraft(wide('a', 1));

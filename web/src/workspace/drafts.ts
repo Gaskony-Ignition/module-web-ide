@@ -215,6 +215,12 @@ function write(key: string, value: string): boolean {
   }
 }
 
+/** Whether this window's copy of it is as it is now. */
+function hasCopy({ uri, text, baseText, etag }: Draft): boolean {
+  const mine = readDraft(keyFor(uri));
+  return mine?.text === text && mine.baseText === baseText && mine.etag === etag;
+}
+
 const needsRoom = ({ text, baseText }: Draft) => text !== baseText && text.length <= MAX_DRAFT_CHARS;
 
 /**
@@ -227,8 +233,11 @@ const needsRoom = ({ text, baseText }: Draft) => text !== baseText && text.lengt
 export function keepDrafts(tabs: Draft[], waiting: KeptDraft[]): KeptTabs {
   const settled: KeptDraft[] = [];
   const dropped: KeptDraft[] = [];
-  // The tabs that give up their copy go first, so the others can have the room.
-  for (const tab of [...tabs.filter((t) => !needsRoom(t)), ...tabs.filter(needsRoom)]) {
+  // The tabs that give up their copy go first, so the others can have the room. Those whose copy is current go
+  // next: after a changed one had taken their room, they would take it back from the text being typed.
+  const roomy = tabs.filter(needsRoom);
+  const order = [...tabs.filter((t) => !needsRoom(t)), ...roomy.filter(hasCopy), ...roomy.filter((t) => !hasCopy(t))];
+  for (const tab of order) {
     const same = waiting.find((draft) => draft.uri === tab.uri && draft.text === tab.text);
     const result = putDraft(tab, same);
     dropped.push(...result.dropped);
@@ -251,7 +260,7 @@ export function keepDrafts(tabs: Draft[], waiting: KeptDraft[]): KeptTabs {
  * keep, or its older, shorter copy would be offered later as though current.
  */
 export function putDraft(draft: Draft, replaces?: KeptDraft): Kept {
-  const { uri, text, baseText, etag } = draft;
+  const { uri, text, baseText } = draft;
   const key = keyFor(uri);
   if (!needsRoom(draft)) {
     const kept = text === baseText;
@@ -259,10 +268,7 @@ export function putDraft(draft: Draft, replaces?: KeptDraft): Kept {
     if (kept && replaces) remove(replaces.key);
     return { kept, dropped: [] };
   }
-  const mine = readDraft(key);
-  if (!replaces && mine?.text === text && mine.baseText === baseText && mine.etag === etag) {
-    return { kept: true, dropped: [] };
-  }
+  if (!replaces && hasCopy(draft)) return { kept: true, dropped: [] };
   // Removed first: a full store has room for one copy, not two.
   const replaced = replaces ? read(replaces.key) : null;
   if (replaces) remove(replaces.key);
