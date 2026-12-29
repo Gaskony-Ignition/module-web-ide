@@ -206,6 +206,27 @@ describe('TagTree', () => {
     expect(posted(calls, 'delete')).toEqual([{ paths: ['[default]Line/Motor', '[default]Speed'] }]);
   });
 
+  it('shows an unknown outcome in the gateway\'s words and re-reads the tree', async () => {
+    const calls = mockApi();
+    const answered = vi.mocked(fetch).getMockImplementation()!;
+    const unknown = 'The delete of \'[default]Speed\' was sent, but its outcome is unknown: no answer in 30 s';
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      const response = await answered(input, init);
+      return String(input).includes('/api/tags/delete')
+        ? new Response(JSON.stringify({ error: unknown }), { status: 502 })
+        : response;
+    });
+    const p = props();
+    await renderOpen(p);
+    fireEvent.click(row('[default]Speed'));
+    fireEvent.keyDown(row('[default]Speed'), { key: 'Delete' });
+    const browsed = () => calls.filter((call) => call.url.includes('/api/tags/browse')).length;
+    const before = browsed();
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(p.onNotice).toHaveBeenCalledWith('error', unknown));
+    await waitFor(() => expect(browsed()).toBeGreaterThan(before));
+  });
+
   it('copies to the workspace clipboard and pastes it as a renaming copy', async () => {
     const calls = mockApi();
     const p = props();

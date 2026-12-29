@@ -7,6 +7,7 @@ import com.inductiveautomation.ignition.common.tags.config.TagConfigurationModel
 import com.inductiveautomation.ignition.common.tags.model.SecurityContext;
 import com.inductiveautomation.ignition.common.tags.model.TagPath;
 import com.inductiveautomation.ignition.common.tags.model.TagProvider;
+import com.inductiveautomation.ignition.common.model.values.QualityCode;
 import com.inductiveautomation.ignition.gateway.dataroutes.RequestContext;
 import com.inductiveautomation.ignition.gateway.model.GatewayContext;
 import com.inductiveautomation.ignition.gateway.tags.model.GatewayTagManager;
@@ -198,6 +199,51 @@ class TagRouteHandlerTest {
                 + TagRouteHandler.signature(json) + "\"}";
             assertThat(mutationError(provider, body, TagRouteHandler::save))
                 .contains("The save of '[default]a' was sent, but its outcome is unknown");
+        }
+    }
+
+    @Test
+    @DisplayName("a delete that stops part-way names what it had already deleted")
+    void timedOutDeleteNamesWhatWasDeleted() throws Exception {
+        TagProvider provider = mock(TagProvider.class);
+        doReturn(CompletableFuture.completedFuture(List.of(QualityCode.Good)), unanswered())
+            .when(provider).removeTagConfigsAsync(anyList(), any(SecurityContext.class));
+        assertThat(mutationError(provider, "{\"paths\":[\"[default]a\",\"[default]b\",\"[default]c\"]}",
+            TagRouteHandler::delete))
+            .contains("The delete of '[default]b' was sent, but its outcome is unknown",
+                "already deleted: '[default]a';", "the paths after it were not sent");
+    }
+
+    @Test
+    @DisplayName("a save that succeeded but whose read back got no answer says it was saved")
+    void savedButNotReadBack() throws Exception {
+        TagProvider provider = mock(TagProvider.class);
+        CompletableFuture<?> read =
+            CompletableFuture.completedFuture(List.of(mock(TagConfigurationModel.class)));
+        doReturn(read, read, unanswered())
+            .when(provider).getTagConfigsAsync(anyList(), anyBoolean(), anyBoolean());
+        doReturn(CompletableFuture.completedFuture(List.of(QualityCode.Good))).when(provider)
+            .saveTagConfigsAsync(any(), any(CollisionPolicy.class), any(SecurityContext.class));
+        String json = "{\"name\":\"a\",\"tagType\":\"AtomicTag\"}";
+        try (MockedStatic<TagUtilities> utilities = mockStatic(TagUtilities.class)) {
+            utilities.when(() -> TagUtilities.jsonToString(any())).thenReturn(json);
+            utilities.when(() -> TagUtilities.toTagConfiguration(any(Object.class), any(TagPath.class)))
+                .thenReturn(List.of());
+            GatewayContext context = mock(GatewayContext.class);
+            GatewayTagManager manager = mock(GatewayTagManager.class);
+            when(context.getTagManager()).thenReturn(manager);
+            when(manager.getTagProvider(anyString())).thenReturn(provider);
+            RequestContext req = mock(RequestContext.class, RETURNS_DEEP_STUBS);
+            when(req.getRequest()).thenReturn(mock(HttpServletRequest.class));
+            when(req.readBody()).thenReturn("{\"path\":\"[default]a\",\"json\":\"{}\",\"signature\":\""
+                + TagRouteHandler.signature(json) + "\"}");
+
+            JsonObject answer = (JsonObject) new TagRouteHandler(context, () -> null)
+                .save(req, mock(HttpServletResponse.class));
+
+            assertThat(answer.get("ok").getAsBoolean()).isTrue();
+            assertThat(answer.get("warning").getAsString()).contains("Reading it back afterwards timed out");
+            assertThat(answer.has("signature")).isFalse();
         }
     }
 

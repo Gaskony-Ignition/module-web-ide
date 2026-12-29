@@ -17,7 +17,16 @@ import { diffLines } from '../workspace/lineDiff';
 import Dialog from './Dialog';
 import './ConflictDialog.css';
 
+/** One setting that is not the same here and on the gateway, both values as shown. */
+export interface SettingDifference {
+  name: string;
+  mine: string;
+  theirs: string;
+}
+
 export interface ConflictDialogProps {
+  /** The settings that differ. The text alone does not say whether anything is at risk. */
+  settings?: SettingDifference[];
   label: string;
   /** The buffer in this tab. */
   mine: string;
@@ -43,6 +52,7 @@ export default function ConflictDialog({
   onReloadTheirs,
   onKeepMine,
   onCancel,
+  settings = [],
 }: ConflictDialogProps) {
   const rows = useMemo(() => diffLines(mine, theirs), [mine, theirs]);
   // A diff with nothing changed in it. It happens when the resource SIGNATURE
@@ -50,7 +60,8 @@ export default function ConflictDialog({
   // showing two identical columns with no comment is what was hit on
   // 04/09/2026: "when i click on the compare I couldn't see any differences".
   // There were none. Saying so is the whole fix; guessing is not.
-  const identical = mine === theirs;
+  const sameText = mine === theirs;
+  const identical = sameText && settings.length === 0;
   const changed = useMemo(
     () => rows.filter((row) => row.kind !== 'same').length,
     [rows]
@@ -86,8 +97,8 @@ export default function ConflictDialog({
         {identical ? (
           <p className="muted">
             The stored copy was re-saved{theirsOwner ? ` by ${theirsOwner}` : ''},
-            but its text is byte for byte what you have. Nothing of yours is at
-            risk. Reloading and keeping yours do the same thing here; either one
+            but its text is byte for byte what you have, and so are its settings.
+            Nothing of yours is at risk. Reloading and keeping yours do the same thing here; either one
             clears this.
           </p>
         ) : (
@@ -95,9 +106,25 @@ export default function ConflictDialog({
             This {noun} was written on the gateway after you opened it
             {theirsOwner ? ` (${theirsOwner})` : ''}. Your changes were not saved.
             {' '}
-            <strong>{changed}</strong> {changed === 1 ? 'line differs' : 'lines differ'} —
-            marked below.
+            {sameText ? 'The text is the same on both sides.' : (
+              <>
+                <strong>{changed}</strong> {changed === 1 ? 'line differs' : 'lines differ'} —
+                marked below.
+              </>
+            )}
+            {settings.length > 0 && ' Settings differ too, listed here; either button settles them with the text.'}
           </p>
+        )}
+
+        {settings.length > 0 && (
+          <ul className="conflict-settings" aria-label="Settings that differ">
+            {settings.map((setting) => (
+              <li key={setting.name}>
+                <code>{setting.name}</code>: yours <code>{setting.mine}</code>, on the gateway{' '}
+                <code>{setting.theirs}</code>
+              </li>
+            ))}
+          </ul>
         )}
 
         <div className="conflict-diff" aria-label="Differences">
@@ -105,7 +132,7 @@ export default function ConflictDialog({
             <span>Yours (in this tab)</span>
             <span>On the gateway</span>
           </div>
-          {identical && (
+          {sameText && (
             <p className="conflict-identical muted" role="status">
               No differences. Every line below is the same on both sides.
             </p>

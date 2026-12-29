@@ -1184,7 +1184,61 @@ def tree_checks():
     page.locator('.tag-dialog[role=alertdialog]').wait_for(state="visible", timeout=5000)
     page.locator('.tag-dialog[role=alertdialog]').get_by_role("button", name="Delete", exact=True).click()
     record("the Delete key (then confirm) deletes the selected tag", until(lambda: not exists(FP + "/outside2"), 8) is True)
+    create(FP, atomic("outside3"))
+    ctx(FP, "Refresh")
+    until(lambda: row(FP + "/outside3").count() == 1, 6)
+    unknown = f"The delete of '{FP}/outside3' was sent, but its outcome is unknown: no answer in 30 s"
+
+    def answer_lost(route):
+        route.fetch()   # the gateway deletes the tag; only what the page hears about it is replaced
+        route.fulfill(status=502, content_type="application/json", body=json.dumps({"error": unknown}))
+
+    page.route("**/api/tags/delete", answer_lost)
+    row(FP + "/outside3").click()
+    page.keyboard.press("Delete")
+    page.locator('.tag-dialog[role=alertdialog]').get_by_role("button", name="Delete", exact=True).click()
+    record("a delete whose outcome is unknown says so in the gateway's words and re-reads the tree",
+           until(lambda: unknown in notice(), 8) is True and "failed" not in notice()
+           and until(lambda: row(FP + "/outside3").count() == 0, 6) is True, [notice(), row(FP + "/outside3").count()])
+    page.unroute("**/api/tags/delete")
     close_all_tabs()
+
+    # A save the gateway could not report on. The request reaches the gateway; only its answer is replaced.
+    lost = f"The save of '{FP}/lost1' was sent, but its outcome is unknown: no answer in 30 s"
+    unread = "Reading it back afterwards timed out: no answer in 30 s: reopen the tag before editing it again."
+
+    def save_lost(route):
+        route.fetch()
+        route.fulfill(status=502, content_type="application/json", body=json.dumps({"error": lost}))
+
+    def save_unread(route):
+        answer = route.fetch()
+        route.fulfill(response=answer, json={**answer.json(), "warning": unread})
+
+    def saved_with(leaf, handler, typed, expected):
+        """Save a fresh tag through `handler`: (the gateway holds it and the page says `expected`, detail)."""
+        create(FP, atomic(leaf))
+        ctx(FP, "Refresh")
+        until(lambda: row(FP + "/" + leaf).count() == 1, 6)
+        open_tag(FP + "/" + leaf)
+        field("Documentation", "Metadata").fill(typed)
+        page.route("**/api/tags/save", handler)
+        page.locator(".workspace-save").click()
+        written = wait_saved(FP + "/" + leaf, lambda e: e["local_obj"].get("documentation") == typed)
+        said = until(lambda: expected in notice(), 8) is True
+        result = bool(written) and said and "Could not save" not in notice(), [bool(written), notice()]
+        page.unroute("**/api/tags/save")
+        # One click, not close_all_tabs: an unsaved tab asks first.
+        page.locator(".tab-strip .tab.is-active .tab-close").click()
+        discard = page.get_by_role("button", name="Discard changes", exact=True)
+        if discard.count():
+            discard.click()
+        return result
+
+    record("a save whose outcome is unknown says so in the gateway's words",
+           *saved_with("lost1", save_lost, "written, answer lost", lost))
+    record("a save the gateway could not read back says it was saved and why it could not",
+           *saved_with("unread1", save_unread, "written, not read back", f"Saved unread1. {unread}"))
 
     # multi-select
     create(FP, atomic("ms1"))

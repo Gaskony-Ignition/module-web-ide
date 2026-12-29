@@ -27,7 +27,20 @@ Fixes from the independent review of 2.1.0 (GAS-636).
   and `refusal2027`, and `docker_rig.py refuse` now requires a 404; the Pull check is back to a 10 s wait and records
   the click and the content requests.
 - A named query with unsaved settings lost them to the gateway's when its settings changed there: after a refused
-  (conflicting) save, or on the 20 s watch. The form now keeps what was typed and the tab says the query changed.
+  (conflicting) save, or on the 20 s watch. The form now keeps what was typed. After a refused save the tab shows
+  that the query changed only at the next watch (within 20 s).
+- The conflict dialog compared text only, so with just the settings changed it called the copies identical: **Reload
+  theirs** then dropped what you had typed and **Keep mine** overwrote the other person's. It now lists the settings
+  that differ, and both buttons settle them with the text; **Keep mine** writes a script's text and settings together.
+- Renaming a script or a named query, or moving a query folder, closed the open tab or left it on the old path: unsaved
+  text and settings were lost, or a later save recreated the old resource. Open tabs now follow, unsaved work and all.
+- A script's settings changed by somebody else were not re-read, so your next save reverted them. Pulling, reloading and
+  the watch now read them, and never over settings you have not saved.
+- **Save anyway** after **Keep mine** reopened the conflict every time. **Retry the save** saved whichever tab was in
+  front, not the one that had failed.
+- A tag change whose outcome was unknown was still worded "Could not save" or "Delete failed", and the tree was not
+  re-read. A save that landed but could not be read back said its outcome was unknown, and a delete that stopped
+  part-way did not say what it had already deleted.
 - A tab with only its settings unsaved now counts as unsaved everywhere: the marker on the tab, the prompt on leaving
   the page and the Save button, not only closing it.
 - Deleting a script or named query with unsaved settings no longer asks to save them.

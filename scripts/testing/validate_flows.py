@@ -9,7 +9,7 @@ Creates the fixtures it destroys (`shellflow/` library scripts, a `ShellFlow/` n
 
 `SI_BREAK=<id>` skips the user action of one check (ids: save-anyway-impact, call-sites, save-anyway-parse,
 rerun, frame, resize, open-in-editor, badge-script, badge-query, queued-save, second-save, anyway-settings,
-retry-settings).
+retry-settings, keep-mine-script, loop-anyway, reload-script).
 
 Usage:
     SI_GATEWAY_CONFIG=$PWD/config.local.json PLAYWRIGHT_BROWSERS_PATH=$HOME/.cache/ms-playwright \
@@ -108,7 +108,7 @@ REFUSE_ONCE_JS = """(match) => {
 
 
 def clear(page, csrf, project):
-    for mod in ("callee", "caller", "test_flow", "boom", "twice", "lag", "queued", "both", "audit_a", "audit_b", "race", "anyway", "retry"):
+    for mod in ("callee", "caller", "test_flow", "boom", "twice", "lag", "queued", "both", "audit_a", "audit_b", "race", "anyway", "retry", "moved", "loop", "reload"):
         delete_script(page, csrf, project, f"{PKG}.{mod}")
     listing = api(page, "GET", f"api/named-queries?project={project}")["json"]["queries"]
     for q in sorted((q for q in listing if q["path"].startswith(NQ)), key=lambda e: -e["path"].count("/")):
@@ -144,6 +144,9 @@ def main():
             write_script(page, csrf, project, f"{PKG}.both", "b = 0\n")
             write_script(page, csrf, project, f"{PKG}.anyway", "s = 0\n")
             write_script(page, csrf, project, f"{PKG}.retry", "t = 0\n")
+            write_script(page, csrf, project, f"{PKG}.moved", "u = 0\n")
+            write_script(page, csrf, project, f"{PKG}.loop", "v = 0\n")
+            write_script(page, csrf, project, f"{PKG}.reload", "w = 0\n")
             write_script(page, csrf, project, f"{PKG}.test_flow",
                          "from scriptide import test, assertEquals\n\n@test\ndef test_ok():\n\tassertEquals(1, 1)\n\n"
                          "@test\ndef test_bad():\n\tassertEquals(1, 2)\n")
@@ -464,13 +467,108 @@ def checks(context, page, frames, csrf, project):
         retry = page.get_by_role("button", name="Retry the save")
         asked = until(page, lambda: retry.count() == 1, 20)
         refused = disk(project, retry_rel) == "t = 0\n" and held_scope() != wanted
+        open_library(page, "callee")    # another tab is in front when the button is pressed
         if asked and act("retry-settings"):
             retry.click()
         until(page, lambda: disk(project, retry_rel) == "t = 1" and held_scope() == wanted, 20)
-        record("Retry the save after a refused session writes the script and the unsaved setting",
+        record("Retry the save writes the tab whose save was refused, with its unsaved setting, from another tab",
                bool(asked) and refused and disk(project, retry_rel) == "t = 1" and held_scope() == wanted,
                [bool(asked), refused, disk(project, retry_rel), held_scope(), wanted])
         close_leaf("retry")
+
+    # ---- somebody else writes a script this tab has unsaved work on -----------------------------------------------------
+    other = context.new_page()      # a second page, so its reads are not taken for this tab's
+    other.goto(GATEWAY_URL + SPA, wait_until="load")
+    other.wait_for_selector(".activity-bar", timeout=20000)
+
+    def script_url(route, leaf):
+        return f"api/scripts/{route}/{up.quote(f'ignition/script-python/{PKG}/{leaf}', safe='')}?project={up.quote(project)}"
+
+    def other_writes(route, leaf, body_of):
+        """Write the script's text or settings as somebody else would, against the signature held now."""
+        etag = api(other, "GET", script_url("content", leaf))["etag"]
+        body = body_of(api(other, "GET", script_url("attributes", leaf))["json"]["attributes"])
+        made = api(other, "POST", script_url(route, leaf), {**body, "baseSignature": etag}, csrf, {"If-Match": etag})
+        assert made["status"] == 200, made
+
+    dialog = page.locator(".conflict-dialog")
+    with section("a setting changed on the gateway under unsaved settings"):
+        moved_rel = f"ignition/script-python/{PKG}/moved/code.py"
+        held_scope, wanted = open_with_new_setting("moved")
+        field = page.locator(".config-strip select").first
+        theirs = next(o for o in field.locator("option").evaluate_all("els => els.map(e => e.value)")
+                      if o not in (held_scope(), wanted))
+        with page.expect_response(lambda r: r.request.method == "GET" and "/api/scripts/attributes/" in r.url
+                                  and "moved" in r.url) as read:
+            other_writes("attributes", "moved", lambda now: {"attributes": {**now, "hintScope": theirs}})
+            page.evaluate("window.dispatchEvent(new Event('focus'))")   # the watch looks now, not in 20 s
+        read.value.finished()
+        page.evaluate("new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))")
+        stale = page.locator(".workspace-stale-bar").count()
+        record("a setting changed on the gateway leaves the unsaved setting in the form and says the script changed",
+               field.input_value() == wanted and stale == 1 and held_scope() == theirs,
+               [field.input_value(), wanted, theirs, stale])
+        edit(page, "u = 1", "moved")
+        page.keyboard.press("Control+s")
+        until(page, lambda: dialog.count() == 1, 20)
+        listed = " ".join(dialog.locator("[aria-label='Settings that differ']").all_inner_texts())
+        record("save: the conflict names the script setting that differs and writes nothing",
+               "hintScope" in listed and held_scope() == theirs and disk(project, moved_rel) == "u = 0\n",
+               [listed, held_scope(), disk(project, moved_rel)])
+        if dialog.count() and act("keep-mine-script"):
+            dialog.get_by_role("button", name="Keep mine (overwrite theirs)").click()
+        until(page, lambda: disk(project, moved_rel) == "u = 1" and held_scope() == wanted, 20)
+        record("Keep mine on a script conflict writes the text and the unsaved setting",
+               disk(project, moved_rel) == "u = 1" and held_scope() == wanted,
+               [disk(project, moved_rel), held_scope(), wanted])
+        close_leaf("moved")
+
+    with section("Reload theirs on a script"):
+        reload_rel = f"ignition/script-python/{PKG}/reload/code.py"
+        held_scope, wanted = open_with_new_setting("reload")
+        field = page.locator(".config-strip select").first
+        theirs = next(o for o in field.locator("option").evaluate_all("els => els.map(e => e.value)")
+                      if o not in (held_scope(), wanted))
+        edit(page, "w = 'mine'", "reload")
+        other_writes("attributes", "reload", lambda now: {"attributes": {**now, "hintScope": theirs}})
+        other_writes("content", "reload", lambda _now: {"source": "w = 'theirs'\n"})
+        page.keyboard.press("Control+s")
+        dialog.wait_for()
+        if act("reload-script"):
+            dialog.get_by_role("button", name="Reload theirs (discard mine)").click()
+        code = page.locator(f".cm-content[aria-label='Code editor: ignition/script-python/{PKG}/reload']")
+        dirty = page.locator(".tab-strip .tab.is-active .tab-dirty")
+        until(page, lambda: "theirs" in code.inner_text() and field.input_value() == theirs and dirty.count() == 0, 20)
+        record("Reload theirs on a script conflict shows the gateway's text and settings and leaves nothing unsaved",
+               "theirs" in code.inner_text() and field.input_value() == theirs and dirty.count() == 0
+               and disk(project, reload_rel) == "w = 'theirs'\n" and held_scope() == theirs,
+               [code.inner_text(), field.input_value(), theirs, dirty.count(), disk(project, reload_rel)])
+        if dialog.count():
+            page.keyboard.press("Escape")
+        close_leaf("reload")
+
+    with section("Keep mine then Save anyway"):
+        loop_rel = f"ignition/script-python/{PKG}/loop/code.py"
+        open_library(page, "loop")
+        other_writes("content", "loop", lambda _now: {"source": "v = 'theirs'\n"})
+        edit(page, "def (:", "loop")
+        until(page, lambda: "No problems" not in page.locator(".status-problems").inner_text(), 60)
+        parse_bar = page.locator(".workspace-savewarn", has_text="does not parse")
+        anyway = parse_bar.get_by_role("button", name="Save anyway")
+        page.keyboard.press("Control+s")
+        anyway.click()
+        dialog.wait_for()       # their text is in the way
+        dialog.get_by_role("button", name="Keep mine (overwrite theirs)").click()
+        anyway.wait_for()       # the same text still does not parse: asked again
+        if act("loop-anyway"):
+            anyway.click()
+        until(page, lambda: disk(project, loop_rel) == "def (:" or dialog.count() == 1, 20)
+        record("Save anyway after Keep mine writes the script without reopening the conflict",
+               disk(project, loop_rel) == "def (:" and dialog.count() == 0, [disk(project, loop_rel), dialog.count()])
+        if dialog.count():
+            page.keyboard.press("Escape")
+        close_leaf("loop")
+    other.close()
 
     # ---- Tests: Re-run N failed posts only the failed ids ---------------------------------------------------------------------
     with section("Tests"):

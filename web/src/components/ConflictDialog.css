@@ -40,6 +40,16 @@
   margin: 0;
 }
 
+/* Bounded and scrolling: a long description must not push the buttons off a 640 px screen. */
+.conflict-settings {
+  flex: 0 1 auto;
+  max-height: 25vh;
+  overflow: auto;
+  margin: 0;
+  padding-left: var(--space-5);
+  overflow-wrap: anywhere;
+}
+
 .conflict-diff {
   flex: 1 1 auto;
   min-height: 0;

@@ -9,7 +9,7 @@ This suite creates the fixtures it destroys and clears its own first (`shellx/` 
 the policy keys it sets are removed again whatever happens).
 
 `SI_BREAK=<id>[,<id>]` (ids: ctrl-b, ctrl-j, prod-run-asks, prod-continue, prod-shell, error-stays, dismiss,
-escape-dialog, problems-click, beforeunload, settings-dot, settings-leave, theme,maximise, close-panel, export-all, import-open, prod-tests, prod-tests-continue, prod-nq-test, prod-nq-continue, one-save, ctrl-s-strip, ctrl-s-nq, doc-menu, pull, more-menus, prod-query-asks, prod-query-continue, tree-menu, tree-f2, tree-delete, tree-arrows, nq-menu, nq-folder-rename, wd-menu, wd-delete) skips the USER ACTION the named check performs (the click, the
+escape-dialog, problems-click, beforeunload, settings-dot, settings-leave, theme, maximise,close-panel, export-all, import-open, prod-tests, prod-tests-continue, prod-nq-test, prod-nq-continue, one-save, ctrl-s-strip, ctrl-s-nq, doc-menu, pull, more-menus, prod-query-asks, prod-query-continue, tree-menu, tree-f2, tree-delete, tree-arrows, nq-menu, nq-folder-rename, wd-menu, wd-delete) skips the USER ACTION the named check performs (the click, the
 keystroke, the file written), leaving the assertion as it was, so a check that cannot fail shows itself
 by still passing. It never edits the expected value.
 

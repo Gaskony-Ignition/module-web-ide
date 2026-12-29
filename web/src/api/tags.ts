@@ -115,7 +115,7 @@ export function fetchTagEdit(path: string): Promise<TagEditInfo> {
 /** Overwrite a tag's own config. A stale `signature` comes back as a 409 ApiError. */
 export function saveTagConfig(
   path: string, json: string, signature: string, csrfToken: string | undefined
-): Promise<TagMutationResult & { signature?: string }> {
+): Promise<TagMutationResult & { signature?: string; warning?: string }> {
   return postJson('/api/tags/save', { path, json, signature }, csrfToken);
 }
 

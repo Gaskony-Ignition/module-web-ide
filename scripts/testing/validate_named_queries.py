@@ -17,7 +17,8 @@ Usage:
       scripts/testing/.venv/bin/python scripts/testing/validate_named_queries.py
 Needs DOCKER_HOST pointing at the rig host (docs/TESTING.md, Rig setup).
 
-`SI_BREAK=<id>` skips the user action of one check (ids: query-retry, moved-save, moved-watch).
+`SI_BREAK=<id>` skips the user action of one check (ids: query-retry, moved-save, moved-watch,
+delete-setting).
 """
 import json
 import os
@@ -324,7 +325,10 @@ def run(page, csrf):
     page.wait_for_selector(".nq-editor")
     # A setting typed and not saved: the delete must not then ask to save the deleted query.
     page.get_by_role("tab", name="Settings").click()
-    page.get_by_label("Description").fill("typed, then the query is deleted")
+    if act("delete-setting"):
+        page.get_by_label("Description").fill("typed, then the query is deleted")
+    record("Tree delete: the query about to be deleted has a setting unsaved",
+           page.locator(".tab-strip").get_by_label("unsaved changes").count() == 1)
     page.get_by_label("Delete Totals2").click()
     dialog = page.get_by_role("alertdialog")
     dialog.get_by_role("button", name="Cancel").click()
@@ -382,6 +386,7 @@ def run(page, csrf):
 
     refused_settings_retry(page, csrf)
     settings_moved_on_the_gateway(page, csrf)
+    renames_carry_unsaved(page, csrf)
 
 
 def refused_settings_retry(page, csrf):
@@ -443,46 +448,138 @@ def settings_moved_on_the_gateway(page, csrf):
     field = page.get_by_label("Description")
     dialog = page.locator(".conflict-dialog")
 
+    # Somebody else: a second page, so its reads are not taken for this tab's.
+    other = page.context.new_page()
+    other.goto(page.url, wait_until="load")
+    other.wait_for_selector(".activity-bar")
+
     def held():
-        return call(page, settings)["json"]["settings"]["description"]
+        return call(other, settings)["json"]["settings"]["description"]
 
     def other_writes(description):
-        now = call(page, settings)["json"]
-        made = call(page, settings, "POST",
+        now = call(other, settings)["json"]
+        made = call(other, settings, "POST",
                     {"settings": {**now["settings"], "description": description},
                      "baseSignature": now["signature"]}, csrf, {"If-Match": now["signature"]})
         assert made["status"] == 200, made
 
-    page.get_by_role("tab", name="Settings").click()
-    field.fill("typed here, not saved")
-    other_writes("written by somebody else")
-    if act("moved-save"):
-        page.locator("button.workspace-save").click()
-    for _ in range(60):
-        if dialog.count():
-            break
-        page.wait_for_timeout(250)
-    conflicts = dialog.count()
-    page.wait_for_timeout(2000)     # a listing refresh after the refusal would have replaced the form by now
-    if conflicts:
-        page.keyboard.press("Escape")
-    record("named query: a save refused because the gateway settings moved keeps the unsaved settings in the form",
-           conflicts == 1 and field.input_value() == "typed here, not saved" and held() == "written by somebody else",
-           [conflicts, field.input_value(), held()])
+    def is_settings_read(r):
+        url = urllib.parse.unquote(r.url)
+        return r.request.method == "GET" and "/api/named-queries/settings/" in url and "/Retry" in url
 
-    other_writes("written by somebody else again")
+    save = page.locator("button.workspace-save")
     stale = page.locator(".workspace-stale-bar")
+    page.get_by_role("tab", name="Settings").click()
     if act("moved-watch"):
-        page.evaluate("window.dispatchEvent(new Event('focus'))")   # the watch looks now, not in 20 s
-        for _ in range(60):
-            if stale.count():
-                break
-            page.wait_for_timeout(250)
-    page.wait_for_timeout(3000)     # the watch re-reads the query before it decides
+        field.fill("typed here, not saved")
+    # The watch reads the query once, when it first finds it changed. Waiting for that read, from before the
+    # write, holds whether the pass the focus event asks for or the 20 s one gets there first.
+    with page.expect_response(is_settings_read) as read:
+        other_writes("written by somebody else")
+        page.evaluate("window.dispatchEvent(new Event('focus'))")
+    read.value.finished()
+    page.evaluate("new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))")
     record("named query: the watch leaves unsaved settings alone when the gateway settings move and says the query changed",  # noqa: E501 - one literal, read by check_inventory.py
-           stale.count() == 1 and field.input_value() == "typed here, not saved"
-           and page.locator("button.workspace-save").is_enabled() and held() == "written by somebody else again",
-           [stale.count(), field.input_value(), held()])
+           stale.count() == 1 and field.input_value() == "typed here, not saved" and save.is_enabled()
+           and held() == "written by somebody else", [stale.count(), field.input_value(), held()])
+
+    listed = ""
+    if save.is_enabled():
+        save.click()
+        dialog.wait_for()
+        listed = " ".join(dialog.locator("[aria-label='Settings that differ']").all_inner_texts())
+    record("named query: the conflict over settings alone names the setting that differs",
+           "description" in listed and "identical" not in " ".join(dialog.locator("h2").all_inner_texts()), listed)
+    if dialog.count():
+        with page.expect_response(lambda r: r.request.method == "POST"
+                                  and "/api/named-queries/settings/" in r.url) as kept:
+            dialog.get_by_role("button", name="Keep mine (overwrite theirs)").click()
+        kept.value.finished()
+    record("named query: Keep mine on a settings conflict writes the typed settings over the gateway ones",
+           held() == "typed here, not saved", held())
+
+    field.fill("typed again, not saved")
+    other_writes("written by somebody else again")
+    if act("moved-save"):
+        save.click()
+        dialog.wait_for()
+    record("named query: a save refused because the gateway settings moved keeps the unsaved settings in the form",
+           dialog.count() == 1 and field.input_value() == "typed again, not saved"
+           and held() == "written by somebody else again", [dialog.count(), field.input_value(), held()])
+    if dialog.count():
+        dialog.get_by_role("button", name="Reload theirs (discard mine)").click()
+        dialog.wait_for(state="detached")
+    record("named query: Reload theirs on a settings conflict shows the gateway settings and leaves nothing unsaved",
+           field.input_value() == "written by somebody else again" and save.is_disabled()
+           and held() == "written by somebody else again", [field.input_value(), held()])
+    other.close()
+
+
+def renames_carry_unsaved(page, csrf):
+    """A query, then its folder, renamed while open with settings unsaved: the tabs follow."""
+    folder, moved = f"{ROOT}/Carry", f"{ROOT}/Carried"
+    for path in (f"{folder}/CarryOne", f"{folder}/CarryTwo"):
+        made = call(page, f"api/named-queries/content/{enc(path)}?project={PROJECT}", "POST",
+                    {"sql": "SELECT 1 AS a"}, csrf)
+        assert made["status"] == 200, made
+    page.reload(wait_until="load")
+    page.wait_for_selector(".activity-bar")
+    pick_project(page, PROJECT)
+    open_nq_view(page)
+    reveal(page, folder)
+    field = page.get_by_label("Description")
+    save = page.locator("button.workspace-save")
+    strip = page.locator(".tab-strip")
+
+    def tab(name):
+        strip.locator(".tab-label", has_text=name).click()
+        page.get_by_role("tab", name="Settings").click()
+
+    def description(path):
+        r = call(page, f"api/named-queries/settings/{enc(path)}?project={PROJECT}")
+        return r["json"]["settings"]["description"] if r["status"] == 200 else r["status"]
+
+    for name in ("CarryOne", "CarryTwo"):
+        tree_item(page, name).click()
+        page.wait_for_selector(".nq-editor", timeout=15000)
+        page.get_by_role("tab", name="Settings").click()
+        field.fill(f"typed in {name}")
+
+    def rename(to, button="Rename"):
+        dialog = page.get_by_role("dialog")
+        dialog.get_by_label("Name").fill(to)
+        with page.expect_response(lambda r: r.request.method == "POST" and "/api/named-queries/rename" in r.url):
+            dialog.get_by_role("button", name=button).click()
+        dialog.wait_for(state="detached")
+
+    page.get_by_label("Rename CarryOne").click()
+    rename(f"{folder}/MovedOne")
+    asked = page.get_by_role("button", name="Discard changes").count()
+    tab("MovedOne")
+    kept = field.input_value()
+    save.click()
+    page.wait_for_function("() => !document.querySelector('.tab.is-active .tab-dirty')")
+    record("Rename dialog: a query renamed with settings unsaved keeps them in its tab and saves them to the new path",
+           asked == 0 and kept == "typed in CarryOne" and description(f"{folder}/MovedOne") == "typed in CarryOne"
+           and not disk_exists(f"{NQ_DIR}/{folder}/CarryOne"), [asked, kept, description(f"{folder}/MovedOne")])
+
+    tab("MovedOne")
+    field.fill("typed in MovedOne")
+    page.locator("nav[aria-label='Named Queries'] .file-tree-package", has_text="Carry").first.focus()
+    page.keyboard.press("F2")
+    rename(moved, "Move folder")
+    asked = page.get_by_role("button", name="Discard changes").count()
+    seen = []
+    for name, typed in (("MovedOne", "typed in MovedOne"), ("CarryTwo", "typed in CarryTwo")):
+        tab(name)
+        seen.append(field.input_value())
+        save.click()
+        page.wait_for_function("() => !document.querySelector('.tab.is-active .tab-dirty')")
+        seen.append(description(f"{moved}/{name}"))
+    record("Rename folder: every open query in it moves with its unsaved settings, and none is recreated at the old path",
+           asked == 0 and seen == ["typed in MovedOne"] * 2 + ["typed in CarryTwo"] * 2
+           and not disk_exists(f"{NQ_DIR}/{folder}/MovedOne") and not disk_exists(f"{NQ_DIR}/{folder}/CarryTwo"),
+           [asked, seen])
 
 
 if __name__ == "__main__":

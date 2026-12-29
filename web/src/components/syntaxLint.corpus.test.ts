@@ -28,8 +28,8 @@ describe('a real page', () => {
   it('is not marked anywhere — every mark in it would be a false positive', () => {
     const doc = readFileSync(corpus, 'utf8');
     const state = EditorState.create({ doc, extensions: [html()] });
-    // Asked for the whole document — and NOT necessarily given it. Measured on
-    // this very file: the tree came back covering 3,041 characters of 72,626.
+    // Asked for the whole document — and NOT necessarily given it. Measured on an
+    // earlier copy of this page: the tree came back covering 3,041 characters of 72,626.
     // That is the point of the test, not a flaw in it: this is what the editor
     // itself hands the checker, and the checker has to be right on it.
     ensureSyntaxTree(state, doc.length, 30000);
@@ -41,8 +41,8 @@ describe('a real page', () => {
   it('is not marked when the tree is only parsed to the FIRST SCREEN either', () => {
     // THE bug this file was written for. CodeMirror parses lazily — a freshly
     // opened document has a tree covering roughly the viewport, and everything
-    // past the frontier is simply absent. On `cell3d.html` that put `</html>`
-    // (line 1,559) outside the tree, so `<html>` on line 2 looked unclosed and
+    // past the frontier is simply absent. On an earlier copy of `cell3d.html`
+    // that put `</html>` (then line 1,559) outside the tree, so `<html>` on line 2 looked unclosed and
     // was marked "never closed" on a page that renders in every browser.
     //
     // Measured in the real editor on 05/09/2026, not reasoned about: the run

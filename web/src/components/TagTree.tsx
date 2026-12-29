@@ -27,6 +27,7 @@ import {
   parseTagInput, qualityCode, readTags, renameTag, writeTag,
   type TagCollision, type TagNode, type TagValue,
 } from '../api/tags';
+import { ApiError } from '../api/scripts';
 import { saveBlob } from '../api/transfer';
 import { tagLabel } from '../workspace/documents';
 import { useStickySet } from '../workspace/viewState';
@@ -157,6 +158,9 @@ function sortNodes(nodes: TagNode[]): TagNode[] {
 function describe(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
+
+/** The write was sent and may have landed: its message is shown as it is, and the tree is re-read. */
+const unknownOutcome = (error: unknown) => error instanceof ApiError && error.isOutcomeUnknown;
 
 function plural(count: number, noun: string): string {
   return `${count} ${noun}${count === 1 ? '' : 's'}`;
@@ -402,7 +406,10 @@ export default function TagTree({
       await refreshAll();
       return true;
     } catch (e) {
-      noticeRef.current('error', `${label} failed: ${describe(e)}`);
+      if (unknownOutcome(e)) {
+        noticeRef.current('error', describe(e));
+        await refreshAll();
+      } else noticeRef.current('error', `${label} failed: ${describe(e)}`);
       return false;
     }
   }, [refreshAll]);
@@ -426,6 +433,7 @@ export default function TagTree({
       if (config.tagType !== 'Folder') onOpen(path);
     } catch (e) {
       setPromptError(describe(e));
+      if (unknownOutcome(e)) await refreshAll();
     } finally {
       setBusy(false);
     }
@@ -449,6 +457,7 @@ export default function TagTree({
       noticeRef.current('info', `Renamed to ${newName}.`);
     } catch (e) {
       setPromptError(describe(e));
+      if (unknownOutcome(e)) await refreshAll();
     } finally {
       setBusy(false);
     }
@@ -545,6 +554,7 @@ export default function TagTree({
       await poll();
     } catch (e) {
       setPromptError(describe(e));
+      if (unknownOutcome(e)) await poll();
     } finally {
       setBusy(false);
     }

@@ -196,6 +196,14 @@ export class ApiError extends Error {
   }
 
   /**
+   * The gateway sent the change and never learnt how it went, so it may have landed. The server's message
+   * says so itself (`TagRouteHandler.outcomeUnknown`): show it as it is, and re-read.
+   */
+  get isOutcomeUnknown(): boolean {
+    return this.message.includes('was sent, but its outcome is unknown');
+  }
+
+  /**
    * The session is gone — the gateway restarted, or the session timed out.
    *
    * Its own predicate because it is the one failure where the message is the

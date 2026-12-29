@@ -57,16 +57,21 @@ vi.mock('../components/FileTree', () => ({
     scripts: ScriptEntry[];
     onSelect: (e: ScriptEntry) => void;
     onDelete?: (e: ScriptEntry) => void;
+    onRename?: (e: ScriptEntry) => void;
   }) => (
     <>
       <button type="button" onClick={() => props.onSelect(props.scripts[0])}>open m</button>
       <button type="button" onClick={() => props.onDelete?.(props.scripts[0])}>delete m</button>
+      <button type="button" onClick={() => props.onRename?.(props.scripts[0])}>rename m</button>
     </>
   ),
 }));
 vi.mock('../components/ConfigStrip', () => ({
-  default: (props: { onChange: (name: string, value: string) => void }) => (
-    <button type="button" onClick={() => props.onChange('hintScope', 'G')}>change setting</button>
+  default: (props: { attributes: Record<string, unknown>; onChange: (name: string, value: string) => void }) => (
+    <>
+      <button type="button" onClick={() => props.onChange('hintScope', 'G')}>change setting</button>
+      <output aria-label="hint scope">{String(props.attributes.hintScope)}</output>
+    </>
   ),
 }));
 vi.mock('../components/NamedQueryTree', () => ({
@@ -74,10 +79,32 @@ vi.mock('../components/NamedQueryTree', () => ({
     queries: NamedQueryEntry[];
     onSelect: (e: NamedQueryEntry) => void;
     onDelete?: (e: NamedQueryEntry) => void;
+    onRename?: (e: NamedQueryEntry) => void;
+    onRenameFolder?: (folder: string) => void;
   }) => (
     <>
-      <button type="button" onClick={() => props.onSelect(props.queries[0])}>open q</button>
+      {props.queries.map((q) => (
+        <button type="button" key={q.path} onClick={() => props.onSelect(q)}>{`open ${q.path}`}</button>
+      ))}
       <button type="button" onClick={() => props.onDelete?.(props.queries[0])}>delete q</button>
+      <button type="button" onClick={() => props.onRename?.(props.queries[0])}>rename q</button>
+      <button type="button" onClick={() => props.onRenameFolder?.('f')}>rename folder f</button>
+    </>
+  ),
+}));
+vi.mock('../components/TagTree', () => ({
+  default: (props: { onOpen: (path: string) => void; refreshKey?: number }) => (
+    <>
+      <button type="button" onClick={() => props.onOpen('[default]a')}>open tag</button>
+      <output aria-label="tag tree reads">{props.refreshKey}</output>
+    </>
+  ),
+}));
+vi.mock('../components/TagEditor', () => ({
+  default: (props: { onChange: (text: string) => void; onSave: () => void }) => (
+    <>
+      <button type="button" onClick={() => props.onChange('{"name": "a", "value": 2}')}>edit tag</button>
+      <button type="button" onClick={props.onSave}>save tag</button>
     </>
   ),
 }));
@@ -105,14 +132,20 @@ function json(body: unknown, status = 200) {
 }
 
 interface Write {
-  kind: 'content' | 'attributes' | 'sql' | 'query-settings';
+  kind: 'content' | 'attributes' | 'sql' | 'query-settings' | 'rename' | 'tag';
+  url: string;
+  body: Record<string, unknown>;
   ifMatch: string;
   answer: (response: Response) => void;
 }
 
 let writes: Write[];
 /** What the gateway holds, for the tests that move it under an open tab. */
-let gateway: { querySignature: string; queryDescription: string; body: string };
+let gateway: {
+  querySignature: string; queryDescription: string; body: string;
+  scriptSignature: string; hintScope: string; queries: string[];
+};
+let listings: number;
 
 const DIAGNOSTIC = {
   severity: 1, message: 'bad syntax',
@@ -125,25 +158,43 @@ beforeEach(() => {
   settled.mockResolvedValue([]);
   references.mockReset();
   references.mockResolvedValue([]);
-  gateway = { querySignature: 'q1', queryDescription: '', body: 'x = 1\n' };
+  gateway = {
+    querySignature: 'q1', queryDescription: '', body: 'x = 1\n',
+    scriptSignature: 's1', hintScope: 'A', queries: ['q'],
+  };
+  listings = 0;
+  Element.prototype.scrollIntoView = () => {};    // jsdom has none; the conflict dialog uses it
   vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     if (init?.method === 'POST') {
       let kind: Write['kind'] = url.includes('/api/scripts/attributes') ? 'attributes' : 'content';
       if (url.includes('/api/named-queries/content')) kind = 'sql';
       if (url.includes('/api/named-queries/settings')) kind = 'query-settings';
+      if (url.includes('/rename')) kind = 'rename';
+      if (url.includes('/api/tags/save')) kind = 'tag';
       const ifMatch = (init.headers as Record<string, string>)['If-Match'];
-      return new Promise<Response>((answer) => { writes.push({ kind, ifMatch, answer }); });
+      const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+      return new Promise<Response>((answer) => {
+        writes.push({ kind, url: decodeURIComponent(url), body, ifMatch, answer });
+      });
     }
     if (init?.method === 'DELETE') return Promise.resolve(json({ ok: true }));
     if (url.includes('/api/projects')) return Promise.resolve(json({ projects: [{ name: 'P', mutable: true }] }));
     if (url.includes('/api/scripts/content')) {
-      return Promise.resolve(new Response(gateway.body, { status: 200, headers: { ETag: '"s1"' } }));
+      const headers = { ETag: `"${gateway.scriptSignature}"` };
+      return Promise.resolve(new Response(gateway.body, { status: 200, headers }));
     }
     if (url.includes('/api/scripts/attributes')) {
-      return Promise.resolve(json({ editable: ['hintScope'], attributes: { hintScope: 'A' } }));
+      return Promise.resolve(json({ editable: ['hintScope'], attributes: { hintScope: gateway.hintScope } }));
     }
-    if (url.includes('/api/scripts')) return Promise.resolve(json({ project: 'P', mutable: true, scripts: [ENTRY] }));
+    if (url.includes('/api/scripts')) {
+      const scripts = [{ ...ENTRY, signature: gateway.scriptSignature }];
+      return Promise.resolve(json({ project: 'P', mutable: true, scripts }));
+    }
+    if (url.includes('/api/tags/edit')) {
+      const local = '{"name": "a", "value": 1}';
+      return Promise.resolve(json({ path: '[default]a', tagType: 'AtomicTag', local, resolved: local, signature: 't1' }));
+    }
     if (url.includes('/api/named-queries/content')) {
       const headers = { ETag: `"${gateway.querySignature}"` };
       return Promise.resolve(new Response('SELECT 1', { status: 200, headers }));
@@ -153,7 +204,11 @@ beforeEach(() => {
       return Promise.resolve(json({ signature: gateway.querySignature, settings, databases: [], editable: [] }));
     }
     if (url.includes('/api/named-queries')) {
-      return Promise.resolve(json({ queries: [{ ...QUERY, signature: gateway.querySignature }] }));
+      listings += 1;
+      const queries = gateway.queries.map((path) => ({
+        ...QUERY, path, name: path.split('/').pop(), signature: gateway.querySignature,
+      }));
+      return Promise.resolve(json({ queries }));
     }
     return Promise.resolve(json({}));
   }));
@@ -446,5 +501,252 @@ describe('the other save buttons write the settings too', () => {
     await answer(1, 's2');
 
     expect(sent()).toEqual(['content', 'content', 'attributes']);
+  });
+});
+
+// ---- review 3 -------------------------------------------------------------------------------------
+
+const dialog = () => screen.findByRole('dialog', { name: /changed on the gateway/ });
+const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+const noDialog = () => expect(screen.queryByRole('dialog', { name: /changed on the gateway/ })).toBeNull();
+const settingsList = async () => within(await dialog()).getByRole('list', { name: 'Settings that differ' });
+
+/** A query whose settings save is refused because only the gateway's settings have moved. */
+async function queryConflict() {
+  await openQueryTab();
+  fireEvent.click(screen.getByText('change query setting'));
+  ctrlS();
+  await waitFor(() => expect(writes).toHaveLength(1));
+  gateway = { ...gateway, querySignature: 'q9', queryDescription: 'theirs' };
+  await answer(0, undefined, 409);
+  await dialog();
+}
+
+/** A script with text and a setting unsaved, refused because somebody else changed `theirs`. */
+async function scriptConflict(theirs: Partial<typeof gateway>) {
+  await openScript();
+  type('x = 2\n');
+  fireEvent.click(screen.getByText('change setting'));
+  ctrlS();
+  await waitFor(() => expect(writes).toHaveLength(1));
+  gateway = { ...gateway, scriptSignature: 's9', ...theirs };
+  await answer(0, undefined, 409);
+  await dialog();
+}
+
+describe('a conflict over settings', () => {
+  it('names the settings that differ, and Keep mine writes them', async () => {
+    await queryConflict();
+    expect((await settingsList()).textContent).toContain('description');
+    expect(document.body.textContent).not.toContain('copy is identical');
+
+    press('Keep mine (overwrite theirs)');
+    await answer(1, 'q10');
+
+    expect(writes[1].kind).toBe('query-settings');
+    expect(writes[1].ifMatch).toBe('q9');
+    expect(writes[1].body.settings).toMatchObject({ enabled: false, description: '' });
+    noDialog();
+  });
+
+  it('Reload theirs shows the gateway settings and leaves nothing unsaved', async () => {
+    await queryConflict();
+    press('Reload theirs (discard mine)');
+    await settle();
+
+    expect(saveQuery()).toBeDisabled();
+    expect(screen.queryByLabelText('unsaved changes')).toBeNull();
+  });
+
+  it('asks for no listing after the settings write is refused as a conflict', async () => {
+    await openQueryTab();
+    fireEvent.click(screen.getByText('change query setting'));
+    ctrlS();
+    await waitFor(() => expect(writes).toHaveLength(1));
+    const before = listings;
+    await answer(0, undefined, 409);
+    await dialog();
+
+    expect(listings).toBe(before);
+  });
+
+  it('Keep mine on a script writes the text and the settings', async () => {
+    await scriptConflict({ hintScope: 'Z' });
+    expect((await settingsList()).textContent).toContain('hintScope');
+
+    press('Keep mine (overwrite theirs)');
+    await answer(1, 's10');
+    await answer(2, 's11');
+
+    expect(sent()).toEqual(['content', 'content', 'attributes']);
+    expect(writes[1].ifMatch).toBe('s9');
+    expect(writes[2].body.attributes).toEqual({ hintScope: 'G' });
+    noDialog();
+    expect(screen.queryByLabelText('unsaved changes')).toBeNull();
+  });
+
+  it('Reload theirs on a script re-reads its settings', async () => {
+    await scriptConflict({ hintScope: 'Z', body: 'x = 3\n' });
+    press('Reload theirs (discard mine)');
+    await settle();
+
+    expect(screen.getByLabelText('hint scope')).toHaveTextContent('Z');
+    expect(screen.queryByLabelText('unsaved changes')).toBeNull();
+  });
+
+  it('Save anyway after Keep mine does not reopen the conflict', async () => {
+    await scriptConflict({ body: 'x = 3\n' });
+    settled.mockResolvedValue([DIAGNOSTIC]);
+    press('Keep mine (overwrite theirs)');
+    await screen.findByText(/does not parse/);
+    press('Save anyway');
+    await waitFor(() => expect(writes).toHaveLength(2));
+
+    expect(writes[1].ifMatch).toBe('s9');
+  });
+});
+
+describe('settings changed on the gateway under a script tab', () => {
+  it('keeps the unsaved setting and the old signature, so a save is refused rather than reverting theirs', async () => {
+    await openScript();
+    fireEvent.click(screen.getByText('change setting'));
+    gateway = { ...gateway, scriptSignature: 's9', hintScope: 'Z' };
+    await lookAtGateway();
+
+    expect(screen.getByLabelText('hint scope')).toHaveTextContent('G');
+    expect(document.body.textContent).toContain('has changed on the gateway');
+    ctrlS();
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0].ifMatch).toBe('s1');
+  });
+
+  it('takes theirs when nothing is unsaved here', async () => {
+    await openScript();
+    gateway = { ...gateway, scriptSignature: 's9', hintScope: 'Z' };
+    await lookAtGateway();
+
+    expect(screen.getByLabelText('hint scope')).toHaveTextContent('Z');
+  });
+
+  it('Pull the current copy re-reads the settings', async () => {
+    await openScript();
+    gateway = { ...gateway, scriptSignature: 's9', hintScope: 'Z', body: 'x = 3\n' };
+    await lookAtGateway();
+    press('Pull the current copy');
+    await settle();
+
+    expect(buffer()).toHaveValue('x = 3\n');
+    expect(screen.getByLabelText('hint scope')).toHaveTextContent('Z');
+  });
+});
+
+/** Answer the rename that is on the wire, with the gateway already holding the new paths. */
+async function answerRename(queries?: string[]) {
+  await waitFor(() => expect(writes.at(-1)?.kind).toBe('rename'));
+  if (queries) gateway = { ...gateway, queries };
+  await answer(writes.length - 1, 'moved');
+}
+
+describe('a rename with work unsaved', () => {
+  it('carries a script\'s text and settings to the new path', async () => {
+    await openScript();
+    type('x = 2\n');
+    fireEvent.click(screen.getByText('change setting'));
+    press('rename m');
+    fireEvent.change(screen.getByLabelText('New name'), { target: { value: 'n' } });
+    press('Rename');
+    await answerRename();
+
+    expect(buffer()).toHaveValue('x = 2\n');
+    expect(screen.getByLabelText('unsaved changes')).toBeInTheDocument();
+    ctrlS();
+    await answer(1, 's2');
+    await answer(2, 's3');
+    expect(writes[1].url).toContain('ignition/script-python/n');
+    expect(writes[2].url).toContain('ignition/script-python/n');
+  });
+
+  it('carries a named query\'s settings to the new path, without asking', async () => {
+    await openQueryTab();
+    fireEvent.click(screen.getByText('change query setting'));
+    press('rename q');
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'r' } });
+    press('Rename');
+    await answerRename(['r']);
+
+    expect(screen.queryByRole('button', { name: 'Save and close' })).toBeNull();
+    ctrlS();
+    await answer(1, 'q2');
+    expect(writes[1].url).toContain('/api/named-queries/settings/r?');
+  });
+
+  it('moves every open tab under a renamed folder', async () => {
+    gateway = { ...gateway, queries: ['f/a', 'f/b'] };
+    render(<Workspace session={SESSION} />);
+    fireEvent.click(within(await screen.findByRole('navigation', { name: 'Views' }))
+      .getByRole('button', { name: 'Named Queries' }));
+    for (const path of ['f/a', 'f/b']) {
+      fireEvent.click(await screen.findByText(`open ${path}`));
+      await screen.findByLabelText('buffer');
+      await settle();
+      fireEvent.click(screen.getByText('change query setting'));
+    }
+    press('rename folder f');
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'g' } });
+    press('Move folder');
+    await answerRename(['g/a', 'g/b']);
+
+    expect(screen.queryByRole('button', { name: 'Save and close' })).toBeNull();
+    expect(screen.getAllByLabelText('unsaved changes')).toHaveLength(2);
+    ctrlS();
+    await answer(1, 'q2');
+    expect(writes[1].url).toContain('/api/named-queries/settings/g/b?');
+  });
+});
+
+describe('Retry the save', () => {
+  it('saves the tab whose save was refused, not the one in front', async () => {
+    await openScript();
+    type('x = 2\n');
+    ctrlS();
+    await answer(0, undefined, 401);
+    fireEvent.click(within(screen.getByRole('navigation', { name: 'Views' }))
+      .getByRole('button', { name: 'Named Queries' }));
+    fireEvent.click(await screen.findByText('open q'));
+    await settle();
+    press('Retry the save');
+    await waitFor(() => expect(writes).toHaveLength(2));
+
+    expect(writes[1].kind).toBe('content');
+  });
+});
+
+describe('a tag save the gateway could not report', () => {
+  async function saveTag(response: Response) {
+    render(<Workspace session={SESSION} />);
+    fireEvent.click(within(await screen.findByRole('navigation', { name: 'Views' }))
+      .getByRole('button', { name: 'Tags' }));
+    fireEvent.click(await screen.findByText('open tag'));
+    fireEvent.click(await screen.findByText('edit tag'));
+    press('save tag');
+    await waitFor(() => expect(writes).toHaveLength(1));
+    await act(async () => { writes[0].answer(response); });
+    await settle();
+  }
+
+  const UNKNOWN = 'The save of \'[default]a\' was sent, but its outcome is unknown: the gateway did not answer in time';
+
+  it('shows the gateway\'s words as they are and re-reads the tree', async () => {
+    await saveTag(json({ error: UNKNOWN }, 502));
+
+    expect(document.body.textContent).toContain(UNKNOWN);
+    expect(document.body.textContent).not.toContain('Could not save');
+    expect(screen.getByLabelText('tag tree reads')).toHaveTextContent('1');
+  });
+
+  it('says it was saved when only the read back failed', async () => {
+    await saveTag(json({ ok: true, results: ['Good'], warning: 'Reading it back afterwards timed out.' }));
+
+    expect(document.body.textContent).toContain('Saved a. Reading it back afterwards timed out.');
   });
 });

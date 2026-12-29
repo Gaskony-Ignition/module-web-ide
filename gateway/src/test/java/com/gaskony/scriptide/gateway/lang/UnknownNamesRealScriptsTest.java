@@ -43,10 +43,24 @@ class UnknownNamesRealScriptsTest {
         }
     }
 
+    /**
+     * Every script in the corpus. A missing or empty folder fails the test that asked: with nothing to
+     * read, every assertion about "each script" passes and proves nothing.
+     */
+    static List<Path> corpusFiles() throws IOException {
+        Path dir = corpusDir();
+        assertThat(dir).as("the corpus folder").isDirectory();
+        try (Stream<Path> files = Files.list(dir)) {
+            List<Path> scripts = files.filter(Files::isRegularFile).sorted().toList();
+            assertThat(scripts).as("scripts in " + dir).isNotEmpty();
+            return scripts;
+        }
+    }
+
     @Test
     @DisplayName("reports nothing in any script that actually runs on the gateway")
     void findsNoFalsePositivesInRealCode() throws IOException {
-        Path dir = corpusDir();
+        List<Path> scripts = corpusFiles();
         List<String> complaints = new ArrayList<>();
         int checked = 0;
         // The script-library roots the gateway provides, taken from the dumped
@@ -54,39 +68,29 @@ class UnknownNamesRealScriptsTest {
         // Supplied the way the language server supplies them, so this measures
         // what a user actually sees rather than the raw rule.
         java.util.Set<String> roots = new java.util.HashSet<>();
-        try (Stream<Path> files = Files.list(dir)) {
-            for (Path file : files.toList()) {
-                String name = file.getFileName().toString();
-                int marker = name.indexOf("ignition_script-python_");
-                if (marker < 0) {
-                    continue;
-                }
-                String rest = name.substring(marker + "ignition_script-python_".length());
-                int cut = rest.indexOf('_');
-                roots.add(cut < 0 ? rest : rest.substring(0, cut));
+        for (Path file : scripts) {
+            String name = file.getFileName().toString();
+            int marker = name.indexOf("ignition_script-python_");
+            if (marker < 0) {
+                continue;
+            }
+            String rest = name.substring(marker + "ignition_script-python_".length());
+            int cut = rest.indexOf('_');
+            roots.add(cut < 0 ? rest : rest.substring(0, cut));
+        }
+        for (Path file : scripts) {
+            ModuleSymbols parsed = ModuleSymbols.parse(file.getFileName().toString(),
+                Files.readString(file));
+            // All of it runs, so a script this parser rejects is a fault to see, not one to step over.
+            assertThat(parsed.syntaxError()).as("syntax error in " + file.getFileName()).isEmpty();
+            checked++;
+            for (UnknownNames.Unknown unknown
+                    : UnknownNames.withoutProjectNames(parsed.unknownNames(), roots)) {
+                complaints.add(file.getFileName() + ":" + unknown.line()
+                    + " " + unknown.name());
             }
         }
-        try (Stream<Path> files = Files.list(dir)) {
-            for (Path file : files.sorted().toList()) {
-                if (Files.isDirectory(file)) {
-                    continue;
-                }
-                ModuleSymbols parsed = ModuleSymbols.parse(file.getFileName().toString(),
-                    Files.readString(file));
-                if (parsed.syntaxError().isPresent()) {
-                    continue;       // not this check's business
-                }
-                checked++;
-                for (UnknownNames.Unknown unknown
-                        : UnknownNames.withoutProjectNames(parsed.unknownNames(), roots)) {
-                    complaints.add(file.getFileName() + ":" + unknown.line()
-                        + " " + unknown.name());
-                }
-            }
-        }
-        // A corpus that turned out to be empty would make the assertion below
-        // pass while proving nothing.
-        assertThat(checked).as("scripts parsed from " + dir).isGreaterThan(10);
+        assertThat(checked).as("scripts checked").isEqualTo(scripts.size());
         assertThat(complaints)
             .as("names reported in code that runs — every one is a false positive")
             .isEmpty();

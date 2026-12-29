@@ -118,6 +118,7 @@ import {
   isPythonDoc,
   isReadOnlyDoc,
   isStale,
+  namedQueryLabel,
   newDoc,
   newQueryDoc,
   newTagDoc,
@@ -198,6 +199,43 @@ interface Conflict {
    * opened with — see readCurrent.
    */
   theirsQuery?: Partial<OpenDoc>;
+  /** The same for a script's settings. */
+  theirsAttrs?: ReadAttrs;
+}
+
+/** A script's settings as one read of the gateway returned them. */
+interface ReadAttrs {
+  editable: string[];
+  attributes: Record<string, AttributeValue>;
+}
+
+/** The gateway's current copy of one document. */
+interface Current {
+  text: string;
+  etag: string;
+  /** The settings half, for a named query (and the resolved config, for a tag). */
+  query?: Partial<OpenDoc>;
+  /** The settings of a script that has any. */
+  attrs?: ReadAttrs;
+}
+
+/** JSON with object keys sorted: a query's rows are rebuilt by the form in another key order. */
+function canonical(value: unknown): string {
+  return JSON.stringify(value, (_key, v: unknown) => (
+    v && typeof v === 'object' && !Array.isArray(v)
+      ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => a.localeCompare(b)))
+      : v
+  )) ?? 'not set';
+}
+
+/** The settings that are not the same in this tab and on the gateway. */
+function settingDifferences(mine: object | undefined, theirs: object | undefined) {
+  if (!mine || !theirs) return [];
+  const here = mine as Record<string, unknown>;
+  const there = theirs as Record<string, unknown>;
+  return [...new Set([...Object.keys(here), ...Object.keys(there)])]
+    .filter((name) => canonical(here[name]) !== canonical(there[name]))
+    .map((name) => ({ name, mine: canonical(here[name]), theirs: canonical(there[name]) }));
 }
 
 /** The bottom panel's tabs. */
@@ -353,6 +391,27 @@ export default function Workspace({ session }: WorkspaceProps) {
   }, [applyPanes]);
 
   const [attrs, setAttrs] = useState<Record<string, AttrState>>({});
+  // The latest settings state, readable between renders.
+  const attrsRef = useRef(attrs);
+  attrsRef.current = attrs;
+  /**
+   * Take the gateway's settings for a script as this tab's base. `keepMine` leaves the form as typed, so
+   * what it holds now is what differs from the gateway; otherwise the form shows the gateway's.
+   */
+  const takeSettings = useCallback((uri: string, read: ReadAttrs, keepMine = false) => {
+    const taken = (all: Record<string, AttrState>) => (all[uri]
+      ? {
+          ...all,
+          [uri]: {
+            editable: read.editable,
+            base: read.attributes,
+            attributes: keepMine ? all[uri].attributes : read.attributes,
+          },
+        }
+      : all);
+    attrsRef.current = taken(attrsRef.current);
+    setAttrs(taken);
+  }, []);
   const [saving, setSaving] = useState(false);
   /**
    * Documents with a write in flight, keyed by uri.
@@ -482,7 +541,14 @@ export default function Workspace({ session }: WorkspaceProps) {
    * there — so what this state exists to do is SAY so, and give the two things
    * that actually help: a way to sign in again, and the save button back.
    */
-  const [signedOut, setSignedOut] = useState<string | null>(null);
+  const [signedOut, setSignedOut] = useState<{ label: string; uris: string[] } | null>(null);
+  /** A save the session refused. Its tab is remembered: that is what "Retry the save" saves. */
+  const saveRefused = useCallback((doc: OpenDoc) => {
+    setSignedOut((current) => ({
+      label: doc.label,
+      uris: [...(current?.uris ?? []).filter((uri) => uri !== doc.uri), doc.uri],
+    }));
+  }, []);
   const [outlineOpen, setOutlineOpen] = useState(true);
   const [view, setView] = useState<ViewId>('scripts');
   /**
@@ -980,7 +1046,8 @@ export default function Workspace({ session }: WorkspaceProps) {
              and finding out at save time is what caused a scare on
              04/09/2026. The poll runs every 20 s, so this surfaces within one
              interval instead of at the next Ctrl+S. */
-          if (e instanceof ApiError && e.isUnauthenticated) setSignedOut('');
+          // Keeps what a refused save recorded: the poll knows nothing about which tab that was.
+          if (e instanceof ApiError && e.isUnauthenticated) setSignedOut((c) => c ?? { label: '', uris: [] });
         });
       // BOTH listings, because `staleUris` reads both. This watch shipped in
       // 1.8.5 refetching only the scripts, so a named query changed on the
@@ -1539,12 +1606,7 @@ export default function Workspace({ session }: WorkspaceProps) {
    * the branch right independently is three chances to read a query through the
    * script route and report a 404 as "somebody deleted your file".
    */
-  const readCurrent = useCallback(async (doc: OpenDoc): Promise<{
-    text: string;
-    etag: string;
-    /** The settings half, for a named query. Absent for a script. */
-    query?: Partial<OpenDoc>;
-  }> => {
+  const readCurrent = useCallback(async (doc: OpenDoc): Promise<Current> => {
     if (doc.kind === 'tag') {
       // `query` is the generic "rest of the document" every pull spreads in;
       // for a tag it is the resolved config the property form reads.
@@ -1579,7 +1641,15 @@ export default function Workspace({ session }: WorkspaceProps) {
       };
     }
     const current = await readScriptContent(doc.project, doc.path, doc.scriptKey);
-    return { text: current.text, etag: current.etag };
+    if (!attrsRef.current[doc.uri]?.editable.length) return { text: current.text, etag: current.etag };
+    // After the content, so the settings are never older than the signature: a write landing between the
+    // two reads leaves a signature the gateway refuses, not one that overwrites it.
+    const read = await readScriptAttributes(doc.project, doc.path);
+    return {
+      text: current.text,
+      etag: current.etag,
+      attrs: { editable: read.editable, attributes: read.attributes },
+    };
   }, []);
 
   /** Read the gateway's current copy and raise the conflict dialog against it. */
@@ -1593,6 +1663,7 @@ export default function Workspace({ session }: WorkspaceProps) {
         theirs: current.text,
         theirsEtag: current.etag,
         theirsQuery: current.query,
+        theirsAttrs: current.attrs,
       });
     } catch (e: unknown) {
       setNotice({
@@ -1613,12 +1684,13 @@ export default function Workspace({ session }: WorkspaceProps) {
   const pullDoc = useCallback(async (uri: string) => {
     const doc = docsRef.current.find((d) => d.uri === uri);
     if (!doc || doc.origin === 'new') return;
-    if (isDirty(doc)) {
+    if (hasUnsaved(doc, attrsRef.current[uri])) {
       await raiseConflict(doc);
       return;
     }
     try {
       const current = await readCurrent(doc);
+      if (current.attrs) takeSettings(uri, current.attrs);
       setDocs((all) => all.map((d) => (
         d.uri === uri
           ? { ...d, text: current.text, baseText: current.text, etag: current.etag,
@@ -1629,7 +1701,78 @@ export default function Workspace({ session }: WorkspaceProps) {
     } catch (e: unknown) {
       setNotice({ kind: 'error', text: `Could not pull ${doc.label}: ${describe(e)}` });
     }
-  }, [raiseConflict, readCurrent]);
+  }, [raiseConflict, readCurrent, takeSettings]);
+
+  /**
+   * Take the gateway's signature for a tab only where that hides nobody's change: the text is what the tab
+   * is based on, and its settings either did not move or are not being edited here (and then are taken too).
+   * Unsaved settings are never replaced, and the signature is not taken over moved ones: the bar stays up
+   * and a save is refused rather than lost.
+   */
+  const adoptSignature = useCallback((uri: string, current: Current) => {
+    const doc = docsRef.current.find((d) => d.uri === uri);
+    if (!doc || current.text !== doc.baseText) return;
+    const state = attrsRef.current[uri];
+    if (current.attrs && state && canonical(current.attrs.attributes) !== canonical(state.base)) {
+      if (settingsDirty(state)) return;
+      takeSettings(uri, current.attrs);
+    }
+    const adopted = (all: OpenDoc[]) => all.map((d) => {
+      if (d.uri !== uri) return d;
+      if (d.kind !== 'named-query' || settingsEqual(d.settings, d.baseSettings)) {
+        return { ...d, etag: current.etag, ...(current.query ?? {}) };
+      }
+      return settingsEqual(current.query?.baseSettings, d.baseSettings) ? { ...d, etag: current.etag } : d;
+    });
+    docsRef.current = adopted(docsRef.current);
+    setDocs(adopted);
+  }, [takeSettings]);
+
+  /**
+   * Tabs follow scripts and named queries that a rename or folder move has just moved, keeping what has not
+   * been saved: nothing is closed, and nothing is left on a path where a save would recreate the resource.
+   * Each is then re-read, and takes the new signature only where that hides nobody's change.
+   */
+  const retargetProjectDocs = useCallback(async (
+    destination: (doc: OpenDoc) => string | null,
+    relabel: (doc: OpenDoc, to: string) => string
+  ) => {
+    const renamed = new Map<string, string>();
+    const next = docsRef.current.map((d) => {
+      const to = destination(d);
+      if (!to) return d;
+      const uri = docUri(d.project, to, d.kind === 'named-query' ? QUERY_DATA_KEY : d.scriptKey);
+      renamed.set(d.uri, uri);
+      return { ...d, uri, path: to, label: relabel(d, to) };
+    });
+    if (renamed.size === 0) return;
+    const rekeyed = (all: Record<string, AttrState>) => Object.fromEntries(
+      Object.entries(all).map(([uri, state]) => [renamed.get(uri) ?? uri, state])
+    );
+    docsRef.current = next;
+    setDocs(next);
+    attrsRef.current = rekeyed(attrsRef.current);
+    setAttrs(rekeyed);
+    for (const uri of renamed.keys()) dropDraft(uri);   // the draft effect writes them under the new path
+    setSignedOut((current) => (current
+      ? { ...current, uris: current.uris.map((uri) => renamed.get(uri) ?? uri) }
+      : current));
+    // A question raised about the old path cannot be answered any more; the next save asks again.
+    setSaveWarning((current) => (current && renamed.has(current.uri) ? null : current));
+    setImpactWarning((current) => (current && renamed.has(current.uri) ? null : current));
+    setImportSuggestions((current) => (current && renamed.has(current.uri) ? null : current));
+    const panes = paneStateRef.current;
+    const map = (uri: string | null) => (uri ? renamed.get(uri) ?? uri : uri);
+    applyPanes({
+      activeUri: map(panes.activeUri),
+      otherActive: map(panes.otherActive),
+      split: new Set([...panes.split].map((uri) => renamed.get(uri) ?? uri)),
+    });
+    const moved = new Set(renamed.values());
+    await Promise.all(next.filter((d) => moved.has(d.uri)).map((doc) => readCurrent(doc)
+      .then((current) => adoptSignature(doc.uri, current))
+      .catch(() => { /* the old signature stays, so a save is refused and shows the difference */ })));
+  }, [adoptSignature, applyPanes, readCurrent]);
 
   /**
    * A signature that moved without the CONTENT moving is not a change.
@@ -1669,25 +1812,14 @@ export default function Workspace({ session }: WorkspaceProps) {
       const doc = docsRef.current.find((d) => d.uri === uri);
       if (!doc || doc.origin === 'new') continue;
       void readCurrent(doc)
-        .then((current) => {
-          if (current.text !== doc.baseText) return;   // a real change
-          setDocs((all) => all.map((d) => {
-            if (d.uri !== uri) return d;
-            if (d.kind !== 'named-query' || settingsEqual(d.settings, d.baseSettings)) {
-              return { ...d, etag: current.etag, ...(current.query ?? {}) };
-            }
-            // Unsaved settings in the form are never replaced. If the gateway's own settings moved, the
-            // signature is not taken either: the bar stays up and a save is refused rather than lost.
-            return settingsEqual(current.query?.baseSettings, d.baseSettings) ? { ...d, etag: current.etag } : d;
-          }));
-        })
+        .then((current) => adoptSignature(uri, current))
         .catch(() => {
           /* Unreadable: leave the bar up. A read that fails is not evidence
              that the file is unchanged, and the save path still has If-Match
              behind it. */
         });
     }
-  }, [staleUris, readCurrent]);
+  }, [staleUris, readCurrent, adoptSignature]);
 
   /**
    * Pull every open document that has moved on.
@@ -1703,12 +1835,13 @@ export default function Workspace({ session }: WorkspaceProps) {
       setNotice({ kind: 'info', text: 'Every open document is up to date.' });
       return;
     }
-    const clean = candidates.filter((d) => !isDirty(d));
-    const dirty = candidates.filter((d) => isDirty(d));
+    const clean = candidates.filter((d) => !hasUnsaved(d, attrsRef.current[d.uri]));
+    const dirty = candidates.filter((d) => hasUnsaved(d, attrsRef.current[d.uri]));
     const failed: string[] = [];
     for (const doc of clean) {
       try {
         const current = await readCurrent(doc);
+        if (current.attrs) takeSettings(doc.uri, current.attrs);
         setDocs((all) => all.map((d) => (
           d.uri === doc.uri
             ? { ...d, text: current.text, baseText: current.text, etag: current.etag,
@@ -1732,7 +1865,7 @@ export default function Workspace({ session }: WorkspaceProps) {
       kind: dirty.length > 0 || failed.length > 0 ? 'error' : 'info',
       text: parts.join(' '),
     });
-  }, [readCurrent, staleUris]);
+  }, [readCurrent, staleUris, takeSettings]);
 
   /**
    * Write a tag's own configuration, against the signature it was opened at.
@@ -1766,7 +1899,10 @@ export default function Workspace({ session }: WorkspaceProps) {
         commitSaved(doc.uri, source, result.signature);
         outcome = { landed: true, signature: result.signature };
         setConflict(null);
-        setNotice({ kind: 'info', text: `Saved ${doc.label}.` });
+        // Saved, but the gateway did not answer the read that follows: say which half failed.
+        setNotice(result.warning
+          ? { kind: 'error', text: `Saved ${doc.label}. ${result.warning}` }
+          : { kind: 'info', text: `Saved ${doc.label}.` });
         setTagTreeNonce((n) => n + 1);
         // The resolved config moves with an override; the buffer and signature
         // are already what the gateway agreed to, so only that half is re-read.
@@ -1778,9 +1914,13 @@ export default function Workspace({ session }: WorkspaceProps) {
             : d))))
           .catch(() => { /* cosmetic: the save itself landed */ });
       } catch (e: unknown) {
-        if (e instanceof ApiError && e.isUnauthenticated) setSignedOut(doc.label);
+        if (e instanceof ApiError && e.isUnauthenticated) saveRefused(doc);
         else if (e instanceof ApiError && e.isConflict) await raiseConflict(doc);
-        else setNotice({ kind: 'error', text: `Could not save ${doc.label}: ${describe(e)}` });
+        else if (e instanceof ApiError && e.isOutcomeUnknown) {
+          // The write may have landed, so "could not" would be untrue, and the tree may be behind it.
+          setNotice({ kind: 'error', text: e.message });
+          setTagTreeNonce((n) => n + 1);
+        } else setNotice({ kind: 'error', text: `Could not save ${doc.label}: ${describe(e)}` });
       } finally {
         setSaving(false);
         endSaving(doc.uri);
@@ -1992,7 +2132,7 @@ export default function Workspace({ session }: WorkspaceProps) {
           // NOT a notice. A notice is a line of text in a strip that the next
           // one replaces, and this is the one failure where the user has
           // unsaved work and no way to write it.
-          setSignedOut(doc.label);
+          saveRefused(doc);
         } else if (e instanceof ApiError && (e.isConflict || (wasNew && e.isMissingBaseSignature))) {
           await raiseConflict(doc);
         } else {
@@ -2106,7 +2246,8 @@ export default function Workspace({ session }: WorkspaceProps) {
 
   const resolveReloadTheirs = useCallback(() => {
     if (!conflict) return;
-    const { uri, theirs, theirsEtag, theirsQuery } = conflict;
+    const { uri, theirs, theirsEtag, theirsQuery, theirsAttrs } = conflict;
+    if (theirsAttrs) takeSettings(uri, theirsAttrs);
     setDocs((current) =>
       current.map((d) =>
         d.uri === uri
@@ -2128,7 +2269,7 @@ export default function Workspace({ session }: WorkspaceProps) {
     setConflict(null);
     setNotice({ kind: 'info', text: 'Reloaded the gateway copy. Your edits were discarded.' });
     void fetchScriptTree(project).then(setTree).catch(() => {});
-  }, [conflict, project]);
+  }, [conflict, project, takeSettings]);
 
   /** Edit one query's settings. Same derivation as the buffer: no dirty flag. */
   const changeQuerySettings = useCallback((uri: string, settings: NamedQuerySettings) => {
@@ -2144,20 +2285,38 @@ export default function Workspace({ session }: WorkspaceProps) {
     // saving against a stale signature just 409s a second time.
     try {
       const current = await readCurrent(doc);
-      if (current.text !== conflict.theirs) {
+      if (current.text !== conflict.theirs
+          || canonical(current.query?.baseSettings) !== canonical(conflict.theirsQuery?.baseSettings)
+          || canonical(current.attrs?.attributes) !== canonical(conflict.theirsAttrs?.attributes)) {
         setConflict({ ...conflict, theirs: current.text, theirsEtag: current.etag,
-                      theirsQuery: current.query });
+                      theirsQuery: current.query, theirsAttrs: current.attrs });
         setNotice({
           kind: 'error',
           text: 'The gateway copy changed again while this dialog was open. Review the new diff.',
         });
         return;
       }
-      await saveDoc(conflict.uri, current.etag);
+      // Rebase the tab on the copy the dialog showed: what it holds now differs from that by exactly what
+      // "keep mine" has to write, and any later save (a parse or call-site bar's "Save anyway") carries
+      // the current signature instead of reopening this dialog.
+      const rebased = (all: OpenDoc[]) => all.map((d) => (d.uri === conflict.uri
+        ? {
+            ...d,
+            ...(current.query ?? {}),
+            ...(d.kind === 'named-query' ? { settings: d.settings } : {}),
+            baseText: current.text,
+            etag: current.etag,
+          }
+        : d));
+      docsRef.current = rebased(docsRef.current);
+      setDocs(rebased);
+      if (current.attrs) takeSettings(conflict.uri, current.attrs, true);
+      setConflict(null);
+      await saveAllRef.current(conflict.uri);
     } catch (e: unknown) {
       setNotice({ kind: 'error', text: `Could not overwrite: ${describe(e)}` });
     }
-  }, [conflict, readCurrent, saveDoc]);
+  }, [conflict, readCurrent, takeSettings]);
 
   const changeAttribute = useCallback((uri: string, name: string, value: AttributeValue) => {
     setAttrs((current) => {
@@ -2166,10 +2325,6 @@ export default function Workspace({ session }: WorkspaceProps) {
       return { ...current, [uri]: { ...state, attributes: { ...state.attributes, [name]: value } } };
     });
   }, []);
-
-  // The latest settings state, readable between renders.
-  const attrsRef = useRef(attrs);
-  attrsRef.current = attrs;
 
   /** Writes a script's settings. True only when the gateway took them. */
   const saveAttributesNow = useCallback(
@@ -2217,6 +2372,7 @@ export default function Workspace({ session }: WorkspaceProps) {
         // no text to diff. Say what happened and re-read, so the next attempt
         // starts from the gateway's current values.
         setNotice({ kind: 'error', text: `Could not save settings: ${describe(e)}` });
+        if (e instanceof ApiError && e.isUnauthenticated) saveRefused(doc);
         if (e instanceof ApiError && e.isConflict) {
           try {
             const read = await readScriptAttributes(doc.project, doc.path);
@@ -2528,12 +2684,13 @@ export default function Workspace({ session }: WorkspaceProps) {
           csrfToken: session.csrfToken,
         });
         setRenamingQuery(null);
-        // Close any tab on the OLD path: the resource behind it no longer
-        // exists, and the next Ctrl+S there would recreate it under the name
-        // the user has just moved away from.
-        docsRef.current
-          .filter((doc) => doc.project === project && doc.path === entry.path)
-          .forEach((doc) => closeDoc(doc.uri));
+        // The tab follows the query, unsaved work and all: left on the old path, its next save would
+        // recreate the query under the name the user has just moved away from.
+        await retargetProjectDocs(
+          (doc) => (doc.kind === 'named-query' && doc.project === project && doc.path === entry.path
+            ? newPath : null),
+          (_doc, to) => namedQueryLabel(to)
+        );
         const refreshed = await fetchNamedQueries(project);
         setQueries(refreshed);
         const moved = refreshed.queries.find((candidate) => candidate.path === newPath);
@@ -2547,7 +2704,7 @@ export default function Workspace({ session }: WorkspaceProps) {
         setQueryDialogBusy(false);
       }
     },
-    [closeDoc, openQuery, project, renamingQuery, session.csrfToken]
+    [openQuery, project, renamingQuery, retargetProjectDocs, session.csrfToken]
   );
 
   /**
@@ -2573,15 +2730,14 @@ export default function Workspace({ session }: WorkspaceProps) {
           csrfToken: session.csrfToken,
         });
         setRenamingFolder(null);
-        // Close every tab under the OLD folder: those resources no longer exist
-        // at those paths, and the next Ctrl+S in one of them would recreate the
-        // query at the path the user has just moved it away from.
+        // Every tab under the folder follows its query, unsaved work and all. A tab on an inherited query
+        // stays: the parent's copy did not move.
         const prefix = `${target.folder}/`;
-        docsRef.current
-          .filter((doc) => doc.kind === 'named-query'
-            && doc.project === project
-            && doc.path.startsWith(prefix))
-          .forEach((doc) => closeDoc(doc.uri));
+        await retargetProjectDocs(
+          (doc) => (doc.kind === 'named-query' && doc.project === project && doc.origin !== 'inherited'
+            && doc.path.startsWith(prefix) ? `${name}/${doc.path.slice(prefix.length)}` : null),
+          (_doc, to) => namedQueryLabel(to)
+        );
         await refreshQueries();
         setNotice({ kind: 'info', text: `Moved ${target.folder} to ${name}.` });
       } catch (e) {
@@ -2590,7 +2746,7 @@ export default function Workspace({ session }: WorkspaceProps) {
         setQueryDialogBusy(false);
       }
     },
-    [closeDoc, project, refreshQueries, renamingFolder, session.csrfToken]
+    [project, refreshQueries, renamingFolder, retargetProjectDocs, session.csrfToken]
   );
 
   const doDeleteQuery = useCallback(async () => {
@@ -2828,12 +2984,13 @@ export default function Workspace({ session }: WorkspaceProps) {
           csrfToken: session.csrfToken,
         });
         setRenaming(null);
-        // The open tab still points at a path that no longer exists. Closing it
-        // is honest — its buffer was written to the NEW path a moment ago — and
-        // the tree refresh below makes the new one openable.
-        const oldUri = docUri(project, entry.path, entry.scriptKey);
-        setDocs((current) => current.filter((doc) => doc.uri !== oldUri));
-        setActiveUri((current) => (current === oldUri ? null : current));
+        // The rename moved what the gateway holds, not what an open tab has unsaved: the tab follows the
+        // script to its new path, still unsaved if it was.
+        await retargetProjectDocs(
+          (doc) => (doc.kind === 'script' && doc.project === project && doc.path === entry.path
+            ? newPath : null),
+          (doc) => (doc.label === entry.name ? newName : doc.label)
+        );
         setTree(await fetchScriptTree(project));
         setNotice({ kind: 'info', text: `Renamed to ${newName}.` });
 
@@ -2851,7 +3008,7 @@ export default function Workspace({ session }: WorkspaceProps) {
         setRenameBusy(false);
       }
     },
-    [project, session.csrfToken]
+    [project, retargetProjectDocs, session.csrfToken]
   );
 
   /**
@@ -3326,8 +3483,8 @@ export default function Workspace({ session }: WorkspaceProps) {
                   <IconAlert size={16} />
                   <div className="workspace-signedout-text">
                     <strong>Your gateway session has ended.</strong>{' '}
-                    {signedOut
-                      ? `${signedOut} was not saved — nothing has been lost, the text is still in this tab.`
+                    {signedOut.label
+                      ? `${signedOut.label} was not saved — nothing has been lost, the text is still in this tab.`
                       : 'Anything unsaved is still here. Nothing has been lost.'}{' '}
                     The gateway most likely restarted. Sign in again in the new
                     tab, come back, and save.
@@ -3346,10 +3503,19 @@ export default function Workspace({ session }: WorkspaceProps) {
                       // Dismiss and let them try. If the session is still gone
                       // the save puts this straight back, which is the honest
                       // outcome — nothing here pretends to know the answer.
+                      // The tabs whose saves were refused, not whichever is in front now. Each is brought
+                      // forward, so a question its save raises is on screen.
+                      const failed = signedOut.uris.length ? signedOut.uris : activeUri ? [activeUri] : [];
                       setSignedOut(null);
-                      if (activeUri) void saveAll(activeUri);
+                      void (async () => {
+                        for (const uri of failed) {
+                          if (!docsRef.current.some((d) => d.uri === uri)) continue;
+                          selectDoc(uri);
+                          await saveAll(uri);
+                        }
+                      })();
                     }}
-                    disabled={!activeUri}
+                    disabled={!activeUri && signedOut.uris.length === 0}
                   >
                     Retry the save
                   </button>
@@ -3368,12 +3534,12 @@ export default function Workspace({ session }: WorkspaceProps) {
                   <IconAlert size={14} />
                   <span>
                     <strong>{activeDoc.label}</strong> has changed on the gateway
-                    {isDirty(activeDoc)
+                    {hasUnsaved(activeDoc, attrs[activeDoc.uri])
                       ? ' — and you have unsaved edits here.'
                       : '. You are looking at an older copy.'}
                   </span>
                   <button type="button" className="button" onClick={() => void pullDoc(activeDoc.uri)}>
-                    {isDirty(activeDoc) ? 'Compare…' : 'Pull the current copy'}
+                    {hasUnsaved(activeDoc, attrs[activeDoc.uri]) ? 'Compare…' : 'Pull the current copy'}
                   </button>
                 </div>
               )}
@@ -4418,6 +4584,10 @@ export default function Workspace({ session }: WorkspaceProps) {
           noun={({ tag: 'tag', 'named-query': 'named query' } as Record<string, string>)[
             docs.find((d) => d.uri === conflict.uri)?.kind ?? ''] ?? 'script'}
           busy={saving}
+          settings={settingDifferences(
+            docs.find((d) => d.uri === conflict.uri)?.settings ?? attrs[conflict.uri]?.attributes,
+            conflict.theirsQuery?.baseSettings ?? conflict.theirsAttrs?.attributes
+          )}
           onReloadTheirs={resolveReloadTheirs}
           onKeepMine={() => void resolveKeepMine()}
           onCancel={() => setConflict(null)}

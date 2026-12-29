@@ -181,13 +181,15 @@ validate_editor_library.py	picker: the opened script belongs to the picked proje
 validate_editor_library.py	picker: the tree shows the other project's script
 validate_editor_library.py	rename: POST /api/scripts/rename moves the script
 validate_editor_library.py	rename: nothing is left at the old path
+validate_editor_library.py	rename: saving the renamed tab writes its text and settings to the new path and recreates nothing
 validate_editor_library.py	rename: the dialog opens named for the script
 validate_editor_library.py	rename: the file is at the new path on the gateway, with the same source
 validate_editor_library.py	rename: the offered call-site search runs for the old module name
-validate_editor_library.py	rename: the open tab closes, since its path is gone
+validate_editor_library.py	rename: the open tab follows the script to its new path
 validate_editor_library.py	rename: the renamed script opens with its source
 validate_editor_library.py	rename: the toolbar says Renamed
 validate_editor_library.py	rename: the tree lists the new name and not the old
+validate_editor_library.py	rename: unsaved text and settings go with the renamed tab, still unsaved
 validate_editor_library.py	save: Save script POSTs the buffer and the gateway accepts it
 validate_editor_library.py	save: the button enables once the buffer is edited
 validate_editor_library.py	save: the button is disabled again once saved
@@ -230,9 +232,13 @@ validate_editor_library.py	tree: the opened script gets a tab
 validate_editor_library.py	tree: the opened script is the selected row
 validate_editor_library.py	tree: the package menu is New, Rename (greyed: a package moves a script at a time), Delete (greyed), Export, Import
 validate_editor_library.py	tree: the package row is listed once the library is open
+validate_editor_library.py	tree: the script about to be deleted has a setting unsaved
 validate_editor_library.py	{fn.__name__} ran to the end
 validate_flows.py	Find References on a library function lists its caller once the project index is ready
-validate_flows.py	Retry the save after a refused session writes the script and the unsaved setting
+validate_flows.py	Keep mine on a script conflict writes the text and the unsaved setting
+validate_flows.py	Reload theirs on a script conflict shows the gateway's text and settings and leaves nothing unsaved
+validate_flows.py	Retry the save writes the tab whose save was refused, with its unsaved setting, from another tab
+validate_flows.py	Save anyway after Keep mine writes the script without reopening the conflict
 validate_flows.py	Save anyway on the call-sites bar writes the script
 validate_flows.py	Save anyway on the does-not-parse bar writes the broken script as it is
 validate_flows.py	Save anyway with a setting also unsaved writes the script and the setting
@@ -241,6 +247,7 @@ validate_flows.py	Show the call sites opens the search view listing the caller
 validate_flows.py	Tests: Re-run 1 failed runs only the failing test, and it still fails
 validate_flows.py	a disabled event script is marked off in the tree
 validate_flows.py	a disabled named query is marked off in the tree, and the resource says enabled false
+validate_flows.py	a setting changed on the gateway leaves the unsaved setting in the form and says the script changed
 validate_flows.py	a settings save refused because another tab saved first says this tab's change was not kept
 validate_flows.py	a settings save started while another is on the wire waits for it, then writes the form as it is
 validate_flows.py	a traceback frame in the console opens that script with the caret on the frame's line
@@ -259,6 +266,7 @@ validate_flows.py	save: another user's save that lands while mine is on the gate
 validate_flows.py	save: changing a function other files call raises the bar naming the call sites, and writes nothing
 validate_flows.py	save: code that parses again on the last keystroke is written, with no does-not-parse bar
 validate_flows.py	save: code that stopped parsing on the last keystroke still raises the does-not-parse bar, and writes nothing
+validate_flows.py	save: the conflict names the script setting that differs and writes nothing
 validate_flows.py	save: when another user's save lands while my script and its settings are saving, the settings are not written and the notice says so
 validate_flows.py	save: while the verdict on the saved text is still on its way, the page says it is checking that it parses
 validate_flows.py	save: with text and settings both unsaved a second Ctrl+S during the first raises no conflict and the gateway holds the second text and the setting
@@ -293,9 +301,11 @@ validate_named_queries.py	Parameters: Add parameter appends three rows
 validate_named_queries.py	Parameters: Move up swaps rows 1 and 2 in the table
 validate_named_queries.py	Parameters: Remove drops the third row
 validate_named_queries.py	Rename dialog: Rename moves the files on the gateway (old path gone, SQL and parameters carried)
+validate_named_queries.py	Rename dialog: a query renamed with settings unsaved keeps them in its tab and saves them to the new path
 validate_named_queries.py	Rename dialog: an illegal name is refused
 validate_named_queries.py	Rename dialog: opens on the current path and Rename is disabled until it changes
 validate_named_queries.py	Rename dialog: the listing has the new path and not the old one
+validate_named_queries.py	Rename folder: every open query in it moves with its unsaved settings, and none is recreated at the old path
 validate_named_queries.py	Save query: a settings write refused after the SQL landed says so and leaves only the SQL saved
 validate_named_queries.py	Save query: database, documentation and the one remaining security row are on disk
 validate_named_queries.py	Save query: parameters on disk are in the table's order, with the integer sqlType codes
@@ -307,7 +317,11 @@ validate_named_queries.py	Security rows: a fresh query starts with one blank row
 validate_named_queries.py	Tree delete: Cancel leaves the query on the gateway
 validate_named_queries.py	Tree delete: a query with unsaved settings is deleted with no question about saving them
 validate_named_queries.py	Tree delete: confirming removes the resource from the gateway and its tab closes
+validate_named_queries.py	Tree delete: the query about to be deleted has a setting unsaved
+validate_named_queries.py	named query: Keep mine on a settings conflict writes the typed settings over the gateway ones
+validate_named_queries.py	named query: Reload theirs on a settings conflict shows the gateway settings and leaves nothing unsaved
 validate_named_queries.py	named query: a save refused because the gateway settings moved keeps the unsaved settings in the form
+validate_named_queries.py	named query: the conflict over settings alone names the setting that differs
 validate_named_queries.py	named query: the watch leaves unsaved settings alone when the gateway settings move and says the query changed
 validate_p1_p2.py	P1 byte-identical
 validate_p1_p2.py	P1 no trailing newline
@@ -650,6 +664,7 @@ validate_tag_editor.py	XML import under a base path succeeds
 validate_tag_editor.py	a UDT definition (parameter, member, alarm) survives XML export then import into _types_
 validate_tag_editor.py	a UDT definition shows a Parameters section with its existing parameter
 validate_tag_editor.py	a child folder row is level 2
+validate_tag_editor.py	a delete whose outcome is unknown says so in the gateway's words and re-reads the tree
 validate_tag_editor.py	a folder cannot be dropped into itself or its children
 validate_tag_editor.py	a folder expands to its tags, an instance to its members, Data Types to the definitions
 validate_tag_editor.py	a freshly opened tag is clean
@@ -659,6 +674,8 @@ validate_tag_editor.py	a mode that needs a second setpoint shows High Setpoint
 validate_tag_editor.py	a new-tag name with / is refused as you type and Create stays disabled
 validate_tag_editor.py	a pre-8 flat XML import lands under the base path, nested
 validate_tag_editor.py	a read with no paths is a 400
+validate_tag_editor.py	a save the gateway could not read back says it was saved and why it could not
+validate_tag_editor.py	a save whose outcome is unknown says so in the gateway's words
 validate_tag_editor.py	a second tag opens in the left pane
 validate_tag_editor.py	a tag with no alarms says so
 validate_tag_editor.py	a write to a missing tag reports not ok

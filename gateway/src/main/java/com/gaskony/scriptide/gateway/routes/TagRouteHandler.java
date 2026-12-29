@@ -390,6 +390,7 @@ public final class TagRouteHandler {
         }
         audit(req, "tag-delete", String.join("\n", body.paths));
         int removed = 0;
+        List<String> deleted = new ArrayList<>();
         try {
             // One call per path (removal is provider-level), with a MUTABLE list:
             // the platform sorts it in place and List.of() throws inside its executor.
@@ -400,17 +401,28 @@ public final class TagRouteHandler {
                     return HandlerSupport.error(resp, HttpServletResponse.SC_NOT_FOUND,
                         "No tag provider '" + path.getSource() + "'");
                 }
-                codes.addAll(provider.removeTagConfigsAsync(new ArrayList<>(List.of(path)), SecurityContext.systemContext())
-                    .get(HandlerSupport.PUSH_TIMEOUT_SECONDS, TimeUnit.SECONDS));
+                List<QualityCode> answer = provider
+                    .removeTagConfigsAsync(new ArrayList<>(List.of(path)), SecurityContext.systemContext())
+                    .get(HandlerSupport.PUSH_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+                codes.addAll(answer);
+                if (answer.stream().allMatch(QualityCode::isGood)) {
+                    deleted.add(body.paths.get(removed));
+                }
                 removed++;
             }
             return qualityResult(resp, codes);
         } catch (TimeoutException e) {
             String later = removed + 1 < paths.size() ? "; the paths after it were not sent" : "";
-            return outcomeUnknown(resp, "The delete of '" + body.paths.get(removed) + "'", NO_PUSH_ANSWER + later, e);
+            return outcomeUnknown(resp, "The delete of '" + body.paths.get(removed) + "'",
+                NO_PUSH_ANSWER + alreadyDeleted(deleted) + later, e);
         } catch (Exception e) {
-            return failure(resp, "Could not delete tags", e);
+            return failure(resp, "Could not delete tags" + alreadyDeleted(deleted), e);
         }
+    }
+
+    /** What a delete that stopped part-way had already removed, so nobody has to guess. */
+    private static String alreadyDeleted(List<String> paths) {
+        return paths.isEmpty() ? "" : "; already deleted: '" + String.join("', '", paths) + "'";
     }
 
 
@@ -539,9 +551,17 @@ public final class TagRouteHandler {
                 .saveTagConfigsAsync(configs, CollisionPolicy.Overwrite, SecurityContext.systemContext())
                 .get(HandlerSupport.PUSH_TIMEOUT_SECONDS, TimeUnit.SECONDS);
             JsonObject result = (JsonObject) qualityResult(resp, codes);
-            TagConfigurationModel after = fetch(provider, path, false, true);
-            if (after != null) {
-                result.addProperty("signature", signature(toJson(after)));
+            // The write has answered: whatever happens to this read, the save happened.
+            try {
+                TagConfigurationModel after = fetch(provider, path, false, true);
+                if (after != null) {
+                    result.addProperty("signature", signature(toJson(after)));
+                }
+            } catch (Exception e) {
+                logger.warn("Saved '{}', but reading it back failed", body.path, e);
+                result.addProperty("warning", "Reading it back afterwards "
+                    + (e instanceof TimeoutException ? "timed out" : "failed: " + rootMessage(e))
+                    + ": reopen the tag before editing it again.");
             }
             return result;
         } catch (TimeoutException e) {

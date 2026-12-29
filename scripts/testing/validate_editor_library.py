@@ -9,7 +9,8 @@ and a script in EdParent/EdChild, a scratch parent and child project the suite w
 gateway's projects folder when they are missing).
 
 SI_BREAK=<check>[,<check>|all] corrupts the expected side of the named checks, to prove they
-can fail (see editor_common.expect).
+can fail (see editor_common.expect). `SI_BREAK=delete-setting` skips the user action instead: no
+setting is left unsaved before the delete.
 """
 import json
 import re
@@ -148,9 +149,13 @@ def t_tree(page):
     scope = page.locator(".config-strip select").first
     scope.wait_for(timeout=15000)
     was = scope.input_value()
-    scope.select_option(next(o for o in scope.locator("option").evaluate_all("els => els.map(e => e.value)") if o != was))
+    if not broken("delete-setting"):
+        scope.select_option(next(o for o in scope.locator("option").evaluate_all("els => els.map(e => e.value)")
+                                 if o != was))
+    expect("tree: the script about to be deleted has a setting unsaved",
+           page.locator(".tab-strip").get_by_label("unsaved changes").count(), 1)
     page.get_by_label("Delete alpha").click()
-    gone =clicked_response(page, "/api/scripts/content/", "DELETE",
+    gone = clicked_response(page, "/api/scripts/content/", "DELETE",
                             page.locator("[role=alertdialog]").get_by_role("button", name="Delete", exact=True).click)
     expect("tree: DELETE /api/scripts/content/:path answers ok and names the path",
            [gone.status, gone.json()], [200, {"ok": True, "deleted": A_PATH}])
@@ -240,8 +245,9 @@ def t_edit(page):
     expect("rename: nothing is left at the old path", disk_exists(PROJECT, f"{PKG}/gamma"), False)
     page.wait_for_selector(".workspace-notice")
     expect("rename: the toolbar says Renamed", toolbar_notice(page), "Renamed to delta.")
-    expect("rename: the open tab closes, since its path is gone",
-           page.locator(f".cm-content[aria-label='Code editor: {LIB}{PKG}/gamma']").count(), 0)
+    expect("rename: the open tab follows the script to its new path",
+           [page.locator(f".cm-content[aria-label='Code editor: {LIB}{PKG}/gamma']").count(),
+            page.locator(f".cm-content[aria-label='Code editor: {LIB}{PKG}/delta']").count()], [0, 1])
     expect("rename: the offered call-site search runs for the old module name",
            page.locator(".search-panel-status").inner_text().startswith(f"0 results for \u201c{PKG}.gamma\u201d"), True)
     page.get_by_role("button", name="Scripting", exact=True).click()
@@ -272,6 +278,27 @@ def t_edit(page):
     expect("settings: resource.json on disk carries the new hint scope",
            json.loads(resource)["attributes"]["hintScope"], after)
     expect("settings: Save disables again once the settings are saved", save.is_disabled(), True)
+
+    # ---- Rename with work unsaved: the tab follows, and keeps it ----
+    type_into_editor(page, "x = 2  # typed before the rename")
+    field.select_option(str(before))
+    doc_menu(page, "Rename")
+    rd = page.get_by_role("dialog", name="Rename delta")
+    rd.get_by_label("New name").fill("epsilon")
+    clicked_response(page, "/api/scripts/rename", "POST", rd.get_by_role("button", name="Rename", exact=True).click)
+    page.get_by_role("button", name="Scripting", exact=True).click()
+    page.wait_for_selector(f".cm-content[aria-label='Code editor: {LIB}{PKG}/epsilon']")
+    expect("rename: unsaved text and settings go with the renamed tab, still unsaved",
+           [editor(page).inner_text(), field.input_value(),
+            page.locator(".tab-strip").get_by_label("unsaved changes").count()],
+           ["x = 2  # typed before the rename", str(before), 1])
+    clicked_response(page, "/api/scripts/attributes/", "POST", save.click)
+    page.wait_for_function("() => !document.querySelector('.tab-dirty')")
+    moved = api(page, "GET", f"api/scripts/attributes/{enc(LIB + f'{PKG}/epsilon')}?project={PROJECT}")
+    expect("rename: saving the renamed tab writes its text and settings to the new path and recreates nothing",
+           [read_disk(PROJECT, f"{PKG}/epsilon"), str(moved["json"]["attributes"]["hintScope"]),
+            disk_exists(PROJECT, f"{PKG}/delta")],
+           ["x = 2  # typed before the rename", str(before), False])
 
 
 def t_inherit(page):

@@ -9,7 +9,6 @@ import java.nio.file.Path;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
-import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -37,19 +36,16 @@ class PlatformApiRealScriptsTest {
     }
 
     private static List<Seen> corpus() throws IOException {
-        Path dir = UnknownNamesRealScriptsTest.corpusDir();
         List<Seen> out = new java.util.ArrayList<>();
-        try (Stream<Path> files = Files.list(dir)) {
-            for (Path file : files.sorted().toList()) {
-                if (Files.isDirectory(file)) {
-                    continue;
-                }
-                String source = Files.readString(file);
-                for (ApiCalls.Call call : ModuleSymbols.parse("<c>", source).apiCalls()) {
-                    out.add(new Seen(file.getFileName().toString(), call));
-                }
+        for (Path file : UnknownNamesRealScriptsTest.corpusFiles()) {
+            ModuleSymbols parsed = ModuleSymbols.parse("<c>", Files.readString(file));
+            assertThat(parsed.syntaxError()).as("syntax error in " + file.getFileName()).isEmpty();
+            for (ApiCalls.Call call : parsed.apiCalls()) {
+                out.add(new Seen(file.getFileName().toString(), call));
             }
         }
+        // Scripts that call nothing would leave the loops below with nothing to judge.
+        assertThat(out).as("platform calls in the corpus").isNotEmpty();
         return out;
     }
 
