@@ -745,6 +745,8 @@ validate_tag_editor.py	a move of two tags where only one moves takes along the t
 validate_tag_editor.py	a new-tag name with / is refused as you type and Create stays disabled
 validate_tag_editor.py	a pre-8 flat XML import lands under the base path, nested
 validate_tag_editor.py	a read with no paths is a 400
+validate_tag_editor.py	a save and a write of 1e3, of 0x10 and of empty text to an Int4 are a 400 saying it is not a whole number, and leave its value
+validate_tag_editor.py	a save of 4.7 as text to a tag whose data type is bound to a UDT parameter is accepted, and the stored configuration holds the text as typed
 validate_tag_editor.py	a save of a UDT definition nobody else touched answers with the tag's signature
 validate_tag_editor.py	a save of a UDT instance nobody else touched answers with the tag's signature
 validate_tag_editor.py	a save of a folder nobody else touched answers with the tag's signature

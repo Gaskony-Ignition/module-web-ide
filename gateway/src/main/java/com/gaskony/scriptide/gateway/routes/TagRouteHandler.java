@@ -9,6 +9,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
 import com.google.gson.JsonPrimitive;
+import com.inductiveautomation.ignition.common.TypeUtilities;
 import com.inductiveautomation.ignition.common.alarming.config.WellKnownAlarmPropertyDirectory;
 import com.inductiveautomation.ignition.common.browsing.BrowseFilter;
 import com.inductiveautomation.ignition.common.browsing.Results;
@@ -18,6 +19,7 @@ import com.inductiveautomation.ignition.common.config.Property;
 import com.inductiveautomation.ignition.common.model.values.BasicQualifiedValue;
 import com.inductiveautomation.ignition.common.model.values.QualifiedValue;
 import com.inductiveautomation.ignition.common.model.values.QualityCode;
+import com.inductiveautomation.ignition.common.sqltags.model.types.DataTypeClass;
 import com.inductiveautomation.ignition.common.tags.TagUtilities;
 import com.inductiveautomation.ignition.common.tags.browsing.NodeDescription;
 import com.inductiveautomation.ignition.common.tags.config.CollisionPolicy;
@@ -56,6 +58,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import java.util.stream.StreamSupport;
 
@@ -1173,8 +1176,7 @@ public final class TagRouteHandler {
     }
 
     static String rangeProblem(JsonObject config) {
-        // What the platform takes a tag, and a parameter, that names no data type for.
-        return rangeProblem(config, "Int4", "Integer");
+        return rangeProblem(config, true);
     }
 
     /**
@@ -1190,7 +1192,7 @@ public final class TagRouteHandler {
         JsonObject config = named(typed);
         String problem = propertyRangeProblem(config);
         if (problem == null) {
-            problem = rangeProblem(config, null, null);
+            problem = rangeProblem(config, false);
         }
         return problem != null ? problem
             : eachRangeProblem(config, "tags", "tag", TagRouteHandler::newTagsRangeProblem);
@@ -1263,28 +1265,53 @@ public final class TagRouteHandler {
         return propertyRangeProblem(property, value);
     }
 
-    private static String rangeProblem(JsonObject config, String untypedTag, String untypedParameter) {
-        String problem = rangeProblem(config, untypedTag);
+    /** {@code inherited}: the configuration holds what the tag inherits, so a type it does not name is the default. */
+    private static String rangeProblem(JsonObject config, boolean inherited) {
+        String problem = valueRangeProblem(config.get("dataType"), config.get("value"), inherited);
         if (problem == null && config.get("parameters") instanceof JsonObject parameters) {
             for (Map.Entry<String, JsonElement> each : parameters.entrySet()) {
                 // entrySet, not asMap: the gateway's own gson-2.8.9 is the one loaded, and it has no asMap.
-                if (problem == null && each.getValue() instanceof JsonObject parameter) {
-                    problem = rangeProblem(parameter, untypedParameter);
+                if (problem == null && each.getValue() instanceof JsonObject parameter
+                    && isWholeParameter(parameter.get("dataType"), inherited)) {
+                    problem = rangeProblem(parameter.get("value"), INT8);
                 }
             }
         }
         return problem;
     }
 
-    private static String rangeProblem(JsonObject typed, String untyped) {
-        JsonElement dataType = typed.get("dataType");
-        if ((dataType == null || dataType.isJsonNull()) && untyped != null) {
-            dataType = new JsonPrimitive(untyped);
+    private static String valueRangeProblem(JsonElement dataType, JsonElement value, boolean inherited) {
+        String type = isUnnamed(dataType) ? inherited ? "Int4" : null
+            // One bound to a UDT parameter is an object, and what it comes to is not known here.
+            : dataType instanceof JsonPrimitive named ? named.getAsString() : null;
+        // Text for an array as a whole is no number to judge; the text in one is.
+        if (type == null || type.endsWith("Array") && value instanceof JsonPrimitive text && text.isString()) {
+            return null;
         }
-        // One bound to a UDT parameter is an object, and what it comes to is not known here.
-        Range range = dataType instanceof JsonPrimitive named
-            ? WHOLE_NUMBERS.get(named.getAsString().replace("Array", "")) : null;
-        return range == null ? null : rangeProblem(typed.get("value"), range);
+        Range range = WHOLE_NUMBERS.get(type.replace("Array", ""));
+        return range == null ? null : rangeProblem(value, range);
+    }
+
+    /** Whether the platform keeps the parameter as an Integer, which is 64 bits. */
+    private static boolean isWholeParameter(JsonElement dataType, boolean inherited) {
+        if (isUnnamed(dataType)) {
+            return inherited;
+        }
+        if (!(dataType instanceof JsonPrimitive named)) {
+            return false;
+        }
+        try {
+            // The platform's own lookup, which ignores case.
+            DataTypeClass type = TypeUtilities.coerceGeneric(named.getAsString(), DataTypeClass.class);
+            return type == DataTypeClass.Integer;
+        } catch (ClassCastException e) {
+            // What it does with a name it does not have, such as Long, Double or Int4.
+            return true;
+        }
+    }
+
+    private static boolean isUnnamed(JsonElement dataType) {
+        return dataType == null || dataType.isJsonNull();
     }
 
     private static String rangeProblem(JsonElement value, Range range) {
@@ -1293,7 +1320,7 @@ public final class TagRouteHandler {
         if (misfit == null) {
             return null;
         }
-        return misfit + (isFraction(misfit) ? " is not a whole number, and only those are kept here"
+        return misfit + (isNotWhole(misfit) ? " is not a whole number, and only those are kept here"
             : " is too long for a whole number here") + ": the range is " + range.min() + " to " + range.max();
     }
 
@@ -1307,14 +1334,11 @@ public final class TagRouteHandler {
     private static final Range INT1 = Range.of(Byte.MIN_VALUE, Byte.MAX_VALUE);
     private static final Range INT8 = Range.of(Long.MIN_VALUE, Long.MAX_VALUE);
 
-    /** A tag's Int1 to Int8, and a parameter's Integer and Long, which are both 64 bits. */
     private static final Map<String, Range> WHOLE_NUMBERS = Map.of(
         "Int1", INT1,
         "Int2", Range.of(Short.MIN_VALUE, Short.MAX_VALUE),
         "Int4", Range.of(Integer.MIN_VALUE, Integer.MAX_VALUE),
-        "Int8", INT8,
-        "Integer", INT8,
-        "Long", INT8);
+        "Int8", INT8);
 
     /** The same ranges by the Java type of a tag's or an alarm's property. */
     private static final Map<Class<?>, Range> WHOLE_PROPERTIES = Map.of(
@@ -1322,10 +1346,7 @@ public final class TagRouteHandler {
         Integer.class, WHOLE_NUMBERS.get("Int4"),
         Long.class, INT8);
 
-    /**
-     * The first number in it, or text that reads as one, that is a fraction or outside the range, or {@code null}.
-     * The platform rounds text such as "4.7", and drops "3000000000" for an Int4 without a word.
-     */
+    /** The first number or text in it that is not a whole number in the range, or {@code null}. */
     private static JsonPrimitive misfit(JsonElement element, Range range) {
         // Only what gson-2.8.9 has (no asMap, no asList): the gateway's own gson is the one this class runs against.
         if (element instanceof JsonObject object) {
@@ -1339,11 +1360,11 @@ public final class TagRouteHandler {
         }
         try {
             BigDecimal number = primitive.getAsBigDecimal();
-            return isFraction(primitive) || number.compareTo(range.min()) < 0 || number.compareTo(range.max()) > 0
+            return isNotWhole(primitive) || number.compareTo(range.min()) < 0 || number.compareTo(range.max()) > 0
                 ? primitive : null;
         } catch (NumberFormatException e) {
-            // An exponent too long for Gson to read, or text that is no number.
-            return primitive.isNumber() ? primitive : null;
+            // Text that is no number, or one too long for Gson to read.
+            return primitive;
         }
     }
 
@@ -1351,8 +1372,17 @@ public final class TagRouteHandler {
         return elements.map(each -> misfit(each, range)).filter(Objects::nonNull).findFirst().orElse(null);
     }
 
-    /** 4.7, but not 4.0. */
-    private static boolean isFraction(JsonPrimitive number) {
+    /**
+     * The only text the platform is sure to read as the whole number it says. It reads "1e3" as 1, "0x10" and "" as 0
+     * and "4.7" as 5, and drops " 7 ".
+     */
+    private static final Pattern WHOLE_TEXT = Pattern.compile("[+-]?[0-9]+(\\.0*)?");
+
+    /** 4.7, but not 4.0; and any other text than a whole number's digits. */
+    private static boolean isNotWhole(JsonPrimitive number) {
+        if (number.isString()) {
+            return !WHOLE_TEXT.matcher(number.getAsString()).matches();
+        }
         try {
             return number.getAsBigDecimal().stripTrailingZeros().scale() > 0;
         } catch (NumberFormatException e) {

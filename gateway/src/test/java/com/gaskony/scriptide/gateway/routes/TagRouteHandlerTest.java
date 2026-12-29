@@ -570,7 +570,7 @@ class TagRouteHandlerTest {
     }
 
     @Test
-    @DisplayName("text that reads as a number is judged as the number, and other text, a bound type and a binding are not")
+    @DisplayName("a number sent as text is judged as the number, and where the type is bound, or the value is, it is left alone")
     void numbersSentAsTextAreJudged() throws Exception {
         String over = "\"3000000000\"" + OVER_INT.substring("3000000000".length());
         String fraction = "\"4.7\" is not a whole number, and only those are kept here: the range is ";
@@ -580,13 +580,74 @@ class TagRouteHandlerTest {
         assertThat(savingProperty("\"historyMaxAge\":\"3000000000\"")).isEqualTo("historyMaxAge: " + over);
         assertThat(savingProperty("\"historyMaxAge\":\"4.7\"")).startsWith("historyMaxAge: " + fraction);
         String binding = "{\"bindType\":\"parameter\",\"binding\":\"4.7\"}";
-        for (String kept : List.of("\"Int4\",\"value\":\"7\"", "\"Int4\",\"value\":\"seven\"", "\"Int4\",\"value\":true",
+        for (String kept : List.of("\"Int4\",\"value\":\"7\"", "\"Int4\",\"value\":true",
             "\"String\",\"value\":\"4.7\"", "\"Float8\",\"value\":\"4.7\"", binding + ",\"value\":\"4.7\"",
             "\"Int4\",\"value\":" + binding, "\"Int4\",\"historyMaxAge\":\"7\"", "\"Int4\",\"historyMaxAge\":" + binding)) {
             String config = "{\"dataType\":" + kept + "}";
             assertThat(range(config)).isNull();
             assertThat(TagRouteHandler.newTagsRangeProblem(config)).isNull();
         }
+    }
+
+    /**
+     * What the platform's parser keeps of text for a whole number, run on the 8.3.0 and 8.3.11 jars: the same for an
+     * Int4 and an Int8 value, an Integer and a Long property, an alarm's bitPosition and an Integer parameter.
+     *
+     * <pre>
+     * "1e3"   1        refused
+     * "0x10"  0        refused
+     * ""      0        refused
+     * " "     0        refused
+     * " 7 "   nothing  refused (8.3.0 throws for a property, 8.3.11 drops it)
+     * "+7"    7        taken
+     * "07"    7        taken
+     * "7.0"   7        taken
+     * </pre>
+     */
+    @Test
+    @DisplayName("text the platform would keep as another number, or drop, is refused as not whole, and the rest is taken")
+    void textThePlatformMisreadsIsRefused() throws Exception {
+        for (String misread : List.of("1e3", "0x10", "", " ", " 7 ", "seven")) {
+            String said = "\"" + misread + "\" is not a whole number, and only those are kept here: the range is ";
+            String text = "\"" + misread + "\"";
+            for (String type : List.of("Int1", "Int2", "Int4", "Int8")) {
+                assertThat(range("{\"dataType\":\"" + type + "\",\"value\":" + text + "}")).startsWith(said);
+            }
+            assertThat(range("{\"dataType\":\"Int4Array\",\"value\":[\"7\"," + text + "]}")).startsWith(said);
+            assertThat(range("{\"parameters\":{\"p\":{\"dataType\":\"Integer\",\"value\":" + text + "}}}")).startsWith(said);
+            assertThat(savingProperty("\"historyMaxAge\":" + text)).startsWith("historyMaxAge: " + said);
+            assertThat(savingProperty("\"alarms\":[{\"name\":\"Hi\",\"bitPosition\":" + text + "}]"))
+                .startsWith("alarm \"Hi\", bitPosition: " + said);
+            for (String type : List.of("Float8", "String")) {
+                assertThat(range("{\"dataType\":\"" + type + "\",\"value\":" + text + "}")).isNull();
+            }
+        }
+        for (String kept : List.of("7", "-7", "+7", "07", "7.0")) {
+            assertThat(range("{\"dataType\":\"Int4\",\"historyMaxAge\":\"" + kept + "\",\"value\":\"" + kept + "\"}"))
+                .isNull();
+        }
+        assertThat(range("{\"dataType\":\"Int4Array\",\"value\":\"[1,2]\"}")).isNull();
+    }
+
+    @Test
+    @DisplayName("a parameter's type is the one the platform takes its name for, whatever the case")
+    void parameterTypesAreReadAsThePlatformDoes() {
+        // It has Integer, Float, String, DateTime and DataSet, and takes any other name for Integer.
+        for (String whole : List.of("Integer", "integer", "INTEGER", "int4", "Int4", "long", "Double")) {
+            assertThat(parameterRange(whole, "4.7")).startsWith("4.7 is not a whole number");
+            assertThat(parameterRange(whole, "9223372036854775808")).contains("is too long for a whole number here");
+            assertThat(parameterRange(whole, "3000000000")).isNull();
+        }
+        for (String other : List.of("Float", "float", "FLOAT", "string")) {
+            assertThat(parameterRange(other, "4.7")).isNull();
+        }
+    }
+
+    private static String parameterRange(String type, String value) {
+        String config = "{\"parameters\":{\"p\":{\"dataType\":\"" + type + "\",\"value\":" + value + "}}}";
+        String problem = range(config);
+        assertThat(TagRouteHandler.newTagsRangeProblem(config)).isEqualTo(problem);
+        return problem;
     }
 
     @Test

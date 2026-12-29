@@ -588,12 +588,42 @@ def api_checks():
            all(status == 400 and "-2147483648 to 2147483647" in error for status, error in said)
            and read_values(FP + "/text4")[0]["value"] == 5 and edit(FP + "/text4")["signature"] == before["signature"],
            [said, read_values(FP + "/text4")])
+    # the platform would keep these as 1, 0 and 0
+    said = []
+    for text in ("1e3", "0x10", ""):
+        for r in (save(FP + "/text4", {**before["local_obj"], "value": text}, before["signature"]),
+                  call("POST", "/api/tags/write", {"path": FP + "/text4", "value": text})):
+            said.append([r["status"], (r["json"] or {}).get("error", "")])
+    record("a save and a write of 1e3, of 0x10 and of empty text to an Int4 are a 400 saying it is not a whole number, and leave its value",  # noqa: E501 - one literal, read by check_inventory.py
+           all(status == 400 and "is not a whole number" in error for status, error in said)
+           and read_values(FP + "/text4")[0]["value"] == 5 and edit(FP + "/text4")["signature"] == before["signature"],
+           [said, read_values(FP + "/text4")])
     before = edit(FP + "/text4")
     r = save(FP + "/text4", {**before["local_obj"], "value": "7"}, before["signature"])
     record("...and 7 sent as text is kept as 7",
            r["status"] == 200 and r["json"]["ok"] is True and edit(FP + "/text4")["local_obj"].get("value") == 7,
            [r["text"], edit(FP + "/text4")["local_obj"]])
     delete(FP + "/long", FP + "/props", FP + "/text4")
+    # What a bound data type comes to is not known on a save, so its text is not judged. What the running gateway
+    # makes of it is the platform's to say, and is only printed.
+    bound = {"bindType": "parameter", "binding": "{kind}"}
+    made = create(TYPES, {"name": UDT + "_bound", "tagType": "UdtType",
+                          "parameters": {"kind": {"dataType": "String", "value": "Int4"}},
+                          "tags": [{**atomic("v", value=5), "dataType": bound}]}, "Overwrite")
+    put = create(FP, {"name": "bound1", "tagType": "UdtInstance", "typeId": UDT + "_bound"}, "Overwrite")
+    member = f"{TYPES}/{UDT}_bound/v"
+    before = edit(member)
+    r = save(member, {**before["local_obj"], "value": "4.7"}, before["signature"])
+    after = edit(member)["local_obj"]
+    record("a save of 4.7 as text to a tag whose data type is bound to a UDT parameter is accepted, and the stored configuration holds the text as typed",  # noqa: E501 - one literal, read by check_inventory.py
+           made["json"]["ok"] and put["json"]["ok"] and r["status"] == 200 and r["json"]["ok"] is True
+           and after.get("dataType") == bound and after.get("value") == "4.7",
+           [made["text"], put["text"], r["text"], after])
+    until(lambda: read_values(FP + "/bound1/v")[0]["good"], 5)
+    shown = read_values(FP + "/bound1/v")[0]
+    print(f"  [INFO] 4.7 as text in an instance where the bound type is Int4: value {shown['value']!r}, quality {shown['quality']}")
+    delete(FP + "/bound1")
+    delete(f"{TYPES}/{UDT}_bound")
 
     # ---- export / import round trip
     ex = call("GET", "/api/tags/export?path=" + q(FP + "/sub"))
