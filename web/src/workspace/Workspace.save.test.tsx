@@ -1514,6 +1514,23 @@ describe('a draft from an earlier session', () => {
     }
   });
 
+  it('dropped to make room for one restored with it, and then restored too, is not said to be gone', async () => {
+    gateway = { ...gateway, scripts: ['m', 'n'] };
+    givenDraft({ text: 'draft of m\n', at: 2000 });
+    givenDraft({ path: 'ignition/script-python/n', label: 'n', text: 'draft of n\n' });
+    await start();
+    const spy = roomForOne();
+    try {
+      await restore();
+      expect(buffer()).toHaveValue('draft of n\n');
+      expect(keptTexts()).toEqual(['draft of n\n']);
+      expect(pageText()).toContain('could not keep a copy of the unsaved text in m:');
+      expect(pageText()).not.toContain('no longer keeps');
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it('gets its copy back as soon as a tab opened later gives up its own', async () => {
     gateway = { ...gateway, scripts: ['m', 'n'] };
     const spy = roomForOne();

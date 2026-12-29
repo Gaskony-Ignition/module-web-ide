@@ -100,6 +100,7 @@ import {
   dropDraft,
   forgetDraft,
   keepDrafts,
+  type KeptTabs,
   openWindow,
   waitingDrafts,
   type KeptDraft,
@@ -774,8 +775,7 @@ export default function Workspace({ session }: WorkspaceProps) {
   }, []);
 
   /**
-   * Keep every dirty script buffer, so a closed tab is not lost work. Returns
-   * what there is to tell the user of it, or ''.
+   * Keep every dirty script buffer, so a closed tab is not lost work.
    *
    * Debounced rather than written per keystroke: this is `localStorage`, which
    * is synchronous and on the main thread, and a write per character in a
@@ -788,10 +788,18 @@ export default function Workspace({ session }: WorkspaceProps) {
   const storeTabs = useCallback(() => {
     const scripts = docsRef.current.filter((doc) => doc.kind === 'script');
     // A waiting draft stays in the bar until it is restored or discarded, unless a tab already shows its text.
-    const { settled, dropped, unkept, newlyUnkept } = keepDrafts(scripts.map(draftOf), recoverable);
-    if (settled.length > 0) setRecoverable((all) => all.filter((draft) => !settled.includes(draft)));
+    const kept = keepDrafts(scripts.map(draftOf), recoverable);
+    if (kept.settled.length > 0) setRecoverable((all) => all.filter((draft) => !kept.settled.includes(draft)));
+    return kept;
+  }, [recoverable]);
+
+  /** What there is to tell the user of these passes of `storeTabs`, as things stand now, or ''. */
+  const storedMessage = useCallback((passes: KeptTabs[]) => {
+    const unkept = passes.at(-1)?.unkept ?? [];
+    const newlyUnkept = passes.some((pass) => pass.newlyUnkept);
     // The bar lists the drafts of one project at a time.
-    const gone = dropped.filter((draft) => !scripts.some((doc) => doc.uri === draft.uri && doc.text === draft.text))
+    const gone = passes.flatMap((pass) => pass.dropped)
+      .filter((draft) => !docsRef.current.some((doc) => doc.uri === draft.uri && doc.text === draft.text))
       .map((draft) => (draft.project === project ? draft.label : `${draft.label} (project ${draft.project})`));
     if (gone.length === 0 && !newlyUnkept) return '';
     return [
@@ -803,12 +811,12 @@ export default function Workspace({ session }: WorkspaceProps) {
       gone.length > 0 && 'To make room, this browser no longer keeps the older unsaved work in '
         + `${gone.join(', ')}. Restore it before this window closes, or it is lost.`,
     ].filter(Boolean).join(' ');
-  }, [project, recoverable]);
+  }, [project]);
 
   const keepTabs = useCallback(() => {
-    const text = storeTabs();
+    const text = storedMessage([storeTabs()]);
     if (text) setNotice({ kind: 'error', text });
-  }, [storeTabs]);
+  }, [storeTabs, storedMessage]);
 
   useEffect(() => {
     const timer = window.setTimeout(keepTabs, 800);
@@ -1530,7 +1538,7 @@ export default function Workspace({ session }: WorkspaceProps) {
     }
     const absent: string[] = [];
     const busy: string[] = [];
-    const stored: string[] = [];
+    const passes: KeptTabs[] = [];
     for (const draft of myDrafts) {
       // A Web Dev endpoint is listed once and holds several scripts.
       const entry = scripts.find((candidate) => candidate.path === draft.path
@@ -1555,19 +1563,20 @@ export default function Workspace({ session }: WorkspaceProps) {
         : { ...open, text: draft.text, baseText: draft.baseText, etag: draft.etag };
       updateDocs((all) => all.map((doc) => (doc.uri === draft.uri ? restored : doc)));
       // Now, not at the next pause in typing: text typed first would no longer match the waiting copy.
-      stored.push(storeTabs());
+      passes.push(storeTabs());
     }
     const said = [
-      ...stored,
+      // After the loop: a draft dropped to make room for one tab can be the next to be restored.
+      storedMessage(passes),
       absent.length > 0 && `Not on the gateway: ${absent.join(', ')} — never saved there, or renamed or deleted `
         + 'since. The text is open here as a new script, not saved. Saving it creates it.',
       busy.length > 0 && `Not restored: ${busy.join(', ')} — the open tab holds other unsaved text. Save or `
         + 'close it, then press Restore again.',
     ].filter(Boolean);
     if (said.length > 0) setNotice({ kind: 'error', text: said.join(' ') });
-  }, [myDrafts, openScript, project, selectDoc, storeTabs, updateDocs]);
+  }, [myDrafts, openScript, project, selectDoc, storeTabs, storedMessage, updateDocs]);
 
-  const closeDoc= useCallback((uri: string) => {
+  const closeDoc = useCallback((uri: string) => {
     const doc = docsRef.current.find((d) => d.uri === uri);
     if (doc && hasUnsaved(doc, attrsRef.current[uri])) {
       setPendingClose(doc);
