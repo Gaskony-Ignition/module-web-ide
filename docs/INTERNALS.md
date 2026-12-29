@@ -176,10 +176,9 @@ role needs `treeitem` children, which would change every row's accessible role a
 finds them as buttons.
 
 `saveAll` in the workspace is the one Save. It writes the body, then the settings against the signature the body
-write returned (one signature covers both, and the document in state has not re-rendered with it yet: `saveDoc`
-returns `{landed, signature}`), and does not send the settings if the body did not land. Body and settings take one
-turn in a per-document queue. Ctrl+S inside an editor calls it, a window-level Ctrl+S calls it where no editor took
-the key, and so does Save and close.
+write left on the document (one signature covers both), and does not send the settings if the body did not land. Body
+and settings take one turn in a per-tab queue. Ctrl+S inside an editor calls it, a window-level Ctrl+S calls it where no
+editor took the key, and so does Save and close.
 
 `ExecutionService.requestStop` sends the Jython interrupt, then repeats it every 250 ms while the run is listed. The
 interrupt is consumed by the first frame it meets, so one sent while the run is still setting up is lost and the script
@@ -187,7 +186,7 @@ then spins; the repeat is what makes a Stop reliable. It stops being sent when t
 
 ## Saving
 
-- **One write at a time per document, body and settings alike.** A Ctrl+S while a save is on the wire waits for
+- **One write at a time per tab, body and settings alike.** A Ctrl+S while a save is on the wire waits for
   it, then sends the signature that save returned. The waiting save writes the buffer as it is when its turn comes, not as it
   was at its own Ctrl+S: text typed in between is written by it too, as most editors save the current
   buffer. Such text is still parse-checked, so half-typed code that does not parse gets the does-not-parse
@@ -199,8 +198,21 @@ then spins; the repeat is what makes a Stop reliable. It stops being sent when t
 - **A write's answer carries a signature only while the gateway still holds what was written.** Another
   user's write can land between the push and the re-read for the signature; handing theirs back would let
   the next save pass `If-Match` over them. With no signature the client keeps the one it sent, so the next
-  save is refused and shows the conflict. A refused settings save re-reads the body as well, and takes the
-  gateway's signature only with the body it belongs to.
+  write is refused and merged.
+- **A newer copy on the gateway is merged, by one rule** (`workspace/merge.ts`), for the text as a whole and for each
+  setting: where mine is still what was last read, take theirs; where theirs is, keep mine; only where both moved, to
+  different values, ask. A refused save, the 20 s watch, a pull, Pull all, a rename and both answers of the conflict
+  dialog all use it, and the text, the settings and the signature are only ever rebased together. A save with nothing
+  to ask about is sent once more in the same turn. The watch takes settings without a word but leaves a text that moved
+  to the bar. "Keep mine" reads the gateway again first, and asks again if what is in question has changed.
+- **A write that names a signature never creates.** With `If-Match` and nothing at the path the gateway answers 404
+  (`HandlerSupport.refuseUnlessCreating`): the script or query was renamed or deleted, and writing it would bring it
+  back. A create sends no signature. An inherited resource counts as being there, so a first override still works.
+- **Renames and folder moves take the turn of every tab they move**, and the queue is kept by tab (`tabId`), not by path:
+  a save under way finishes at the old path first and one asked for meanwhile goes to the new one. A rename with no
+  answer is looked for in the listing, then and at the next refused save. `workspace/moves.ts` decides which tabs
+  follow, and never leaves two tabs on one path: a tab at the destination with nothing unsaved closes, and if both hold
+  unsaved work the renamed one stays at its old path and the page says so.
 
 ## Accessibility
 

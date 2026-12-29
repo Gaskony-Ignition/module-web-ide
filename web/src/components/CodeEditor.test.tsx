@@ -263,6 +263,37 @@ describe('CodeEditor view lifecycle', () => {
   });
 });
 
+describe('CodeEditor across a rename', () => {
+  it('keeps the same view, with its undo history and caret, and reports the new uri', () => {
+    const onChange = vi.fn();
+    const onSave = vi.fn();
+    const show = (docs: OpenDoc[]) => (
+      <CodeEditor docs={docs} activeUri={docs[0].uri} readOnly={false} onChange={onChange} onSave={onSave} />
+    );
+    const before = doc({ tab: 'tab 1' });
+    const { rerender } = render(show([before]));
+    const view = activeView();
+    view.dispatch({ changes: { from: 0, insert: '# mine\n' }, selection: { anchor: 3 } });
+    const text = view.state.doc.toString();
+
+    const path = 'ignition/script-python/util/renamed';
+    const after = { ...before, uri: `P::${path}`, path, label: 'renamed', text };
+    rerender(show([after]));
+
+    expect(activeView()).toBe(view);
+    expect(document.querySelectorAll('.code-editor-host')).toHaveLength(1);
+    expect(document.querySelector<HTMLElement>('.code-editor-host')).toHaveStyle({ display: 'block' });
+    expect(document.querySelector<HTMLElement>('.code-editor-host')?.dataset.uri).toBe(after.uri);
+    expect(screen.getByLabelText(`Code editor: ${path}`)).toBeInTheDocument();
+    expect(view.state.selection.main.head).toBe(3);
+
+    fireEvent.keyDown(view.contentDOM, { key: 's', ctrlKey: true });
+    expect(onSave).toHaveBeenLastCalledWith(after.uri);
+    fireEvent.keyDown(view.contentDOM, { key: 'z', ctrlKey: true });
+    expect(onChange).toHaveBeenLastCalledWith(after.uri, DESIGNER_SOURCE);
+  });
+});
+
 describe('CodeEditor container', () => {
   it('renders its host element even with nothing open', () => {
     render(

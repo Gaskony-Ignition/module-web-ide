@@ -41,8 +41,10 @@ export interface OpenDoc {
    * it, so a new one cannot inherit a default that happens to be wrong for it.
    */
   kind: DocKind;
-  /** Stable key: project + resource path. A script is per-project, not global. */
+  /** Key: project + resource path. A script is per-project, not global. A rename changes it. */
   uri: string;
+  /** The tab itself, which a rename does not change — see {@link tabId}. */
+  tab?: string;
   project: string;
   path: string;
   /**
@@ -106,6 +108,20 @@ export interface OpenDoc {
    * values, which the property form needs to show what an override would hide.
    */
   tag?: TagDocInfo;
+}
+
+let tabsOpened = 0;
+const nextTab = () => `tab-${++tabsOpened}`;
+
+/**
+ * What identifies the TAB, where `uri` identifies the resource it is on.
+ *
+ * A rename moves the uri under an open tab, and three things must not notice: a
+ * save queued before the rename, the editor holding the tab's undo history, and
+ * a form being edited. They are keyed on this.
+ */
+export function tabId(doc: OpenDoc): string {
+  return doc.tab ?? doc.uri;
 }
 
 export interface TagDocInfo {
@@ -272,12 +288,10 @@ export function isDirty(doc: OpenDoc): boolean {
 /**
  * Deep equality for a settings object.
  *
- * Structural rather than a JSON.stringify compare, which is what the script
- * attributes strip can afford: those two objects come from one server response
- * and only ever have VALUES replaced, so their key order is stable. A query's
- * parameter and permission rows are rebuilt by the UI, in this file's key order
- * rather than the server's, and stringify would then report every read-back
- * document as dirty.
+ * Structural rather than a JSON.stringify compare: a query's parameter and
+ * permission rows are rebuilt by the UI, in this file's key order rather than
+ * the server's, and stringify would then report every read-back document as
+ * dirty.
  */
 export function settingsEqual(
   a: NamedQuerySettings | undefined,
@@ -351,6 +365,7 @@ export function labelFor(entry: ScriptEntry): string {
 export function newDoc(entry: ScriptEntry, project: string, text: string, etag: string): OpenDoc {
   return {
     uri: docUri(project, entry.path, entry.scriptKey),
+    tab: nextTab(),
     kind: 'script',
     project,
     path: entry.path,
@@ -380,8 +395,8 @@ export function newDoc(entry: ScriptEntry, project: string, text: string, etag: 
  * confirmation and no save. This is the fix: an ordinary buffer with no
  * gateway-agreed text and no ETag, `origin: 'new'`, that only becomes a real
  * resource on the first save (through the ordinary create path — see
- * ScriptResourceRouteHandler#write, which takes the create branch whenever the
- * resource does not already exist, base signature or none). Closing the tab
+ * ScriptResourceRouteHandler#write, which creates only for a write carrying no
+ * signature of a copy it had read). Closing the tab
  * without saving discards it; nothing was ever written.
  */
 export function newUnsavedDoc(params: {
@@ -393,6 +408,7 @@ export function newUnsavedDoc(params: {
 }): OpenDoc {
   return {
     uri: docUri(params.project, params.path, params.scriptKey),
+    tab: nextTab(),
     kind: 'script',
     project: params.project,
     path: params.path,
@@ -434,6 +450,7 @@ export function newQueryDoc(params: {
   const { entry, project } = params;
   return {
     uri: docUri(project, entry.path, QUERY_DATA_KEY),
+    tab: nextTab(),
     kind: 'named-query',
     project,
     path: entry.path,
@@ -612,6 +629,7 @@ export function newTagDoc(params: {
   const text = prettyTagJson(params.local);
   return {
     uri: tagDocUri(params.path),
+    tab: nextTab(),
     kind: 'tag',
     // No project: a tag lives in a provider, which every project shares.
     project: '',

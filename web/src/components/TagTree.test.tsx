@@ -209,11 +209,12 @@ describe('TagTree', () => {
   it('shows an unknown outcome in the gateway\'s words and re-reads the tree', async () => {
     const calls = mockApi();
     const answered = vi.mocked(fetch).getMockImplementation()!;
-    const unknown = 'The delete of \'[default]Speed\' was sent, but its outcome is unknown: no answer in 30 s';
+    // Worded unlike the server, to show that the field is what counts.
+    const unknown = 'It may or may not have landed';
     vi.mocked(fetch).mockImplementation(async (input, init) => {
       const response = await answered(input, init);
       return String(input).includes('/api/tags/delete')
-        ? new Response(JSON.stringify({ error: unknown }), { status: 502 })
+        ? new Response(JSON.stringify({ error: unknown, outcomeUnknown: true }), { status: 502 })
         : response;
     });
     const p = props();

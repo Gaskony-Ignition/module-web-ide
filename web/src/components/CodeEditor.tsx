@@ -29,7 +29,7 @@ import { Annotation, EditorState, Compartment, type Extension } from '@codemirro
 import { EditorView, keymap } from '@codemirror/view';
 import { defaultKeymap, historyKeymap, indentLess, insertTab } from '@codemirror/commands';
 import type { LspClient } from '../api/lspClient';
-import { isPythonDoc, isReadOnlyDoc, type OpenDoc } from '../workspace/documents';
+import { isPythonDoc, isReadOnlyDoc, tabId, type OpenDoc } from '../workspace/documents';
 import { lspExtension } from './lspExtension';
 import { attachDiagnostics } from './lspDiagnostics';
 import ProblemRuler, { geometryOffset } from './ProblemRuler';
@@ -102,9 +102,13 @@ export interface RevealDetail {
 
 /** One CodeMirror instance plus the DOM node it owns and its read-only switch. */
 interface MountedView {
+  /** The document this view is showing now. A rename changes it under the view. */
+  uri: string;
   host: HTMLDivElement;
   view: EditorView;
   readOnlySwitch: Compartment;
+  /** What depends on the document's path: its name, and the checks publishing against it. */
+  pathSwitch: Compartment;
   /** Unsubscribes this view from its document's diagnostics. */
   detachDiagnostics?: () => void;
 }
@@ -113,7 +117,11 @@ export default function CodeEditor({
   docs, activeUri, readOnly, onChange, onSave, lsp, onRevealProblem, onCaret, hidden = false,
 }: CodeEditorProps) {
   const rootRef = useRef<HTMLDivElement | null>(null);
+  // By TAB, not by uri: a rename moves the uri under an open tab, and a view made anew for it would lose
+  // the undo history, the caret and the scroll position.
   const viewsRef = useRef(new Map<string, MountedView>());
+  const viewAt = (uri: string | null) =>
+    [...viewsRef.current.values()].find((mounted) => mounted.uri === uri);
   // Read through a ref so `applyReveal` has one identity for the life of the
   // component: it is a dependency of the listener effect, and rebinding a window
   // listener on every tab switch is how a reveal arrives at a listener that has
@@ -139,54 +147,74 @@ export default function CodeEditor({
     const root = rootRef.current;
     if (!root) return;
     const views = viewsRef.current;
-    const open = new Set(docs.map((d) => d.uri));
+    const open = new Set(docs.map(tabId));
 
-    for (const [uri, mounted] of views) {
-      if (!open.has(uri)) {
+    for (const [tab, mounted] of views) {
+      if (!open.has(tab)) {
         mounted.detachDiagnostics?.();
         mounted.view.destroy();
         mounted.host.remove();
-        views.delete(uri);
+        views.delete(tab);
       }
     }
 
+    // Diagnostics are PUSHED by the server, so the view subscribes rather than
+    // polling. The unsubscribe is stored with the view and called on destroy —
+    // without it a closed tab keeps a listener alive that dispatches into a
+    // destroyed view, which throws inside the transport's message handler.
+    //
+    // Subscribe with the LSP uri, NOT doc.uri. The workspace keys documents as
+    // "Project::path" while the language server keys them as
+    // "ignition://Project/path", and the server publishes diagnostics against the
+    // latter. Using doc.uri here subscribes to a key nothing ever publishes, so
+    // every diagnostic is silently dropped and the editor looks clean however
+    // broken the code is.
+    const subscribe = (view: EditorView, doc: OpenDoc) => (lspRef.current
+      ? attachDiagnostics(view, lspRef.current, lspUri(doc.project, doc.path, doc.scriptKey))
+      : undefined);
+
     for (const doc of docs) {
-      if (views.has(doc.uri)) continue;
+      const known = views.get(tabId(doc));
+      if (known) {
+        if (known.uri === doc.uri) continue;
+        // Renamed: the same view, told its new path. Reconfiguring closes the old path with the
+        // language server and opens the new one.
+        known.uri = doc.uri;
+        known.host.dataset.uri = doc.uri;
+        known.detachDiagnostics?.();
+        known.view.dispatch({
+          effects: known.pathSwitch.reconfigure(pathExtensions(doc, lspRef.current)),
+        });
+        known.detachDiagnostics = subscribe(known.view, doc);
+        continue;
+      }
       const host = document.createElement('div');
       host.className = 'code-editor-host';
       host.dataset.uri = doc.uri;
       root.appendChild(host);
       const readOnlySwitch = new Compartment();
+      const pathSwitch = new Compartment();
+      const tab = tabId(doc);
       const view = new EditorView({
         parent: host,
         state: EditorState.create({
           doc: doc.text,
           extensions: baseExtensions(
             doc,
+            () => views.get(tab)?.uri ?? doc.uri,
             onChangeRef,
             onSaveRef,
             onCaretRef,
             readOnlySwitch,
             readOnly || isReadOnlyDoc(doc),
+            pathSwitch,
             lspRef.current
           ),
         }),
       });
-      // Diagnostics are PUSHED by the server, so the view subscribes rather than
-      // polling. The unsubscribe is stored with the view and called on destroy —
-      // without it a closed tab keeps a listener alive that dispatches into a
-      // destroyed view, which throws inside the transport's message handler.
-      const client = lspRef.current;
-      // Subscribe with the LSP uri, NOT doc.uri. The workspace keys documents as
-      // "Project::path" while the language server keys them as
-      // "ignition://Project/path", and the server publishes diagnostics against the
-      // latter. Using doc.uri here subscribes to a key nothing ever publishes, so
-      // every diagnostic is silently dropped and the editor looks clean however
-      // broken the code is.
-      const detachDiagnostics = client
-        ? attachDiagnostics(view, client, lspUri(doc.project, doc.path, doc.scriptKey))
-        : undefined;
-      views.set(doc.uri, { host, view, readOnlySwitch, detachDiagnostics });
+      views.set(tab, {
+        uri: doc.uri, host, view, readOnlySwitch, pathSwitch, detachDiagnostics: subscribe(view, doc),
+      });
     }
   }, [docs, readOnly]);
 
@@ -210,7 +238,7 @@ export default function CodeEditor({
   // feedback loop.
   useEffect(() => {
     for (const doc of docs) {
-      const mounted = viewsRef.current.get(doc.uri);
+      const mounted = viewsRef.current.get(tabId(doc));
       if (!mounted) continue;
       const current = mounted.view.state.doc.toString();
       if (current !== doc.text) {
@@ -229,7 +257,7 @@ export default function CodeEditor({
   // dispatch over every view would unlock the whole tab strip.
   useEffect(() => {
     for (const doc of docs) {
-      const mounted = viewsRef.current.get(doc.uri);
+      const mounted = viewsRef.current.get(tabId(doc));
       if (!mounted) continue;
       mounted.view.dispatch({
         effects: mounted.readOnlySwitch.reconfigure(
@@ -241,8 +269,8 @@ export default function CodeEditor({
 
   // Show exactly one view. Hidden rather than unmounted — see the file comment.
   useEffect(() => {
-    for (const [uri, mounted] of viewsRef.current) {
-      mounted.host.style.display = uri === activeUri ? 'block' : 'none';
+    for (const mounted of viewsRef.current.values()) {
+      mounted.host.style.display = mounted.uri === activeUri ? 'block' : 'none';
     }
   }, [docs, activeUri]);
 
@@ -266,9 +294,7 @@ export default function CodeEditor({
   const pendingRevealRef = useRef<RevealDetail | null>(null);
 
   const applyReveal = useCallback((detail: RevealDetail): boolean => {
-    const uri = detail.uri ?? activeUriRef.current;
-    if (!uri) return false;
-    const mounted = viewsRef.current.get(uri);
+    const mounted = viewAt(detail.uri ?? activeUriRef.current);
     if (!mounted) return false;
     const { view } = mounted;
     // Clamp: the symbol table can be a moment behind the buffer, and asking
@@ -320,7 +346,7 @@ export default function CodeEditor({
    * which no arithmetic on line numbers can.
    */
   const offsetOfLine = useCallback((line: number): number | null => {
-    const mounted = activeUri ? viewsRef.current.get(activeUri) : null;
+    const mounted = viewAt(activeUri);
     if (!mounted) return null;
     const { view } = mounted;
     try {
@@ -346,7 +372,7 @@ export default function CodeEditor({
    */
   const [layoutVersion, setLayoutVersion] = useState(0);
   useEffect(() => {
-    const mounted = activeUri ? viewsRef.current.get(activeUri) : null;
+    const mounted = viewAt(activeUri);
     if (!mounted) return;
     const bump = () => setLayoutVersion((n) => n + 1);
     bump();
@@ -456,45 +482,9 @@ function surfaceFor(doc: OpenDoc): Extension[] {
   }
 }
 
-function baseExtensions(
-  doc: OpenDoc,
-  onChangeRef: React.MutableRefObject<CodeEditorProps['onChange']>,
-  onSaveRef: React.MutableRefObject<CodeEditorProps['onSave']>,
-  onCaretRef: React.MutableRefObject<CodeEditorProps['onCaret']>,
-  readOnlySwitch: Compartment,
-  readOnly: boolean,
-  lsp: LspClient | null | undefined
-): Extension[] {
-  const uri = doc.uri;
+/** The extensions that name the document's path, rebuilt when a rename changes it. */
+function pathExtensions(doc: OpenDoc, lsp: LspClient | null | undefined): Extension[] {
   return [
-    ...surfaceFor(doc),
-    ...findAndReplace,
-    // Files only — the console shares pythonSurface and has no use for either.
-    ...folding,
-    goToLine,
-
-    // ---- byte fidelity ---- see editorCore. Shared with the Script Console, so
-    // a tab means the same thing in both.
-    ...byteFidelity,
-
-    keymap.of([
-      {
-        key: 'Mod-s',
-        // preventDefault stops the browser's own Save Page dialog; returning
-        // true also marks the event handled for CodeMirror.
-        preventDefault: true,
-        run: () => {
-          onSaveRef.current(uri);
-          return true;
-        },
-      },
-      // insertTab inserts the indentUnit — a literal tab, per the facet above.
-      { key: 'Tab', run: insertTab, shift: indentLess },
-      ...escapeFocusOut,
-      ...defaultKeymap,
-      ...historyKeymap,
-    ]),
-
     // Accessible name for the contenteditable surface (axe: aria-input-field-name).
     // CodeMirror sets role="textbox" itself; it does not invent a label, and
     // guessing one from the surrounding chrome is exactly the kind of thing
@@ -502,12 +492,6 @@ function baseExtensions(
     // is the one name that is always current.
     EditorView.contentAttributes.of({ 'aria-label': `Code editor: ${doc.path}` }),
 
-    editorTheme,
-    readOnlySwitch.of(readOnlyExtension(readOnly)),
-
-    // Last, so a language feature can never shadow a byte-fidelity facet above:
-    // later extensions lose precedence ties in CodeMirror, and `indentUnit` and
-    // the line separator are not negotiable.
     // The gutter marker matters as much as the inline squiggle: an error several
     // hundred lines away is otherwise invisible until you scroll onto it. And
     // `lintLineGutter` colours the LINE NUMBER beside it — the overview ruler
@@ -552,17 +536,68 @@ function baseExtensions(
            );
          })]
       : []),
+  ];
+}
+
+function baseExtensions(
+  doc: OpenDoc,
+  /** Where this view's document is NOW, asked at each event. */
+  uriNow: () => string,
+  onChangeRef: React.MutableRefObject<CodeEditorProps['onChange']>,
+  onSaveRef: React.MutableRefObject<CodeEditorProps['onSave']>,
+  onCaretRef: React.MutableRefObject<CodeEditorProps['onCaret']>,
+  readOnlySwitch: Compartment,
+  readOnly: boolean,
+  pathSwitch: Compartment,
+  lsp: LspClient | null | undefined
+): Extension[] {
+  return [
+    ...surfaceFor(doc),
+    ...findAndReplace,
+    // Files only — the console shares pythonSurface and has no use for either.
+    ...folding,
+    goToLine,
+
+    // ---- byte fidelity ---- see editorCore. Shared with the Script Console, so
+    // a tab means the same thing in both.
+    ...byteFidelity,
+
+    keymap.of([
+      {
+        key: 'Mod-s',
+        // preventDefault stops the browser's own Save Page dialog; returning
+        // true also marks the event handled for CodeMirror.
+        preventDefault: true,
+        run: () => {
+          onSaveRef.current(uriNow());
+          return true;
+        },
+      },
+      // insertTab inserts the indentUnit — a literal tab, per the facet above.
+      { key: 'Tab', run: insertTab, shift: indentLess },
+      ...escapeFocusOut,
+      ...defaultKeymap,
+      ...historyKeymap,
+    ]),
+
+    editorTheme,
+    readOnlySwitch.of(readOnlyExtension(readOnly)),
+
+    // Last, so a language feature can never shadow a byte-fidelity facet above:
+    // later extensions lose precedence ties in CodeMirror, and `indentUnit` and
+    // the line separator are not negotiable.
+    pathSwitch.of(pathExtensions(doc, lsp)),
 
     EditorView.updateListener.of((update) => {
       if (update.selectionSet || update.docChanged) {
         const head = update.state.selection.main.head;
         const line = update.state.doc.lineAt(head);
-        onCaretRef.current?.(uri, line.number, head - line.from + 1);
+        onCaretRef.current?.(uriNow(), line.number, head - line.from + 1);
       }
       if (!update.docChanged) return;
       // toString() returns the document verbatim: no trimming, no appended
       // trailing newline. That string is what gets POSTed.
-      onChangeRef.current(uri, update.state.doc.toString());
+      onChangeRef.current(uriNow(), update.state.doc.toString());
     }),
   ];
 }

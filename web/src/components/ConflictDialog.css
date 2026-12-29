@@ -144,11 +144,6 @@
   background: color-mix(in srgb, var(--text-muted) 8%, transparent);
 }
 
-.conflict-identical {
-  padding: var(--space-2) var(--space-3);
-  border-bottom: 1px solid var(--border-light);
-}
-
 .conflict-actions {
   display: flex;
   gap: var(--space-3);

@@ -20,6 +20,7 @@ import {
   namedQueryRouteUrl,
   normaliseParameterType,
   stripResourcePrefix,
+  readNamedQuery,
   readNamedQuerySettings,
   readNamedQuerySql,
   renameNamedQuery,
@@ -487,6 +488,27 @@ describe('validateNamedQueryName', () => {
 
   it('says nothing useful about an empty field beyond asking for a name', () => {
     expect(validateNamedQueryName('')).toBe('Enter a name');
+  });
+});
+
+describe('readNamedQuery', () => {
+  /** Each call answers with the next signature given for its half. */
+  const answers = (sql: string[], settings: string[]) => {
+    fetchMock.mockImplementation((url: string) => Promise.resolve(url.includes('/content')
+      ? new Response('SELECT 1', { headers: { ETag: sql.shift() ?? '' } })
+      : jsonResponse({ signature: settings.shift(), settings: {} })));
+  };
+
+  it('reads again when a write landed between the two halves', async () => {
+    answers(['s2', 's2'], ['s1', 's2']);
+    const read = await readNamedQuery('P', PATH);
+    expect([read.sql.etag, read.settings.signature]).toEqual(['s2', 's2']);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+  });
+
+  it('refuses rather than return halves that never agree', async () => {
+    answers(['1', '3', '5', '7', '9'], ['2', '4', '6', '8', '10']);
+    await expect(readNamedQuery('P', PATH)).rejects.toThrow('kept changing on the gateway');
   });
 });
 

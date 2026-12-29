@@ -477,6 +477,29 @@ export async function readNamedQuerySettings(
   };
 }
 
+/**
+ * Both halves of one query, from the same revision.
+ *
+ * They are two requests, and a write landing between them pairs one revision's
+ * settings with another's signature: the next save would then pass `If-Match`
+ * and put the old settings back. Both answers carry the resource's signature,
+ * so a pair that disagrees is read again.
+ */
+export async function readNamedQuery(
+  project: string,
+  path: string
+): Promise<{ sql: NamedQuerySql; settings: NamedQuerySettingsResponse }> {
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const [sql, settings] = await Promise.all([
+      readNamedQuerySql(project, path),
+      readNamedQuerySettings(project, path),
+    ]);
+    // No ETag at all is a proxy that strips the header: nothing to compare.
+    if (!sql.etag || sql.etag === settings.signature) return { sql, settings };
+  }
+  throw new Error(`${path} kept changing on the gateway while it was being read. Try again.`);
+}
+
 /** POST /api/named-queries/settings/:path */
 export function saveNamedQuerySettings(request: {
   project: string;

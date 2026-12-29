@@ -27,17 +27,33 @@ Fixes from the independent review of 2.1.0 (GAS-636).
   and `refusal2027`, and `docker_rig.py refuse` now requires a 404; the Pull check is back to a 10 s wait and records
   the click and the content requests.
 - A named query with unsaved settings lost them to the gateway's when its settings changed there: after a refused
-  (conflicting) save, or on the 20 s watch. The form now keeps what was typed. After a refused save the tab shows
-  that the query changed only at the next watch (within 20 s).
-- The conflict dialog compared text only, so with just the settings changed it called the copies identical: **Reload
-  theirs** then dropped what you had typed and **Keep mine** overwrote the other person's. It now lists the settings
-  that differ, and both buttons settle them with the text; **Keep mine** writes a script's text and settings together.
+  (conflicting) save, or on the 20 s watch. The form now keeps what was typed.
+- When you and somebody else changed the same script or query in different places (you a setting, they the text, or two
+  different settings), your save either overwrote theirs or raised a conflict, and a refused save of settings alone
+  dropped what you had typed. The two are now merged and saved, and the page says what it took from the gateway. You are
+  asked only where both changed the same thing. The same goes for pulling, **Pull all** and the 20 s watch.
+- The conflict dialog compared text only, so with just the settings changed it called the copies identical. It now lists
+  each setting you both changed, and says what will simply be taken or kept. **Keep mine** and **Reload theirs** settle
+  only what is in question: **Keep mine** no longer puts old text or an old setting back over somebody's change.
 - Renaming a script or a named query, or moving a query folder, closed the open tab or left it on the old path: unsaved
-  text and settings were lost, or a later save recreated the old resource. Open tabs now follow, unsaved work and all.
+  text and settings were lost, or a later save recreated the old resource. Open tabs now follow, unsaved work and all,
+  and keep their undo history, caret and scroll position.
+- A script or query renamed while its save was under way came back at its old path. A rename now waits for the save, and
+  a save waits for the rename. The gateway also refuses a save to a script or query that has been renamed or deleted;
+  the page says it is gone, keeps your text and offers **Create it again**.
+- A rename that got no answer but went through left the tab on the old path, where its next save recreated the old
+  script. The tab now follows. A rename that worked but whose list could not be refreshed no longer says "Could not
+  rename".
+- Renaming onto a name that another tab was still open on left two tabs that overwrote each other as you typed. The one
+  with nothing unsaved now closes; if both have unsaved work, the renamed one stays where it was and the page says so.
+- Opening a named query just as somebody saved it could pair its old settings with the new version, and your next save
+  put the old ones back.
+- An unsaved draft restored after a reload was saved over whatever had been written since. It is now compared first.
 - A script's settings changed by somebody else were not re-read, so your next save reverted them. Pulling, reloading and
   the watch now read them, and never over settings you have not saved.
 - **Save anyway** after **Keep mine** reopened the conflict every time. **Retry the save** saved whichever tab was in
-  front, not the one that had failed.
+  front, not the one that had failed. With several refused, it now stops at the first that has a question for you, and
+  the banner drops each tab once it is saved.
 - A tag change whose outcome was unknown was still worded "Could not save" or "Delete failed", and the tree was not
   re-read. A save that landed but could not be read back said its outcome was unknown, and a delete that stopped
   part-way did not say what it had already deleted.
@@ -49,6 +65,8 @@ Fixes from the independent review of 2.1.0 (GAS-636).
   It now says its outcome is unknown.
 - Tests: no test is skipped. The real-scripts and HTML syntax checks now run over copies held in the repo; the
   queued-save live check marks its save as held when it is sent; the signing rig sends a browser user agent.
+- Tests: `SI_BREAK` is gone from every live suite but `validate_shell.py`. It skipped the action or changed the expected
+  value, so it did not show that a check catches a broken product; `docs/TESTING.md` says how that is shown.
 
 ## [2.1.0] — 2026-12-24
 

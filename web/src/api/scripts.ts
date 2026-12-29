@@ -179,7 +179,12 @@ export interface ScriptAttributes {
 export class ApiError extends Error {
   constructor(
     readonly status: number,
-    message: string
+    message: string,
+    /**
+     * The gateway sent the change and never learnt how it went, so it may have landed. The message says
+     * so itself (`TagRouteHandler.outcomeUnknown`): show it as it is, and re-read.
+     */
+    readonly isOutcomeUnknown = false
   ) {
     super(message);
     this.name = 'ApiError';
@@ -195,12 +200,9 @@ export class ApiError extends Error {
     return this.status === 428;
   }
 
-  /**
-   * The gateway sent the change and never learnt how it went, so it may have landed. The server's message
-   * says so itself (`TagRouteHandler.outcomeUnknown`): show it as it is, and re-read.
-   */
-  get isOutcomeUnknown(): boolean {
-    return this.message.includes('was sent, but its outcome is unknown');
+  /** Nothing at that path any more: the write named a copy that has been renamed or deleted. */
+  get isGone(): boolean {
+    return this.status === 404;
   }
 
   /**
@@ -253,6 +255,7 @@ export function scriptRouteUrl(base: '/api/scripts/content' | '/api/scripts/attr
  */
 export async function toApiError(response: Response): Promise<ApiError> {
   let message = `HTTP ${response.status}`;
+  let outcomeUnknown = false;
   try {
     const text = await response.text();
     if (text) {
@@ -264,8 +267,9 @@ export async function toApiError(response: Response): Promise<ApiError> {
         // `{"message":"Unauthorized","url":"...","status":"401"}`, and taking
         // the whole object put that JSON on screen verbatim under "Could not
         // save api:" (04/09/2026). Read the field, never the envelope.
-        const parsed = JSON.parse(text) as { error?: string; message?: string };
+        const parsed = JSON.parse(text) as { error?: string; message?: string; outcomeUnknown?: boolean };
         message = parsed.error ?? parsed.message ?? `HTTP ${response.status}`;
+        outcomeUnknown = parsed.outcomeUnknown === true;
       } catch {
         // Not JSON at all: a proxy's HTML error page, most often. Its markup is
         // not a message either, so only short plain text is used.
@@ -278,7 +282,7 @@ export async function toApiError(response: Response): Promise<ApiError> {
   } catch {
     /* body unreadable — the status alone is the message */
   }
-  return new ApiError(response.status, message);
+  return new ApiError(response.status, message, outcomeUnknown);
 }
 
 async function getJson<T>(url: string): Promise<T> {
@@ -425,10 +429,10 @@ export function saveScriptAttributes(request: SaveAttributesRequest): Promise<Sa
  *
  * There is no separate create route: POST to a path the project does not yet
  * define takes the server's create branch. The distinction that matters is the
- * PRECONDITION — a create must NOT send an If-Match, because there is no version
- * to match and sending one would make the server treat it as a modify of
- * something absent. So this deliberately does not go through {@link postJson},
- * which always sets the header.
+ * PRECONDITION — a create must NOT send an If-Match: there is no version to
+ * match, and the server refuses a write that names one when nothing is there.
+ * So this deliberately does not go through {@link postJson}, which always sets
+ * the header.
  *
  * The body is created empty. The real Designer writes a zero-byte `code.py` for
  * a new library script, and matching that keeps a fresh script byte-identical
