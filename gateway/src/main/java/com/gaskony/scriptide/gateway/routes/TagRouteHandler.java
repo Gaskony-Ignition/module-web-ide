@@ -254,7 +254,10 @@ public final class TagRouteHandler {
                     }
                 }
             } catch (Exception e) {
-                // With no data type to judge the value by, the write is the platform's to answer.
+                // With no data type to judge a number by, it is not sent: the platform could wrap or cut it.
+                if (holdsUnjudgedNumber(body.value)) {
+                    return failure(resp, "Could not write '" + body.path + "'", e);
+                }
                 logger.debug("Writing '{}' without checking its range: {}", body.path, e.toString());
             }
         }
@@ -1374,6 +1377,27 @@ public final class TagRouteHandler {
 
     private static JsonPrimitive firstMisfit(Stream<JsonElement> elements, Range range) {
         return elements.map(each -> misfit(each, range)).filter(Objects::nonNull).findFirst().orElse(null);
+    }
+
+    /** Whether it holds a number, or text the platform reads as one, that does not fit every whole number type. */
+    private static boolean holdsUnjudgedNumber(JsonElement element) {
+        if (element instanceof JsonObject object) {
+            return object.asMap().values().stream().anyMatch(TagRouteHandler::holdsUnjudgedNumber);
+        }
+        if (element instanceof JsonArray array) {
+            return array.asList().stream().anyMatch(TagRouteHandler::holdsUnjudgedNumber);
+        }
+        JsonPrimitive misfit = misfit(element, INT1);
+        if (misfit == null || misfit.isNumber()) {
+            return misfit != null;
+        }
+        try {
+            // Its own reading: "7 days" is 7 and "true" is 1. It takes no space or plus sign in front.
+            TypeUtilities.coerce(misfit.getAsString().strip().replaceFirst("^\\+", ""), Long.class);
+            return true;
+        } catch (ClassCastException e) {
+            return false;
+        }
     }
 
     /**

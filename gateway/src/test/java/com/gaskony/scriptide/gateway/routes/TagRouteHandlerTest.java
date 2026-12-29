@@ -659,6 +659,28 @@ class TagRouteHandlerTest {
     @Test
     @DisplayName("a text write to a tag whose configuration cannot be read goes on to the platform")
     void writeGoesOnWhereTheConfigurationCannotBeRead() throws Exception {
+        GatewayTagManager manager = managerWithoutConfigurations();
+
+        assertThat(written(manager, "\"hello\"")).contains("\"ok\":true");
+
+        verify(manager).writeAsync(anyList(),
+            argThat(values -> ((QualifiedValue) values.get(0)).getValue().equals("hello")), any(SecurityContext.class));
+    }
+
+    @Test
+    @DisplayName("a number, or text read as one, is not written to a tag whose configuration cannot be read")
+    void numberIsNotWrittenWhereTheConfigurationCannotBeRead() throws Exception {
+        for (String value : List.of("3000000000", "4.7", "\"3000000000\"", "\"4.7\"", "\"+3000000000\"",
+            "\"3000000000 L\"", "\"1e3\"", "\"true\"", "\"\"", "[\"hello\",3000000000]")) {
+            GatewayTagManager manager = managerWithoutConfigurations();
+
+            assertThat(written(manager, value)).as(value).contains("Could not write '[default]a': no configuration");
+
+            verify(manager, never()).writeAsync(anyList(), anyList(), any(SecurityContext.class));
+        }
+    }
+
+    private static GatewayTagManager managerWithoutConfigurations() {
         TagProvider provider = mock(TagProvider.class);
         doReturn(CompletableFuture.failedFuture(new IllegalStateException("no configuration")))
             .when(provider).getTagConfigsAsync(anyList(), anyBoolean(), anyBoolean());
@@ -666,19 +688,18 @@ class TagRouteHandlerTest {
         when(manager.getTagProvider(anyString())).thenReturn(provider);
         doReturn(CompletableFuture.completedFuture(List.of(QualityCode.Good))).when(manager)
             .writeAsync(anyList(), anyList(), any(SecurityContext.class));
+        return manager;
+    }
+
+    private static String written(GatewayTagManager manager, String value) throws Exception {
         GatewayContext context = mock(GatewayContext.class);
         when(context.getTagManager()).thenReturn(manager);
         RequestContext req = mock(RequestContext.class, RETURNS_DEEP_STUBS);
         when(req.getRequest()).thenReturn(mock(HttpServletRequest.class));
-        when(req.readBody()).thenReturn("{\"path\":\"[default]a\",\"value\":\"hello\"}");
-
-        JsonObject answer = (JsonObject) new TagRouteHandler(context, () -> null)
-            .write(req, mock(HttpServletResponse.class));
-
-        verify(provider).getTagConfigsAsync(anyList(), anyBoolean(), anyBoolean());
-        assertThat(answer.toString()).contains("\"ok\":true");
-        verify(manager).writeAsync(anyList(),
-            argThat(values -> ((QualifiedValue) values.get(0)).getValue().equals("hello")), any(SecurityContext.class));
+        when(req.readBody()).thenReturn("{\"path\":\"[default]a\",\"value\":" + value + "}");
+        Object answer = new TagRouteHandler(context, () -> null).write(req, mock(HttpServletResponse.class));
+        verify(manager).getTagProvider("default");
+        return answer.toString();
     }
 
     private static String parameterRange(String type, String value) {
