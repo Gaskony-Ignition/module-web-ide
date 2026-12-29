@@ -112,7 +112,13 @@ export function openWindow(onOpen: (window: string) => void): () => void {
   me = newWindowId();
   tried.clear();
   if (typeof BroadcastChannel === 'undefined') return () => {};
-  const channel = new BroadcastChannel(CHANNEL);
+  let channel: BroadcastChannel;
+  try {
+    channel = new BroadcastChannel(CHANNEL);
+  } catch {
+    // Site data blocked. There is no store to share with another window either.
+    return () => {};
+  }
   channel.onmessage = (event: MessageEvent<{ from: string; asking: boolean }>) => {
     const { from, asking } = event.data;
     open.add(from);
@@ -131,6 +137,16 @@ const isWaiting = (draft: KeptDraft) => draft.window === undefined
 /** Drafts left by windows that are gone, newest first. */
 export function waitingDrafts(): KeptDraft[] {
   return allDrafts().filter(isWaiting);
+}
+
+/** Whether the store still holds this draft. */
+export function isStored(draft: KeptDraft): boolean {
+  return read(draft.key) !== null;
+}
+
+/** False for a buffer this window has no copy of: refused, or dropped since to make room for another. */
+export function isKept(uri: string): boolean {
+  return tried.get(uri)?.kept !== false;
 }
 
 /** Every draft currently held, newest first. */

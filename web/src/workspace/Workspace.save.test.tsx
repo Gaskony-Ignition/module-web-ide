@@ -132,6 +132,7 @@ vi.mock('../components/TagEditor', () => ({
     <>
       <button type="button" onClick={() => props.onChange('{"name": "a", "value": 2}')}>edit tag</button>
       <button type="button" onClick={() => props.onChange('{"name": "a", "value": 3}')}>retype tag</button>
+      <button type="button" onClick={() => props.onChange('{"name": "a", "value": 9007199254740993}')}>big tag</button>
       <button type="button" onClick={props.onSave}>save tag</button>
     </>
   ),
@@ -1458,6 +1459,97 @@ describe('a draft from an earlier session', () => {
     window.localStorage.clear();
     fireEvent.focus(window);
     expect(keptTexts()).toEqual(['typed here\n']);
+
+    // Shown again without the focus, as beside another window.
+    window.localStorage.clear();
+    fireEvent(document, new Event('visibilitychange'));
+    expect(keptTexts()).toEqual(['typed here\n']);
+  });
+
+  it('does not hold up the page where the browser refuses a channel to other windows', async () => {
+    vi.stubGlobal('BroadcastChannel', class { constructor() { throw new DOMException('denied', 'SecurityError'); } });
+    givenDraft();
+    await start();
+    await restore();
+    expect(buffer()).toHaveValue('my draft\n');
+  });
+
+  /** A store with room for one draft. */
+  function roomForOne() {
+    const write = Storage.prototype.setItem;
+    return vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function full(this: Storage, key, value) {
+      const others = Object.keys(this).filter((k) => k.startsWith('scriptide.draft.') && k !== key);
+      if (key.startsWith('scriptide.draft.') && others.length > 0) throw new Error('quota');
+      write.call(this, key, value);
+    });
+  }
+
+  it('of one tab dropped to keep another\'s is said at once', async () => {
+    gateway = { ...gateway, scripts: ['m', 'n'] };
+    const spy = roomForOne();
+    try {
+      await openScript();
+      type('in m\n');
+      await draftsSettle();
+      expect(pageText()).not.toContain('could not keep a copy');
+      fireEvent.click(screen.getByText('open n'));
+      await waitFor(() => expect(buffer()).toHaveValue('x = 1\n'));
+      type('in n\n');
+      await draftsSettle();
+      expect(keptTexts()).toEqual(['in n\n']);
+      expect(pageText()).toContain('could not keep a copy of the unsaved text in m:');
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('that no longer has a copy, and gets none when restored, is said', async () => {
+    givenDraft();
+    await start();
+    // Dropped by another window, and nothing more fits.
+    window.localStorage.clear();
+    const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('quota'); });
+    try {
+      await restore();
+      await draftsSettle();
+      expect(buffer()).toHaveValue('my draft\n');
+      expect(pageText()).toContain('could not keep a copy of the unsaved text in m:');
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('whose waiting copy is still there is not said to have none', async () => {
+    givenDraft();
+    await start();
+    const write = Storage.prototype.setItem;
+    const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function full(this: Storage, key, value) {
+      if (key.includes('#')) throw new Error('quota');
+      write.call(this, key, value);
+    });
+    try {
+      await restore();
+      await draftsSettle();
+      expect(keptTexts()).toEqual(['my draft\n']);
+      expect(pageText()).not.toContain('could not keep a copy');
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('of another project that is dropped to make room is named with its project', async () => {
+    window.localStorage.setItem('scriptide.draft.Q::n::code.py', JSON.stringify({
+      project: 'Q', uri: 'Q::n::code.py', path: 'n', scriptKey: 'code.py', label: 'n', text: 'q\n', baseText: '', etag: '', at: 1,
+    }));
+    const spy = roomForOne();
+    try {
+      await openScript();
+      type('typed here\n');
+      await draftsSettle();
+      expect(pageText()).toContain('no longer keeps the older unsaved work in n (project Q).');
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it('that this browser has no room for is said, once', async () => {
@@ -1743,6 +1835,18 @@ describe('a tag renamed from the Tags view', () => {
     expect(JSON.parse(String(writes[1].body.json))).toEqual({ name: 'b', value: 2 });
   });
 
+  it('keeps every digit of an unsaved Int8 value', async () => {
+    await openTagTab();
+    press('big tag');
+    press('rename tag');
+    await waitFor(() => expect(writes).toHaveLength(1));
+    gateway = { ...gateway, tag: { name: 'b', value: 1 } };
+    await answer(0);
+    press('save tag');
+    await waitFor(() => expect(writes).toHaveLength(2));
+    expect(writes[1].body.json).toBe('{\n  "name": "b",\n  "value": 9007199254740993\n}');
+  });
+
   it('that is refused leaves the tab where it was', async () => {
     await openTagTab();
     press('rename tag');
@@ -1820,9 +1924,13 @@ describe('a tag renamed from the Tags view', () => {
     press('move tags');
     await waitFor(() => expect(writes).toHaveLength(1));
     gateway = { ...gateway, tagFolder: '[default]f/' };
+    const reads: string[] = [];
+    onRead = (url) => { if (url.includes('/api/tags/edit')) reads.push(decodeURIComponent(url).split('path=')[1]); };
     await act(async () => { writes[0].answer(json({ ok: false, results: ['Bad', 'Good'] })); });
     await settle();
     expect(moveResult).toEqual({ ok: false, results: ['Bad', 'Good'] });
+    // Both ends of the one with a tab, and its copy where it is now. Nothing of the other.
+    expect(reads).toEqual(['[default]a', '[default]f/a', '[default]f/a']);
 
     press('save tag');
     await waitFor(() => expect(writes).toHaveLength(2));

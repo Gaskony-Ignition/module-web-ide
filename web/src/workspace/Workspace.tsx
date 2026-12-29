@@ -91,6 +91,7 @@ import { fetchTagEdit, saveTagConfig, type TagMutationResult } from '../api/tags
 import StartPage from '../components/StartPage';
 import StatusFooter from '../components/StatusFooter';
 import { environmentText, useEnvironment } from '../lib/environment';
+import { parseJson, stringifyJson } from '../lib/exactJson';
 import TabStrip from '../components/TabStrip';
 import { PresenceBar } from '../components/Presence';
 import {
@@ -98,6 +99,8 @@ import {
   MAX_DRAFT_CHARS,
   dropDraft,
   forgetDraft,
+  isKept,
+  isStored,
   openWindow,
   putDraft,
   waitingDrafts,
@@ -254,9 +257,9 @@ async function tagHasMoved({ from, to }: TagMove): Promise<boolean> {
 /** A tag's configuration under its new name. Text that is not JSON is left exactly as typed. */
 function renamedTagJson(text: string, from: string, to: string): string {
   try {
-    const parsed = JSON.parse(text) as Record<string, unknown> | null;
+    const parsed = parseJson(text) as Record<string, unknown> | null;
     return parsed && from !== to && parsed.name === from
-      ? JSON.stringify({ ...parsed, name: to }, null, 2) : text;
+      ? stringifyJson({ ...parsed, name: to }, 2) : text;
   } catch {
     return text;
   }
@@ -791,7 +794,6 @@ export default function Workspace({ session }: WorkspaceProps) {
    */
   const keepTabs = useCallback(() => {
     let waiting = recoverable;
-    const unkept: string[] = [];
     for (const doc of docsRef.current) {
       if (doc.kind !== 'script') continue;
       // A waiting draft stays in the bar until it is restored or discarded, unless a tab already shows its text.
@@ -801,7 +803,6 @@ export default function Workspace({ session }: WorkspaceProps) {
         const result = keepDraft(doc, same);
         kept = result.kept;
         droppedRef.current.push(...result.dropped);
-        if (!kept && !same) unkept.push(doc.label);
       } else {
         // Saved, or edited back to what the gateway holds. Either way it is
         // no longer at risk and must not be offered as recovered work.
@@ -812,7 +813,13 @@ export default function Workspace({ session }: WorkspaceProps) {
     }
     if (waiting !== recoverable) setRecoverable(waiting);
 
-    const dropped = droppedRef.current.map((draft) => draft.label);
+    // Asked once every tab has had its turn: keeping a later one can drop an earlier one's copy.
+    const shows = (doc: OpenDoc) => (draft: KeptDraft) => draft.uri === doc.uri && draft.text === doc.text;
+    const unkept = docsRef.current.filter((doc) => doc.kind === 'script' && isDirty(doc) && !isKept(doc.uri)
+      && !waiting.some((draft) => shows(doc)(draft) && isStored(draft))).map((doc) => doc.label);
+    // The bar lists the drafts of one project at a time.
+    const dropped = droppedRef.current.filter((draft) => !docsRef.current.some((doc) => shows(doc)(draft)))
+      .map((draft) => (draft.project === project ? draft.label : `${draft.label} (project ${draft.project})`));
     droppedRef.current = [];
     if (dropped.length > 0 || unkept.some((label) => !toldRef.current.includes(label))) {
       const text = [
@@ -826,7 +833,7 @@ export default function Workspace({ session }: WorkspaceProps) {
       setNotice({ kind: 'error', text });
     }
     toldRef.current = unkept;
-  }, [recoverable]);
+  }, [project, recoverable]);
 
   useEffect(() => {
     const timer = window.setTimeout(keepTabs, 800);
@@ -834,10 +841,15 @@ export default function Workspace({ session }: WorkspaceProps) {
   }, [docs, keepTabs]);
 
   // A window the browser had frozen did not answer when another asked who was open, so its drafts may have
-  // been taken for a closed window's and discarded there.
+  // been taken for a closed window's and discarded there. It can be shown again without being given the focus.
   useEffect(() => {
+    const shown = () => { if (document.visibilityState === 'visible') keepTabs(); };
     window.addEventListener('focus', keepTabs);
-    return () => window.removeEventListener('focus', keepTabs);
+    document.addEventListener('visibilitychange', shown);
+    return () => {
+      window.removeEventListener('focus', keepTabs);
+      document.removeEventListener('visibilitychange', shown);
+    };
   }, [keepTabs]);
 
   /**
@@ -1569,7 +1581,8 @@ export default function Workspace({ session }: WorkspaceProps) {
       if (isDirty(restored)) {
         const { kept, dropped } = keepDraft(restored, draft);
         droppedRef.current.push(...dropped);
-        if (!kept) continue;   // The waiting copy stays; `keepTabs` says so.
+        // The waiting copy, if there still is one, stays. If not, `keepTabs` says the text has no copy.
+        if (!kept) continue;
       } else forgetDraft(draft);
       setRecoverable((current) => current.filter((d) => d !== draft));
     }
@@ -1922,8 +1935,9 @@ export default function Workspace({ session }: WorkspaceProps) {
 
   /**
    * Rename or move tags for the Tags view, and take open tabs along. In the turn of every tab it moves, for
-   * the reason `runMove` is. After no answer, or a refusal, the gateway is asked tag by tag what moved: a
-   * move of several can land in part.
+   * the reason `runMove` is. After a refusal the gateway is asked what became of each tag that has a tab: a
+   * move of several can land in part. After no answer it is asked about every one, since whoever sent the move
+   * is told it failed unless all of it landed.
    */
   const moveTags = useCallback((
     moves: TagMove[], send: () => Promise<TagMutationResult>
@@ -1940,9 +1954,11 @@ export default function Workspace({ session }: WorkspaceProps) {
       }
       let landed = moves;
       if (unanswered !== null || !result.ok) {
-        const found = await Promise.all(moves.map(tagHasMoved));
-        landed = moves.filter((_move, i) => found[i]);
-        if (unanswered !== null) uncertainTagMoves.current.push(...moves.filter((_move, i) => !found[i]));
+        const asked = unanswered !== null ? moves
+          : moves.filter((move) => docsRef.current.some((doc) => tagMoveTarget([move], doc) !== null));
+        const found = await Promise.all(asked.map(tagHasMoved));
+        landed = asked.filter((_move, i) => found[i]);
+        if (unanswered !== null) uncertainTagMoves.current.push(...asked.filter((_move, i) => !found[i]));
       }
       const { moved, left } = followTags(landed);
       if (left) setNotice({ kind: 'error', text: left.trim() });

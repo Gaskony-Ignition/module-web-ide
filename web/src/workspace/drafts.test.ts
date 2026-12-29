@@ -62,6 +62,17 @@ describe('drafts', () => {
     expect(allDrafts()).toHaveLength(0);
   });
 
+  it('goes on as the only window where the browser refuses a channel to the others', () => {
+    vi.stubGlobal('BroadcastChannel', class { constructor() { throw new DOMException('denied', 'SecurityError'); } });
+    try {
+      openWindow(() => {})();
+      expect(putDraft(draft()).kept).toBe(true);
+      expect(waitingDrafts()).toEqual([]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('returns drafts newest first', () => {
     putDraft(draft({ uri: 'a', at: 1 }));
     putDraft(draft({ uri: 'b', at: 9 }));
