@@ -176,9 +176,10 @@ role needs `treeitem` children, which would change every row's accessible role a
 finds them as buttons.
 
 `saveAll` in the workspace is the one Save. It writes the body, then the settings against the signature the body
-write returned (`latestSig`: one signature covers both, and the document in state has not re-rendered with it yet),
-and does not send the settings if the body did not land. Ctrl+S inside an editor calls it, and a window-level Ctrl+S
-calls it where no editor took the key.
+write returned (one signature covers both, and the document in state has not re-rendered with it yet: `saveDoc`
+returns `{landed, signature}`), and does not send the settings if the body did not land. Body and settings take one
+turn in a per-document queue. Ctrl+S inside an editor calls it, a window-level Ctrl+S calls it where no editor took
+the key, and so does Save and close.
 
 `ExecutionService.requestStop` sends the Jython interrupt, then repeats it every 250 ms while the run is listed. The
 interrupt is consumed by the first frame it meets, so one sent while the run is still setting up is lost and the script
@@ -186,8 +187,8 @@ then spins; the repeat is what makes a Stop reliable. It stops being sent when t
 
 ## Saving
 
-- **One body save at a time per document.** A Ctrl+S while a save is on the wire waits for it, then sends the
-  signature that save returned. The waiting save writes the buffer as it is when its turn comes, not as it
+- **One write at a time per document, body and settings alike.** A Ctrl+S while a save is on the wire waits for
+  it, then sends the signature that save returned. The waiting save writes the buffer as it is when its turn comes, not as it
   was at its own Ctrl+S: text typed in between is written by it too, as most editors save the current
   buffer. Such text is still parse-checked, so half-typed code that does not parse gets the does-not-parse
   question rather than going straight to the gateway.

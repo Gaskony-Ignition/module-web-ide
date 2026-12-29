@@ -55,8 +55,9 @@ both), and `docker_rig.py up` refuses, before a container starts, a file whose `
 major than the image. The Suites rows `live-release` and `live-release-2027` are the signed runs of each.
 Every action row of the inventory names three suites: its 8.3 suite (`live-tag-editor` and so on, run against
 an 8.3.10 gateway), `live-release`, the whole run on 8.3.10 with the signed 8.3 file, and `live-release-2027`, the
-whole run on 2027.2.0-beta4 with the signed 2027 file. Every action is covered on both versions, and
-`modules/test-gate.sh` needs a pass of each for HEAD.
+whole run on 2027.2.0-beta4 with the signed 2027 file. The one exception is the Install row for the refusal runs,
+which names `refusal83` and `refusal2027`. Every action is covered on both versions, and `modules/test-gate.sh`
+needs a pass of each suite for HEAD.
 
 Each gateway must also refuse the other version's file (the Suites rows `refusal83` and `refusal2027` do this
 with the signed files):
@@ -109,7 +110,7 @@ Beyond that:
 - `live-p1-p2` needs a mutable project, and `docker exec` access to the container to read the saved bytes.
 - `live-lsp` needs a mutable project.
 - `live-query-browser` needs a database connection named `Postgres_Test` (set `SI_QB_DATASOURCE` to
-  `MySQL_QB_Test` or `MSSQL_QB_Test` for the other dialects, which also run the Refresh tables checks), the
+  `MySQL_QB_Test` or `MSSQL_QB_Test` for the other dialects; Refresh tables is checked on all three), the
   `Template` project, and `docker exec` access. It creates and deletes temporary gateway users and edits
   `policy.properties` then restores it.
 - `live-query-browser-mysql` needs two datasources on one MySQL database, `MySQL_QB_Test` and `MySQL_QB_Multi`, the
@@ -358,7 +359,7 @@ the signed 8.3 and 2027 files.
 | Query Browser: expand a table to its columns | Web page | `scripts/testing/validate_query_browser.py`, keyboard-only (Tab focus order + Enter activation) expands the tree and inserts a name | live-query-browser, live-release, live-release-2027 |
 | Query Browser: click a column to insert its name | Web page | `scripts/testing/validate_query_browser.py`, clicking a column inserts its name at the cursor | live-query-browser, live-release, live-release-2027 |
 | Query Browser: double-click a table inserts SELECT * | Web page | `scripts/testing/validate_query_browser.py`, double-clicking a table inserts a SELECT * for it, schema-qualified where needed | live-query-browser, live-release, live-release-2027 |
-| Query Browser: Refresh tables (covered on the MySQL and MSSQL runs, SI_QB_DATASOURCE) | Web page | `scripts/testing/validate_query_browser.py`, A: Refresh tables shows tables created since the tree loaded | live-query-browser, live-release, live-release-2027 |
+| Query Browser: Refresh tables (Postgres in the ordinary run; MySQL and MSSQL with SI_QB_DATASOURCE) | Web page | `scripts/testing/validate_query_browser.py`, A: Refresh tables shows a table created since the tree loaded (Postgres) | live-query-browser, live-release, live-release-2027 |
 | Query Browser: Run with Ctrl+Enter, selection only | Web page | `scripts/testing/validate_query_browser.py`, Ctrl+Enter with a selection runs only the selected line, recorded verbatim in history | live-query-browser, live-release, live-release-2027 |
 | Query Browser: Run statement (Ctrl+Shift+Enter) | Web page | `scripts/testing/validate_query_browser.py`, G: Run statement runs only the statement containing the cursor | live-query-browser, live-release, live-release-2027 |
 | Query Browser: Run button for the whole buffer | Web page | `scripts/testing/validate_workbench.py`, Query Browser: the Run button sends the whole buffer and returns one result per statement | live-workbench, live-release, live-release-2027 |

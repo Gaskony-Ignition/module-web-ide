@@ -13,10 +13,13 @@ import org.junit.jupiter.api.Test;
 
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
@@ -131,11 +134,28 @@ class TagRouteHandlerTest {
     @Test
     @DisplayName("a write whose result cannot be read is reported as outcome unknown, not as not written")
     void unreadableWriteResultIsOutcomeUnknown() throws java.io.IOException {
+        assertThat(writeError(CompletableFuture.completedFuture(List.of("x"))))
+            .contains("was sent, but its outcome is unknown", "java.lang.String")
+            .doesNotContain("Could not write");
+    }
+
+    @Test
+    @DisplayName("a write that gets no answer in time is reported as outcome unknown, not as not written")
+    void timedOutWriteIsOutcomeUnknown() throws Exception {
+        CompletableFuture<?> unanswered = mock(CompletableFuture.class);
+        when(unanswered.get(anyLong(), any(TimeUnit.class))).thenThrow(new TimeoutException());
+
+        assertThat(writeError(unanswered))
+            .contains("was sent, but its outcome is unknown", "no answer in 10 s")
+            .doesNotContain("Could not write");
+    }
+
+    /** Write a tag through the route with `answer` as the gateway's future; the 502's message. */
+    private static String writeError(CompletableFuture<?> answer) throws java.io.IOException {
         GatewayContext context = mock(GatewayContext.class);
         GatewayTagManager manager = mock(GatewayTagManager.class);
         when(context.getTagManager()).thenReturn(manager);
-        doReturn(CompletableFuture.completedFuture(List.of("x")))
-            .when(manager).writeAsync(anyList(), anyList(), any(SecurityContext.class));
+        doReturn(answer).when(manager).writeAsync(anyList(), anyList(), any(SecurityContext.class));
         RequestContext req = mock(RequestContext.class, RETURNS_DEEP_STUBS);
         when(req.getRequest()).thenReturn(mock(HttpServletRequest.class));
         when(req.readBody()).thenReturn("{\"path\":\"[default]a\",\"value\":1}");
@@ -144,8 +164,6 @@ class TagRouteHandlerTest {
         Object body = new TagRouteHandler(context, () -> null).write(req, resp);
 
         verify(resp).setStatus(HttpServletResponse.SC_BAD_GATEWAY);
-        assertThat(((JsonObject) body).get("error").getAsString())
-            .contains("was sent, but its outcome is unknown", "java.lang.String")
-            .doesNotContain("Could not write");
+        return ((JsonObject) body).get("error").getAsString();
     }
 }

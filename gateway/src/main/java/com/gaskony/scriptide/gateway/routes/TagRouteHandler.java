@@ -48,6 +48,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.function.Supplier;
 
 /**
@@ -237,16 +238,21 @@ public final class TagRouteHandler {
             try {
                 codes = writeQualities(raw);
             } catch (IllegalStateException e) {
-                // The write was issued and answered: it may have landed, so this is not "could not write".
-                String message = "The write to '" + body.path + "' was sent, but its outcome is unknown";
-                logger.warn(message, e);
-                return HandlerSupport.error(resp, HttpServletResponse.SC_BAD_GATEWAY,
-                    message + ": " + e.getMessage());
+                return outcomeUnknown(resp, body.path, e.getMessage(), e);
             }
             return qualityResult(resp, codes);
+        } catch (TimeoutException e) {
+            return outcomeUnknown(resp, body.path, "no answer in " + TIMEOUT_SECONDS + " s", e);
         } catch (Exception e) {
             return failure(resp, "Could not write '" + body.path + "'", e);
         }
+    }
+
+    /** For a write that was sent and may have landed, so "could not write" would be untrue. */
+    private static Object outcomeUnknown(HttpServletResponse resp, String path, String reason, Exception e) {
+        String message = "The write to '" + path + "' was sent, but its outcome is unknown";
+        logger.warn(message, e);
+        return HandlerSupport.error(resp, HttpServletResponse.SC_BAD_GATEWAY, message + ": " + reason);
     }
 
     /**

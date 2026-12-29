@@ -209,6 +209,15 @@ type Notice = { kind: 'error' | 'info'; text: string } | null;
 type SaveOutcome = { landed: boolean; signature?: string };
 const NOT_SAVED: SaveOutcome = { landed: false };
 
+/**
+ * Whether a script's settings differ from what the gateway holds. Both objects are built from the same
+ * server response and only ever have their values replaced, so key order is stable and a JSON compare
+ * is a sound equality test.
+ */
+function settingsDirty(state: AttrState | undefined): boolean {
+  return state !== undefined && JSON.stringify(state.attributes) !== JSON.stringify(state.base);
+}
+
 /** How long a success or note stays up. Errors are not on a timer. */
 const NOTICE_TIMEOUT_MS = 8000;
 
@@ -1388,7 +1397,7 @@ export default function Workspace({ session }: WorkspaceProps) {
 
   const closeDoc = useCallback((uri: string) => {
     const doc = docsRef.current.find((d) => d.uri === uri);
-    if (doc && isDirty(doc)) {
+    if (doc && (isDirty(doc) || settingsDirty(attrsRef.current[uri]))) {
       setPendingClose(doc);
       return;
     }
@@ -1792,6 +1801,9 @@ export default function Workspace({ session }: WorkspaceProps) {
           csrfToken: session.csrfToken,
         });
         signature = written.signature ?? signature;
+        // Recorded now: if the settings write below fails, a retry must carry the signature this
+        // write produced, or the gateway refuses it as a conflict with our own save.
+        commitSaved(doc.uri, source, signature);
       }
       let savedSettings: NamedQuerySettings | undefined;
       // A LEGACY resource is written even when nothing was edited: the settings
@@ -1805,6 +1817,11 @@ export default function Workspace({ session }: WorkspaceProps) {
           settings: doc.settings,
           baseSignature: signature ?? '',
           csrfToken: session.csrfToken,
+        }).catch(async (e: unknown) => {
+          // The SQL may have landed: a listing left behind would have the tab re-read the query and
+          // put the gateway's settings over the unsaved ones in the form.
+          await refreshQueries();
+          throw e;
         });
         signature = written.signature ?? signature;
         savedSettings = doc.settings;
@@ -1977,22 +1994,24 @@ export default function Workspace({ session }: WorkspaceProps) {
       saveQueryDoc, saveTagDoc, session.csrfToken]
   );
 
-  // The body save in flight per document. A second Ctrl+S while one is on the wire used to send the
-  // signature from before it, and the gateway refused it as a conflict the user had not caused: the only
-  // change on the gateway was their own save. It now waits for that one, then reads the moved signature.
-  const bodySaving = useRef<Record<string, Promise<SaveOutcome>>>({});
+  // One queue per document for every write, body and settings alike: they share one resource
+  // signature, so a write sent while another is on the wire carries a stale one, and the gateway refuses
+  // it as a conflict the user had not caused. Each waits its turn, then reads the moved signature.
+  const writing = useRef<Record<string, Promise<unknown>>>({});
+  const inTurn = useCallback(<T,>(uri: string, write: () => Promise<T>): Promise<T> => {
+    const run = (writing.current[uri] ?? Promise.resolve<unknown>(undefined))
+      .catch(() => undefined)
+      .then(write);
+    writing.current[uri] = run;
+    void run.finally(() => {
+      if (writing.current[uri] === run) delete writing.current[uri];
+    }).catch(() => undefined);
+    return run;
+  }, []);
   const saveDoc = useCallback(
-    (uri: string, baseSignature?: string, force = false): Promise<SaveOutcome> => {
-      const run = (bodySaving.current[uri] ?? Promise.resolve<unknown>(undefined))
-        .catch(() => undefined)
-        .then(() => saveDocNow(uri, baseSignature, force));
-      bodySaving.current[uri] = run;
-      void run.finally(() => {
-        if (bodySaving.current[uri] === run) delete bodySaving.current[uri];
-      }).catch(() => undefined);
-      return run;
-    },
-    [saveDocNow]
+    (uri: string, baseSignature?: string, force = false): Promise<SaveOutcome> =>
+      inTurn(uri, () => saveDocNow(uri, baseSignature, force)),
+    [inTurn, saveDocNow]
   );
 
   /**
@@ -2134,22 +2153,20 @@ export default function Workspace({ session }: WorkspaceProps) {
     });
   }, []);
 
-  // The latest settings state, readable between renders, and the settings save now in flight. A second
-  // Ctrl+S while one is on the wire used to send the old signature (a conflict whose recovery put the
-  // gateway's values back over the form) or judge the form clean against a baseline not yet moved.
+  // The latest settings state, readable between renders.
   const attrsRef = useRef(attrs);
   attrsRef.current = attrs;
-  const attrSaving = useRef<Promise<unknown>>(Promise.resolve());
 
+  /** Writes a script's settings. True only when the gateway took them. */
   const saveAttributesNow = useCallback(
-    async (uri: string, signatureOverride?: string) => {
+    async (uri: string, signatureOverride?: string): Promise<boolean> => {
       const doc = docsRef.current.find((d) => d.uri === uri);
       const state = attrsRef.current[uri];
       // Same rule as the body. The attributes route refuses an inherited
       // resource outright ("cannot write attributes on an inherited resource
       // without first overriding it"), so sending one is a guaranteed 4xx the
       // user reads as a bug in this IDE.
-      if (!doc || !state || readOnly || isReadOnlyDoc(doc)) return;
+      if (!doc || !state || readOnly || isReadOnlyDoc(doc)) return false;
       setSavingAttrs(true);
       setNotice(null);
       try {
@@ -2162,9 +2179,11 @@ export default function Workspace({ session }: WorkspaceProps) {
           baseSignature: signatureOverride ?? doc.etag,
           csrfToken: session.csrfToken,
         });
-        setDocs((current) =>
-          current.map((d) => (d.uri === uri ? { ...d, etag: result.signature ?? d.etag } : d))
-        );
+        const moved = (all: OpenDoc[]) =>
+          all.map((d) => (d.uri === uri ? { ...d, etag: result.signature ?? d.etag } : d));
+        // The ref too: a save queued behind this one reads the signature before the next render.
+        docsRef.current = moved(docsRef.current);
+        setDocs(moved);
         // Keep whatever the form holds NOW and move only its baseline: a setting changed while the
         // save was in flight must stay in the form, and show as unsaved, not be put back.
         // Synchronously for the ref too, so a save queued behind this one judges against the moved baseline.
@@ -2178,6 +2197,7 @@ export default function Workspace({ session }: WorkspaceProps) {
         } catch {
           /* cosmetic: the settings were written */
         }
+        return true;
       } catch (e: unknown) {
         // A conflict on the settings is not shown in the diff dialog — there is
         // no text to diff. Say what happened and re-read, so the next attempt
@@ -2221,20 +2241,12 @@ export default function Workspace({ session }: WorkspaceProps) {
             /* leave the stale values on screen — the notice already says why */
           }
         }
+        return false;
       } finally {
         setSavingAttrs(false);
       }
     },
     [project, readOnly, session.csrfToken]
-  );
-
-  const saveAttributes = useCallback(
-    (uri: string, signatureOverride?: string): Promise<void> => {
-      const run = attrSaving.current.catch(() => undefined).then(() => saveAttributesNow(uri, signatureOverride));
-      attrSaving.current = run;
-      return run;
-    },
-    [saveAttributesNow]
   );
 
   const activeAttrs = activeUri ? attrs[activeUri] : undefined;
@@ -2341,47 +2353,35 @@ export default function Workspace({ session }: WorkspaceProps) {
     </span>
   ) : undefined;
 
-  const attrsDirty = activeAttrs
-    ? // Both objects are built from the same server response and only ever have
-      // their values replaced, so key order is stable and a JSON compare is a
-      // sound equality test here.
-      JSON.stringify(activeAttrs.attributes) !== JSON.stringify(activeAttrs.base)
-    : false;
+  const attrsDirty = settingsDirty(activeAttrs);
 
   /**
    * The one Save: the document, then its settings, in that order, as Ctrl+S, the toolbar button and
    * the "…" menu all mean it. The settings go against the signature the body write returned (one
    * signature covers both), and are not sent at all if the body write did not land: a conflict, a
    * parse-error question or a call-site warning has stopped it, and the settings must not outrun it.
+   * The pair takes one turn in the document's queue. True when everything it set out to write landed.
    */
-  const saveAll = useCallback(async (uri: string) => {
-    // A settings save already on the wire finishes first: its baseline is what "dirty" is judged against.
-    await attrSaving.current.catch(() => undefined);
+  const saveAll = useCallback((uri: string): Promise<boolean> => inTurn(uri, async () => {
     const doc = docsRef.current.find((d) => d.uri === uri);
-    if (!doc) return;
-    const state = attrsRef.current[uri];
-    const settingsDirty = Boolean(state)
-      && JSON.stringify(state.attributes) !== JSON.stringify(state.base);
-    if (!settingsDirty) {
-      await saveDoc(uri);
-      return;
-    }
+    if (!doc) return false;
+    if (!settingsDirty(attrsRef.current[uri])) return (await saveDocNow(uri)).landed;
     let signature: string | undefined;
     if (isDirty(doc)) {
       // This save's own result: it can be queued behind another, whose landing says nothing about it.
-      const outcome = await saveDoc(uri);
-      if (!outcome.landed) return;
+      const outcome = await saveDocNow(uri);
+      if (!outcome.landed) return false;
       signature = outcome.signature;
       if (signature === undefined) {
         // The body landed, but its answer carried no signature: another user's save reached the gateway
         // while this one was there. The settings are not sent, and stay dirty in the form; say so.
         setNotice({ kind: 'error', text: `Saved ${doc.label}, but not its settings: the script changed `
           + 'on the gateway while it was saving, so the settings were not saved.' });
-        return;
+        return false;
       }
     }
-    await saveAttributes(uri, signature);
-  }, [saveAttributes, saveDoc]);
+    return saveAttributesNow(uri, signature);
+  }), [inTurn, saveAttributesNow, saveDocNow]);
   const saveAllRef = useRef(saveAll);
   saveAllRef.current = saveAll;
 
@@ -4294,10 +4294,12 @@ export default function Workspace({ session }: WorkspaceProps) {
                 onClick={() => {
                   const uri = pendingClose.uri;
                   setPendingClose(null);
-                  void saveDoc(uri).then((outcome) => {
-                    // Only close if THIS save landed. A 409 leaves the conflict dialog up, and a parse
-                    // or call-site bar leaves the text unwritten: closing would throw the buffer away.
-                    if (outcome.landed) forceCloseDoc(uri);
+                  void saveAll(uri).then((saved) => {
+                    // Only close if THIS save landed, settings included, and nothing was typed while it
+                    // was on the wire. A 409 leaves the conflict dialog up, and a parse or call-site bar
+                    // leaves the text unwritten: closing would throw the buffer away.
+                    const doc = docsRef.current.find((d) => d.uri === uri);
+                    if (saved && doc && !isDirty(doc) && !settingsDirty(attrsRef.current[uri])) forceCloseDoc(uri);
                   });
                 }}
               >

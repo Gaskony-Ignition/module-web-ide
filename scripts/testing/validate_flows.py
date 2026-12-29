@@ -65,7 +65,9 @@ LATENCY_JS = """(() => {
     const slow = window.__siSlowSave;
     const url = decodeURIComponent(typeof input === 'string' ? input : input.url);
     if (slow && (init?.method || 'GET') === 'POST' && url.includes('/api/scripts/content') && url.includes(slow.match)) {
+      window.__siHeld = true;   // lets a check prove its next keystroke came while this answer was held
       await new Promise((r) => setTimeout(r, slow.ms));
+      window.__siHeld = false;
     }
     return res;
   };
@@ -331,14 +333,16 @@ def checks(context, page, frames, csrf, project):
         page.locator(f".cm-content[aria-label='Code editor: ignition/script-python/{PKG}/queued']").click()
         if act("queued-save"):
             page.keyboard.press("Control+s")
+        # Without this the check could pass with no race: a first save already answered leaves nothing to queue behind.
+        held = page.evaluate("window.__siHeld === true")
         parse_bar = page.locator(".workspace-savewarn", has_text="does not parse")
         asked = until(page, lambda: parse_bar.count() == 1, 30)
         page.wait_for_timeout(2000)     # a settings write sent after all would have reached the gateway by now
         said = " ".join(page.locator(".workspace-notice").all_inner_texts())
         record("save: a save queued behind one on the wire that stops at the does-not-parse bar writes no settings and does not say Saved",
-               bool(first) and bool(asked) and hint_scope() == before and disk(project, queued_rel) == "q = 1"
+               bool(first) and held and bool(asked) and hint_scope() == before and disk(project, queued_rel) == "q = 1"
                and "Saved" not in said,
-               [bool(first), bool(asked), before, wanted, hint_scope(), disk(project, queued_rel), said])
+               [bool(first), held, bool(asked), before, wanted, hint_scope(), disk(project, queued_rel), said])
         page.evaluate("window.__siSlowSave = null")
         if asked:
             parse_bar.get_by_role("button", name="Keep editing").click()

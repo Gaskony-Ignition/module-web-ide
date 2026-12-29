@@ -123,6 +123,10 @@ tasks.register("syncVersion") {
             Regex("""WebIDE-[\d.]+\.modl"""), "WebIDE-$ver.modl")
         sync(file("web/package.json"),
             Regex(""""version":\s*"[\d.]+""""), "\"version\": \"$ver\"")
+        // The lockfile holds the version twice, both times straight after the package's own name; every
+        // other "version" in it belongs to a dependency.
+        sync(file("web/package-lock.json"),
+            Regex("""(?<="name": "script-ide-web",\s{1,20}"version": ")[\d.]+"""), ver)
         logger.lifecycle("syncVersion: all files set to $ver")
     }
 }

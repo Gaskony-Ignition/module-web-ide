@@ -12,6 +12,17 @@ Fixes from the independent review of 2.1.0 (GAS-636).
 - On Ignition 2027, a tag write whose result could not be read said "Could not write". It now says the write was sent
   and its outcome is unknown, and the gateway log keeps the cause.
 - On Ignition 2027, a failure reading a tag's configuration lost its cause in the debug log.
+- A tag write that got no answer within 10 s said "Could not write" although it had been sent. It now says its outcome
+  is unknown.
+- With a script's text and settings both unsaved, a second Ctrl+S during the first could send two writes with one
+  signature: one was refused as a conflict, and if it was the settings, the form's changes were dropped. All writes of
+  one document now go in turn.
+- A named query whose SQL saved but whose settings write failed got a false conflict on the retry.
+- **Save and close** now writes unsaved settings too, and keeps the tab open if the settings are refused or anything was
+  typed while saving. Closing a tab whose settings alone are unsaved now asks first.
+- `syncVersion` now updates `web/package-lock.json`.
+- Tests: the queued-save live check now requires the first save to be still unanswered at the second Ctrl+S;
+  `docker_rig.py refuse` handles the certificate step for a signed file.
 - Tests: the inventory names `live-release`, so the release gate needs the signed 8.3 run; new Suites rows `refusal83`
   and `refusal2027`, and `docker_rig.py refuse` now requires a 404; the Pull check is back to a 10 s wait and records
   the click and the content requests.

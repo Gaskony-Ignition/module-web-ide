@@ -120,6 +120,49 @@ def until(pred, what, seconds=300):
     raise SystemExit(f"gateway never reached: {what}")
 
 
+def commission_signed(thumbprint: str):
+    """The commissioning page's "Activate Pending Modules" step for a signed module: Review the certificate,
+    check it is the file's (`thumbprint`, its SHA-1), Trust Certificate, then finish the setup. A page that
+    offers none of this stops the run; it is never clicked past. The steps are the Web Designer rig's."""
+    from playwright.sync_api import sync_playwright
+    with sync_playwright() as p:
+        b = p.chromium.launch()
+        try:
+            page = b.new_page()
+            page.goto(f"{URL}/welcome", wait_until="networkidle")
+            trusted = False
+            for _ in range(40):
+                if page.get_by_text("Trust Unsigned Module").count():
+                    raise SystemExit("signed file, but the commissioning page asks to trust an UNSIGNED module")
+                for kind, label in (("button", "Review"), ("button", "Trust Certificate"),
+                                    ("text", "I accept the terms in the License Agreement."),
+                                    ("button", "Accept License"), ("button", "Finish Setup"),
+                                    ("button", "Start Gateway")):
+                    if label == "Finish Setup" and not trusted:
+                        continue    # never finish the setup before the certificate is trusted
+                    found = (page.get_by_text(label, exact=True) if kind == "text"
+                             else page.get_by_role("button", name=label))
+                    if not (found.count() and found.first.is_visible() and found.first.is_enabled()):
+                        continue
+                    if label == "Trust Certificate":
+                        shown = re.search(r"Thumbprint\s+([0-9A-Fa-f:]+)", page.inner_text("body"))
+                        got = shown.group(1).replace(":", "").lower() if shown else None
+                        if got != thumbprint:
+                            raise SystemExit(f"the certificate offered for trust has thumbprint {got}, not the "
+                                             f"file's {thumbprint}")
+                        trusted = True
+                    found.first.click()
+                    page.wait_for_timeout(500)
+                    if label == "Start Gateway":
+                        page.wait_for_timeout(1500)
+                        return
+                page.wait_for_timeout(500)
+            raise SystemExit(f"commissioning page {URL}/welcome never reached Start Gateway for the signed module; "
+                             f"it shows: {page.inner_text('body')[:600]!r}")
+        finally:
+            b.close()
+
+
 def commission():
     from playwright.sync_api import sync_playwright
     with sync_playwright() as p:
@@ -232,14 +275,18 @@ def up(modl: Path, signed: bool = False):
 REFUSAL = re.compile(r'Module "Web IDE" requires Ignition .*?is not compatible with Ignition [^\n]*?(?=\s*$)', re.M)
 
 
-def refused():
+def refused(thumbprint=None):
     """After the restart with the other version's file: the log line that says so, and no module page.
     An unsigned file still holds the gateway at the commissioning page's Trust step first; the version
-    check runs when the modules load, after it."""
+    check runs when the modules load, after it. `thumbprint` is a signed file's certificate SHA-1, for
+    a gateway that asks to trust it there."""
     until(lambda s: s.get("state") == "RUNNING", "RUNNING after the restart")
     time.sleep(5)
     if status().get("details") == "COMMISSIONING":
-        commission()
+        if thumbprint:
+            commission_signed(thumbprint)
+        else:
+            commission()
     seen = None
     end = time.time() + 300
     while time.time() < end and seen is None:
@@ -315,7 +362,7 @@ def _up(modl: Path, signed: bool, tmp: Path, refuse: bool = False):
        f"{HOME}/data/modules")
     sh("docker", "restart", NAME)
     if refuse:
-        return refused()
+        return refused(signed_entry(modl, "")["certFingerprint"] if signed else None)
     if signed:
         # No commissioning page: a certFingerprint in modules.json is the trust. A gateway that stops at
         # commissioning instead did not accept it, and that is a failure, not a step to click through.
