@@ -1,7 +1,7 @@
 # Ignition 2027 (beta)
 
-What is known of Web IDE on Inductive Automation's Ignition 2027 beta (GAS-459). Ignition 2027 is a pre-release. Everything
-here comes from version 2.1.0 on `inductiveautomation/ignition:2027.2.0-beta4`, with `inductiveautomation/ignition:8.3.10` as
+What is known of Web IDE on Inductive Automation's Ignition 2027 beta (GAS-459). Ignition 2027 is a pre-release. Except where a row
+says otherwise, everything here comes from version 2.1.0 on `inductiveautomation/ignition:2027.2.0-beta4`, with `inductiveautomation/ignition:8.3.10` as
 the control. The runs used the unsigned files. Version 2.1.1 was run in part on `inductiveautomation/ignition:2027.2.0-beta5`
 (below), which the suites now pin.
 
