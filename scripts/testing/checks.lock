@@ -115,6 +115,10 @@ validate_editor_buffer.py	suggestions: and removes that offer from the bar
 validate_editor_buffer.py	suggestions: dismissing the last offer closes the bar, with no Widget import added
 validate_editor_buffer.py	suggestions: nothing was written to the gateway
 validate_editor_buffer.py	suggestions: the bar lists both
+validate_editor_buffer.py	tabs: Save and close closes the tab once text and settings are all on the gateway
+validate_editor_buffer.py	tabs: Save and close keeps the tab open while text typed during the save is unsaved
+validate_editor_buffer.py	tabs: Save and close writes the settings and the text being saved to the gateway
+validate_editor_buffer.py	tabs: closing a tab whose settings alone are unsaved asks first
 validate_editor_buffer.py	tabs: the close x removes the tab
 validate_editor_buffer.py	tabs: the x closes the tab and its editor
 validate_editor_buffer.py	unused: the gateway reports library functions nothing calls
@@ -254,6 +258,7 @@ validate_flows.py	save: code that parses again on the last keystroke is written,
 validate_flows.py	save: code that stopped parsing on the last keystroke still raises the does-not-parse bar, and writes nothing
 validate_flows.py	save: when another user's save lands while my script and its settings are saving, the settings are not written and the notice says so
 validate_flows.py	save: while the verdict on the saved text is still on its way, the page says it is checking that it parses
+validate_flows.py	save: with text and settings both unsaved a second Ctrl+S during the first raises no conflict and the gateway holds the second text and the setting
 validate_flows.py	the save above reached the gateway's audit table as script-ide-write, by the signed-in admin
 validate_flows.py	{name}: the step did not complete
 validate_lsp.py	P3 completion carries a real signature
@@ -288,9 +293,11 @@ validate_named_queries.py	Rename dialog: Rename moves the files on the gateway (
 validate_named_queries.py	Rename dialog: an illegal name is refused
 validate_named_queries.py	Rename dialog: opens on the current path and Rename is disabled until it changes
 validate_named_queries.py	Rename dialog: the listing has the new path and not the old one
+validate_named_queries.py	Save query: a settings write refused after the SQL landed says so and leaves only the SQL saved
 validate_named_queries.py	Save query: database, documentation and the one remaining security row are on disk
 validate_named_queries.py	Save query: parameters on disk are in the table's order, with the integer sqlType codes
 validate_named_queries.py	Save query: query.sql holds exactly the typed SQL
+validate_named_queries.py	Save query: retrying after a refused settings write raises no conflict and the gateway holds the SQL and the settings
 validate_named_queries.py	Security rows: Add security row adds a second row
 validate_named_queries.py	Security rows: Remove drops the first row, the second moves up
 validate_named_queries.py	Security rows: a fresh query starts with one blank row

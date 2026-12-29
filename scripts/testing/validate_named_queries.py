@@ -16,8 +16,11 @@ Usage:
     SI_GATEWAY_CONFIG=$PWD/scripts/testing/config.local.json PLAYWRIGHT_BROWSERS_PATH=$HOME/.cache/ms-playwright \
       scripts/testing/.venv/bin/python scripts/testing/validate_named_queries.py
 Needs DOCKER_HOST pointing at the rig host (docs/TESTING.md, Rig setup).
+
+`SI_BREAK=<id>` skips the user action of one check (id: query-retry).
 """
 import json
+import os
 import sys
 import urllib.parse
 from pathlib import Path
@@ -32,6 +35,28 @@ NQ_DIR = f"{PROJECTS_DIR}/{PROJECT}/ignition/named-query"
 OTHER_NQ_DIR = f"{PROJECTS_DIR}/Other/ignition/named-query"
 PARENT = "Other"
 DATASOURCE = "Postgres_Test"
+_BREAK = {b for b in os.environ.get("SI_BREAK", "").split(",") if b}
+
+# Answers the first settings write for NQ_V/Retry with a 500 in the page, so the gateway never gets it.
+# Every other request, the retry included, goes through untouched.
+REFUSE_JS = """() => {
+  const nativeFetch = window.fetch.bind(window);
+  window.__siRefused = 0;
+  window.fetch = async (input, init) => {
+    const url = decodeURIComponent(typeof input === 'string' ? input : input.url);
+    if (!window.__siRefused && init?.method === 'POST' && url.includes('/api/named-queries/settings/')
+        && url.includes('NQ_V/Retry')) {
+      window.__siRefused += 1;
+      return new Response(JSON.stringify({error: 'refused by the live suite'}),
+                          {status: 500, headers: {'Content-Type': 'application/json'}});
+    }
+    return nativeFetch(input, init);
+  };
+}"""
+
+
+def act(name):
+    return not ("all" in _BREAK or name in _BREAK)
 
 
 def enc(path):
@@ -346,6 +371,59 @@ def run(page, csrf):
     record("Discard override: Template's copy is gone from disk, the parent's stays, and the query is inherited again",
            not disk_exists(local) and disk_read(f"{OTHER_NQ_DIR}/{ROOT}/Base/query.sql") == "SELECT 'parent' AS who"
            and after["origin"] == "inherited", f"origin {after['origin']}")
+
+    refused_settings_retry(page, csrf)
+
+
+def refused_settings_retry(page, csrf):
+    """The SQL lands, the settings write is refused, and Save is pressed again."""
+    path = f"{ROOT}/Retry"
+    content = f"api/named-queries/content/{enc(path)}?project={PROJECT}"
+    settings = f"api/named-queries/settings/{enc(path)}?project={PROJECT}"
+
+    def held():
+        sql = call(page, content, headers={"Accept": "text/plain"})["text"]
+        return sql, call(page, settings)["json"]["settings"]["description"]
+
+    made = call(page, content, "POST", {"sql": "SELECT 1 AS a"}, csrf)
+    assert made["status"] == 200, made
+    page.reload(wait_until="load")
+    page.wait_for_selector(".activity-bar")
+    pick_project(page, PROJECT)
+    open_nq_view(page)
+    reveal(page, ROOT)
+    tree_item(page, "Retry").click()
+    page.wait_for_selector(".nq-editor", timeout=15000)
+    set_sql(page, "SELECT 2 AS a")
+    page.get_by_role("tab", name="Settings").click()
+    page.get_by_label("Description").fill("kept after a retry")
+    page.evaluate(REFUSE_JS)
+    save = page.locator("button.workspace-save")
+    notice = page.locator(".workspace-notice")
+    save.click()
+    for _ in range(60):
+        if "Could not save" in " ".join(notice.all_inner_texts()):
+            break
+        page.wait_for_timeout(250)
+    said = " ".join(notice.all_inner_texts())
+    sql, description = held()
+    refused = page.evaluate("window.__siRefused")
+    record("Save query: a settings write refused after the SQL landed says so and leaves only the SQL saved",
+           refused == 1 and "Could not save Retry" in said and sql == "SELECT 2 AS a"
+           and description != "kept after a retry", [refused, said, sql, description])
+    if act("query-retry"):
+        save.click()
+    for _ in range(60):
+        if held()[1] == "kept after a retry" or page.locator(".conflict-dialog").count():
+            break
+        page.wait_for_timeout(250)
+    page.wait_for_timeout(1000)
+    sql, description = held()
+    conflicts = page.locator(".conflict-dialog").count()
+    said = " ".join(notice.all_inner_texts())
+    record("Save query: retrying after a refused settings write raises no conflict and the gateway holds the SQL and the settings",  # noqa: E501 - one literal, read by check_inventory.py
+           sql == "SELECT 2 AS a" and description == "kept after a retry" and conflicts == 0
+           and "Could not save" not in said and save.is_disabled(), [sql, description, conflicts, said])
 
 
 if __name__ == "__main__":

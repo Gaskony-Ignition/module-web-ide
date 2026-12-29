@@ -8,7 +8,7 @@ Creates the fixtures it destroys (`shellflow/` library scripts, a `ShellFlow/` n
 `shellx_timer`) and clears its own first.
 
 `SI_BREAK=<id>` skips the user action of one check (ids: save-anyway-impact, call-sites, save-anyway-parse,
-rerun, frame, resize, open-in-editor, badge-script, badge-query, queued-save).
+rerun, frame, resize, open-in-editor, badge-script, badge-query, queued-save, second-save).
 
 Usage:
     SI_GATEWAY_CONFIG=$PWD/config.local.json PLAYWRIGHT_BROWSERS_PATH=$HOME/.cache/ms-playwright \
@@ -89,7 +89,7 @@ LATENCY_JS = """(() => {
 
 
 def clear(page, csrf, project):
-    for mod in ("callee", "caller", "test_flow", "boom", "twice", "lag", "queued", "audit_a", "audit_b", "race"):
+    for mod in ("callee", "caller", "test_flow", "boom", "twice", "lag", "queued", "both", "audit_a", "audit_b", "race"):
         delete_script(page, csrf, project, f"{PKG}.{mod}")
     listing = api(page, "GET", f"api/named-queries?project={project}")["json"]["queries"]
     for q in sorted((q for q in listing if q["path"].startswith(NQ)), key=lambda e: -e["path"].count("/")):
@@ -122,6 +122,7 @@ def main():
             write_script(page, csrf, project, f"{PKG}.lag", "x = 1\n")
             write_script(page, csrf, project, f"{PKG}.queued", "q = 0\n")
             write_script(page, csrf, project, f"{PKG}.race", "r = 0\n")
+            write_script(page, csrf, project, f"{PKG}.both", "b = 0\n")
             write_script(page, csrf, project, f"{PKG}.test_flow",
                          "from scriptide import test, assertEquals\n\n@test\ndef test_ok():\n\tassertEquals(1, 1)\n\n"
                          "@test\ndef test_bad():\n\tassertEquals(1, 2)\n")
@@ -350,6 +351,47 @@ def checks(context, page, frames, csrf, project):
         page.get_by_role("button", name=re.compile("^Close queued")).click()
         discard = page.get_by_role("button", name="Discard changes")
         if discard.count():
+            discard.click()
+
+    # ---- text and settings both unsaved: Ctrl+S, type, Ctrl+S again while the first is still saving --------------------
+    with section("a second save of text and settings while the first is on the wire"):
+        both_rel = f"ignition/script-python/{PKG}/both/code.py"
+        both_url = f"api/scripts/attributes/{up.quote(f'ignition/script-python/{PKG}/both', safe='')}?project={up.quote(project)}"
+
+        def held_scope():
+            return str(api(page, "GET", both_url)["json"]["attributes"].get("hintScope"))
+
+        open_library(page, "both")
+        field = page.locator(".config-strip select").first
+        field.wait_for(timeout=15000)
+        before = held_scope()
+        wanted = next(o for o in field.locator("option").evaluate_all("els => els.map(e => e.value)")
+                      if o not in (before, field.input_value()))
+        page.evaluate("window.__siSlowSave = {match: 'shellflow/both', ms: 4000}")
+        edit(page, "b = 1", "both")
+        field.select_option(wanted)
+        page.locator(f".cm-content[aria-label='Code editor: ignition/script-python/{PKG}/both']").click()
+        page.keyboard.press("Control+s")
+        first = until(page, lambda: disk(project, both_rel) == "b = 1", 15)
+        edit(page, "b = 2", "both")
+        if act("second-save"):
+            page.keyboard.press("Control+s")
+        held = page.evaluate("window.__siHeld === true")   # the second Ctrl+S came before the first was answered
+        dirty = page.locator(".tab-label", has_text="both").locator(".tab-dirty")
+        until(page, lambda: disk(project, both_rel) == "b = 2" and held_scope() == wanted and dirty.count() == 0, 30)
+        page.wait_for_timeout(2000)     # a late conflict from the second save would be on screen by now
+        body, scope, conflicts = disk(project, both_rel), held_scope(), page.locator(".conflict-dialog").count()
+        said = " ".join(page.locator(".workspace-notice").all_inner_texts())
+        record("save: with text and settings both unsaved a second Ctrl+S during the first raises no conflict and the gateway holds the second text and the setting",  # noqa: E501 - one literal, read by check_inventory.py
+               bool(first) and held and body == "b = 2" and scope == wanted and conflicts == 0
+               and "Could not save" not in said,
+               [bool(first), held, body, before, wanted, scope, conflicts, said])
+        page.evaluate("window.__siSlowSave = null")
+        if conflicts:
+            page.keyboard.press("Escape")
+        page.get_by_role("button", name=re.compile("^Close both")).click()
+        discard = page.get_by_role("button", name="Discard changes")
+        if discard.count():     # only when the check above failed
             discard.click()
 
     # ---- Tests: Re-run N failed posts only the failed ids ---------------------------------------------------------------------

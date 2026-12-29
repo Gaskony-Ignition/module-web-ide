@@ -377,6 +377,92 @@ def t_navigation(page, wire):
            [tabs_before - 1, 0])
 
 
+# Holds the answer to the first body save of edbuf/closing for 4 s, after the gateway has written it, so
+# that text can be typed while Save and close is still saving.
+HOLD_CLOSING_JS = """() => {
+  const nativeFetch = window.fetch.bind(window);
+  window.__siHeld = false;
+  let answered = false;
+  window.fetch = async (input, init) => {
+    const res = await nativeFetch(input, init);
+    const url = decodeURIComponent(typeof input === 'string' ? input : input.url);
+    if (!answered && init?.method === 'POST' && url.includes('/api/scripts/content') && url.includes('edbuf/closing')) {
+      answered = true;
+      window.__siHeld = true;
+      await new Promise((r) => setTimeout(r, 4000));
+      window.__siHeld = false;
+    }
+    return res;
+  };
+}"""
+
+
+def t_close(page, wire):
+    """Closing a tab with unsaved settings, and Save and close with text typed while it saves."""
+    put_fixtures(page, {"closing": "x = 1"})
+    open_ide(page)
+    open_script(page, "closing")
+    route = f"api/scripts/attributes/{enc(LIB + PKG + '/closing')}?project={PROJECT}"
+
+    def scope():
+        return str(api(page, "GET", route)["json"]["attributes"].get("hintScope"))
+
+    def settle(cond):
+        for _ in range(60):
+            if cond():
+                return
+            page.wait_for_timeout(250)
+
+    code = page.locator(f".cm-content[aria-label='Code editor: {LIB}{PKG}/closing']")
+    tab = page.locator(".tab-label[title$='edbuf/closing']")
+    close = page.locator("button[aria-label^='Close'][aria-label$='closing']")
+    ask = page.get_by_role("alertdialog").filter(has_text="before closing")
+    field = page.locator(".config-strip select").first
+    field.wait_for(timeout=15000)
+    before = scope()
+    wanted = next(o for o in field.locator("option").evaluate_all("els => els.map(e => e.value)")
+                  if o not in (before, field.input_value()))
+
+    # ---- only the settings are unsaved: the x asks first ----
+    field.select_option(wanted)
+    close.click()
+    page.wait_for_timeout(500)
+    expect("tabs: closing a tab whose settings alone are unsaved asks first",
+           [ask.count(), tab.count(), scope()], [1, 1, before])
+    if ask.count():
+        ask.get_by_role("button", name="Cancel").click()
+    else:
+        open_script(page, "closing")
+
+    # ---- Save and close, typing while the body write is still unanswered ----
+    set_buffer(page, "x = 2")
+    field.select_option(wanted)
+    page.evaluate(HOLD_CLOSING_JS)
+    close.click()
+    ask.get_by_role("button", name="Save and close").click()
+    settle(lambda: page.evaluate("window.__siHeld === true"))
+    held = page.evaluate("window.__siHeld === true")
+    if tab.count():
+        code.click()
+        page.keyboard.press("Control+End")
+        page.keyboard.insert_text("\ny = 2")
+    settle(lambda: page.evaluate("window.__siHeld === false") and scope() == wanted)
+    page.wait_for_timeout(2000)     # the close, if it were coming, follows the settings write at once
+    typed = code.inner_text() if code.count() else None
+    expect("tabs: Save and close keeps the tab open while text typed during the save is unsaved",
+           [held, tab.count(), typed, page.locator(".tab-strip .tab-dirty").count()], [True, 1, "x = 2\ny = 2", 1])
+    expect("tabs: Save and close writes the settings and the text being saved to the gateway",
+           [read_disk(PROJECT, f"{PKG}/closing"), scope()], ["x = 2", wanted])
+
+    # ---- Save and close again, with nothing typed meanwhile: now it closes ----
+    if tab.count():
+        close.click()
+        ask.get_by_role("button", name="Save and close").click()
+        settle(lambda: tab.count() == 0)
+    expect("tabs: Save and close closes the tab once text and settings are all on the gateway",
+           [tab.count(), read_disk(PROJECT, f"{PKG}/closing"), scope()], [0, "x = 2\ny = 2", wanted])
+
+
 def reload_ide(page):
     """Reload the page keeping localStorage (open_ide clears it), then pick the project again."""
     page.reload(wait_until="load")
@@ -639,7 +725,8 @@ def main():
         cleanup(page)
         try:
             only = os.environ.get("SI_ONLY")
-            for fn in [f for f in (t_editor, t_navigation, t_sync, t_session_banner, t_presence_and_git, t_lsp_wire)
+            for fn in [f for f in (t_editor, t_navigation, t_sync, t_session_banner, t_presence_and_git, t_lsp_wire,
+                                   t_close)
                        if not only or f.__name__ in only.split(",")]:
                 try:
                     cleanup(page)
