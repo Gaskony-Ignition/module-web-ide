@@ -515,6 +515,35 @@ def api_checks():
     record("move to an unknown provider is a 404 or 400",
            call("POST", "/api/tags/move", {"paths": [FP + "/dup1"], "destination": "[NoSuchProvider_zz]"})["status"] in (400, 404))
 
+    # ---- a move of two under Abort where one name is taken: whether the other still moves is the platform's to say
+    create(FP, {"name": "ab_src", "tagType": "Folder", "tags": [atomic("free", value=1), atomic("taken", value=2)]})
+    create(FP, {"name": "ab_dest", "tagType": "Folder", "tags": [atomic("taken", value=99)]})
+    r = call("POST", "/api/tags/move", {"paths": [FP + "/ab_src/free", FP + "/ab_src/taken"],
+                                        "destination": FP + "/ab_dest", "copy": False, "collision": "Abort"})
+    src, dest = names(FP + "/ab_src"), names(FP + "/ab_dest")
+    print(f"  [INFO] Abort with one of two names taken: 'free' {'moved' if 'free' in dest else 'stayed'}; answer {r['text']}")
+    record("a move of two tags under Abort where one name is taken says so, overwrites nothing and loses neither",
+           r["status"] == 200 and r["json"]["ok"] is False and "taken" in src and ("free" in src) != ("free" in dest)
+           and edit(FP + "/ab_dest/taken")["local_obj"].get("value") == 99
+           and edit(FP + "/ab_src/taken")["local_obj"].get("value") == 2, [r["text"], src, dest])
+    delete(FP + "/ab_src", FP + "/ab_dest")
+
+    # ---- whole numbers longer than the 64 bits the platform keeps
+    create(FP, {"name": "long", "tagType": "Folder", "tags": [atomic("i8", "Int8", 5), atomic("f8", "Float8", 5)]})
+    long_write = call("POST", "/api/tags/write", {"path": FP + "/long/i8", "value": 1e19})
+    before = edit(FP + "/long/i8")
+    long_save = save(FP + "/long/i8", {**before["local_obj"], "value": 2**64 + 1}, before["signature"])
+    record("a write and a save of a number longer than 64 bits to an Int8 are a 400 saying so, and leave its value",
+           [long_write["status"], long_save["status"]] == [400, 400]
+           and all("too long for a whole number" in (r["json"] or {}).get("error", "") for r in (long_write, long_save))
+           and read_values(FP + "/long/i8")[0]["value"] == 5 and edit(FP + "/long/i8")["signature"] == before["signature"],
+           [long_write["text"], long_save["text"], read_values(FP + "/long/i8")])
+    w = call("POST", "/api/tags/write", {"path": FP + "/long/f8", "value": 1e19})
+    v = read_values(FP + "/long/f8")
+    record("...and a Float8 takes the same number", w["status"] == 200 and w["json"]["ok"] is True
+           and float(v[0]["value"]) == 1e19, [w["text"], v])
+    delete(FP + "/long")
+
     # ---- export / import round trip
     ex = call("GET", "/api/tags/export?path=" + q(FP + "/sub"))
     exo = json.loads((ex["json"] or {}).get("json", "{}"))
@@ -1879,8 +1908,8 @@ def editor_checks():
            [told, stayed, late["text"], ok and ok["local_obj"], exists(FP + "/late1"), tabs(), notice()])
     close_all_tabs()
 
-    # a move of two that lands in part: the destination already has a tag of one name
-    create(FP, {"name": "part", "tagType": "Folder", "tags": [atomic("pt2", "Int4", 99)]}, "Overwrite")
+    # a move of two that lands in part: pt1 is really moved, alone, and the answer says pt2 was refused
+    create(FP, {"name": "part", "tagType": "Folder"}, "Overwrite")
     create(FP, atomic("pt1", "Int4", 1), "Overwrite")
     create(FP, atomic("pt2", "Int4", 2), "Overwrite")
     page.get_by_role("button", name="Refresh", exact=True).click()
@@ -1888,22 +1917,33 @@ def editor_checks():
     for leaf in ("pt1", "pt2"):
         open_tag(FP + "/" + leaf)
         field("Tooltip", "Metadata").fill(f"typed in {leaf}")
-    row(FP + "/pt1").click()
-    row(FP + "/pt2").click(modifiers=["Control"])
-    ctx(FP + "/pt2", "Cut")
-    ctx(FP + "/part", "Paste")
-    until(lambda: exists(FP + "/part/pt1"), 8)
-    until(lambda: page.locator(f'section.tag-doc[aria-label="Tag {FP}/part/pt1"]').count() == 1, 8)
-    landed = [exists(FP + "/part/pt1"), exists(FP + "/pt1"), exists(FP + "/pt2"), edit(FP + "/part/pt2")["local_obj"].get("value")]
+    moves = []
+
+    def move_the_first(route):
+        sent = route.request.post_data_json
+        answer = route.fetch(post_data={**sent, "paths": [FP + "/pt1"]})
+        moves.append([sent["paths"], answer.json()["ok"]])
+        route.fulfill(status=200, content_type="application/json", body=json.dumps({"ok": False, "results": ["Good", "Bad"]}))
+
+    page.route("**/api/tags/move", move_the_first)
+    try:
+        row(FP + "/pt1").click()
+        row(FP + "/pt2").click(modifiers=["Control"])
+        ctx(FP + "/pt2", "Cut")
+        ctx(FP + "/part", "Paste")
+        until(lambda: page.locator(f'section.tag-doc[aria-label="Tag {FP}/part/pt1"]').count() == 1, 8)
+    finally:
+        page.unroute("**/api/tags/move")
+    landed = [exists(FP + "/part/pt1"), exists(FP + "/pt1"), exists(FP + "/pt2"), exists(FP + "/part/pt2")]
     wrote = []
     for leaf, path in (("pt1", FP + "/part/pt1"), ("pt2", FP + "/pt2")):
         page.locator(".tab-strip .tab", has_text=leaf).click()
         page.locator(".workspace-save").click()
         wrote.append(bool(wait_saved(path, lambda e, leaf=leaf: e["local_obj"].get("tooltip") == f"typed in {leaf}")))
-    record("a move of two tags where one name is taken takes along the tab of the one that moved, leaves the other's, and each saves where its tag is",  # noqa: E501 - one literal, read by check_inventory.py
-           landed == [True, False, True, 99] and wrote == [True, True] and not exists(FP + "/pt1")
-           and edit(FP + "/part/pt2")["local_obj"].get("tooltip") is None and page.locator(".conflict-dialog").count() == 0,
-           [landed, wrote, exists(FP + "/pt1"), tabs(), notice()])
+    record("a move of two tags where only one moves takes along the tab of the one that moved, leaves the other's, and each saves where its tag is",  # noqa: E501 - one literal, read by check_inventory.py
+           moves == [[[FP + "/pt1", FP + "/pt2"], True]] and landed == [True, False, True, False] and wrote == [True, True]
+           and not exists(FP + "/pt1") and not exists(FP + "/part/pt2") and page.locator(".conflict-dialog").count() == 0,
+           [moves, landed, wrote, exists(FP + "/pt1"), exists(FP + "/part/pt2"), tabs(), notice()])
     close_all_tabs()
 
     # whole numbers JavaScript rounds
@@ -1927,6 +1967,14 @@ def editor_checks():
     record("Write Value writes an Int8 beyond 2^53 digit for digit",
            until(lambda: read_values(FP + "/big8")[0].get("value") == "9007199254740995", 8) is True,
            read_values(FP + "/big8"))
+    until(dialog_gone, 5)
+    ctx(FP + "/big8", "Write Value…")
+    fill_dialog("9223372036854775808", submit=False)
+    said, held = dialog().inner_text(), dialog().locator("button[type=submit]").is_disabled()
+    dialog().get_by_role("button", name="Cancel", exact=True).click()
+    record("Write Value refuses a number too long for an Int8, saying what fits, and the tag keeps its value",
+           "from -9223372036854775808 to 9223372036854775807" in said and held
+           and read_values(FP + "/big8")[0].get("value") == "9007199254740995", [said, held, read_values(FP + "/big8")])
 
 
 def save_ctrl_s_in_form():

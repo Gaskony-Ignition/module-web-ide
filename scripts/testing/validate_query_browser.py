@@ -1641,6 +1641,21 @@ def main():
             viewer_text = page.locator(".qb-cellviewer-text").inner_text()
             record("D: the cell viewer shows the full value", viewer_text == "alpha", viewer_text)
             page.click(".qb-cellviewer button:has-text('Close')")
+
+            run_sql(page, csrf, f"INSERT INTO {D_TABLE} VALUES (4,'{{\"id\":9007199254740993,\"p\":1.10}}')")
+            set_editor_text(page, f"SELECT note FROM {D_TABLE} WHERE n = 4")
+            click_run(page)
+            wait_for_run_to_finish(page)
+            page.locator(".qb-table td", has_text="9007199254740993").first.click()
+            viewer_text = page.locator(".qb-cellviewer-text").inner_text()
+            page.evaluate("() => navigator.clipboard && navigator.clipboard.writeText('')")
+            page.locator(".qb-cellviewer").get_by_role("button", name="Copy", exact=True).click()
+            page.locator(".qb-cellviewer").get_by_role("button", name="Copied", exact=True).wait_for()
+            clip = page.evaluate("async () => navigator.clipboard ? await navigator.clipboard.readText() : null")
+            laid_out = '{\n  "id": 9007199254740993,\n  "p": 1.10\n}'
+            record("D: the cell viewer lays out a JSON value with its numbers as the database wrote them, and Copy copies that",
+                   [viewer_text, clip] == [laid_out, laid_out], [viewer_text, clip])
+            page.click(".qb-cellviewer button:has-text('Close')")
         finally:
             run_sql(page, csrf, f"DROP TABLE IF EXISTS {D_TABLE}")
 

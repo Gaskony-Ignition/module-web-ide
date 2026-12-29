@@ -728,6 +728,9 @@ def t_frozen_window(page, wire):
         bar.get_by_role("button", name="Discard").click()
         wait_for(lambda: kept() == [], "the draft to be discarded in the other window")
         cdp.send("Page.setWebLifecycleState", {"state": "active"})
+        # Its process hears of the change to the store separately, and until then takes its draft for kept.
+        wait_for(lambda: first.evaluate("() => !Object.keys(localStorage).some((k) => k.startsWith('scriptide.draft.'))"),
+                 "the first window to see its draft gone")
         first.bring_to_front()
         # Headless pages count as focused throughout, so the browser sends no event of its own.
         first.evaluate("() => window.dispatchEvent(new Event('focus'))")

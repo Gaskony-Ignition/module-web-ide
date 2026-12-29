@@ -408,6 +408,7 @@ validate_query_browser.py	Ctrl+Enter with a selection runs only the selected lin
 validate_query_browser.py	D: a third click turns sorting off (aria-sort cleared)
 validate_query_browser.py	D: clicking a column header sorts ascending
 validate_query_browser.py	D: clicking it again sorts descending
+validate_query_browser.py	D: the cell viewer lays out a JSON value with its numbers as the database wrote them, and Copy copies that
 validate_query_browser.py	D: the cell viewer shows the full value
 validate_query_browser.py	D: the filter box narrows rows and reports 'n of m rows'
 validate_query_browser.py	DATE renders as a plain ISO date
@@ -594,6 +595,7 @@ validate_tag_editor.py	...Data Type and Value Source show the definition's value
 validate_tag_editor.py	...a disabled item says why (title)
 validate_tag_editor.py	...and Copy, Copy Path, Export and Refresh stay enabled
 validate_tag_editor.py	...and Script Console is pressed again, Query not
+validate_tag_editor.py	...and a Float8 takes the same number
 validate_tag_editor.py	...and again: dup3
 validate_tag_editor.py	...and an open tab on the dragged tag follows it
 validate_tag_editor.py	...and fills the right pane's height
@@ -691,6 +693,7 @@ validate_tag_editor.py	UDT definition save adds the parameter...
 validate_tag_editor.py	UDT instance save writes its parameter override...
 validate_tag_editor.py	Write Value is disabled on a folder
 validate_tag_editor.py	Write Value refuses a non-number for an Int4 as you type
+validate_tag_editor.py	Write Value refuses a number too long for an Int8, saying what fits, and the tag keeps its value
 validate_tag_editor.py	Write Value writes an Int8 beyond 2^53 digit for digit
 validate_tag_editor.py	Write Value writes to the gateway
 validate_tag_editor.py	XML export -> XML import into another folder: recursive configs are equal (nesting, alarms, OPC, UDT instance parameters)
@@ -707,7 +710,8 @@ validate_tag_editor.py	a freshly opened tag is clean
 validate_tag_editor.py	a memory tag has no OPC fields
 validate_tag_editor.py	a memory tag's Properties tab (the default) shows Basic, Value, Numeric, Metadata, Security, Scripting, Alarms and History
 validate_tag_editor.py	a mode that needs a second setpoint shows High Setpoint
-validate_tag_editor.py	a move of two tags where one name is taken takes along the tab of the one that moved, leaves the other's, and each saves where its tag is
+validate_tag_editor.py	a move of two tags under Abort where one name is taken says so, overwrites nothing and loses neither
+validate_tag_editor.py	a move of two tags where only one moves takes along the tab of the one that moved, leaves the other's, and each saves where its tag is
 validate_tag_editor.py	a new-tag name with / is refused as you type and Create stays disabled
 validate_tag_editor.py	a pre-8 flat XML import lands under the base path, nested
 validate_tag_editor.py	a read with no paths is a 400
@@ -722,6 +726,7 @@ validate_tag_editor.py	a second tag opens in the left pane
 validate_tag_editor.py	a tag rename asked for while a save is under way waits for it: the edit is on the renamed tag and the old one does not come back
 validate_tag_editor.py	a tag rename that lands only after the page reported no answer is followed by the next save, which writes the new path and brings nothing back
 validate_tag_editor.py	a tag with no alarms says so
+validate_tag_editor.py	a write and a save of a number longer than 64 bits to an Int8 are a 400 saying so, and leave its value
 validate_tag_editor.py	a write to a missing tag reports not ok
 validate_tag_editor.py	a write with no value is a 400
 validate_tag_editor.py	a {kind} reached ExecAudit with its target and the admin user

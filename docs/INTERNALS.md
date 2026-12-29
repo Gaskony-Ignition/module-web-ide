@@ -210,8 +210,10 @@ then spins; the repeat is what makes a Stop reliable. It stops being sent when t
   to the bar. "Keep mine" reads the gateway again first, and asks again if what is in question has changed.
 - **JSON the page reads and writes back goes through `lib/exactJson.ts`**, not `JSON.parse`: tag configurations, a named
   query's settings and its test run's result hold 64-bit whole numbers, which a JavaScript number rounds beyond 2^53. There they
-  are a `bigint`. Script and Web Dev settings hold none that big (the gateway caps them), and tag values and Query Browser
-  results that big arrive as text.
+  are a `bigint`; a Float4, Float8 or Double stays a plain number. Beyond 64 bits the page refuses the value and the
+  gateway answers 400. Script and Web Dev settings hold none that big (the gateway caps them), and tag values and Query
+  Browser results that big arrive as text. The results grid's cell viewer lays out JSON text without reading its numbers
+  (`lib/cellText.ts`), so they show, and copy, as the database wrote them.
 - **A write that names a signature never creates.** With `If-Match` and nothing at the path the gateway answers 404
   (`HandlerSupport.refuseUnlessCreating`): the script or query was renamed or deleted, and writing it would bring it
   back. A create sends no signature. An inherited resource counts as being there, so a first override still works.

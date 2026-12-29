@@ -88,6 +88,10 @@ Fixes from the independent review of 2.1.0 (GAS-636).
 - Editing any property of a tag that held a whole number beyond 9,007,199,254,740,991 (an Int8 value, a UDT
   parameter) also changed that number, by rounding it. So did **Write Value…** with such a number, and editing a named query
   with a row limit that big, and a named query's test run showed such a result rounded. Every digit is now kept.
+- A number too long for an Int8 tag, an Integer or Long UDT parameter or a query's row limit was stored as a different
+  number without a word. It is now refused, and the message says what fits.
+- The Query Browser's cell viewer rounded long whole numbers and dropped trailing zeros inside a JSON value, and **Copy**
+  copied them so. It now shows and copies the numbers as they are in the database.
 - When the text of a script, or the SQL of a query, was saved but its settings were refused, the message said the whole tab
   was not saved. It now says which part was and was not.
 - When a save puts somebody else's text or settings in your tab, the message saying so now stays until you dismiss it.
