@@ -9,7 +9,7 @@ This suite creates the fixtures it destroys and clears its own first (`shellx/` 
 the policy keys it sets are removed again whatever happens).
 
 `SI_BREAK=<id>[,<id>]` (ids: ctrl-b, ctrl-j, prod-run-asks, prod-continue, prod-shell, error-stays, dismiss,
-escape-dialog, problems-click, beforeunload, settings-dot, settings-leave, theme, maximise,close-panel, export-all, import-open, prod-tests, prod-tests-continue, prod-nq-test, prod-nq-continue, one-save, ctrl-s-strip, ctrl-s-nq, doc-menu, pull, more-menus, prod-query-asks, prod-query-continue, tree-menu, tree-f2, tree-delete, tree-arrows, nq-menu, nq-folder-rename, wd-menu, wd-delete) skips the USER ACTION the named check performs (the click, the
+escape-dialog, problems-click, beforeunload, theme, maximise, close-panel, export-all, import-open, prod-tests, prod-tests-continue, prod-nq-test, prod-nq-continue, one-save, ctrl-s-strip, ctrl-s-nq, doc-menu, pull, more-menus, prod-query-asks, prod-query-continue, tree-menu, tree-f2, tree-delete, tree-arrows, nq-menu, nq-folder-rename, wd-menu, wd-delete) skips the USER ACTION the named check performs (the click, the
 keystroke, the file written), leaving the assertion as it was, so a check that cannot fail shows itself
 by still passing. It never edits the expected value.
 
@@ -433,8 +433,7 @@ def checks(browser, context, page, session, frames, csrf, project):
     scope.wait_for(timeout=15000)
     was = scope.input_value()
     wanted = next(o for o in scope.locator("option").evaluate_all("els => els.map(e => e.value)") if o != was)
-    if act("settings-dot"):
-        scope.select_option(wanted)
+    scope.select_option(wanted)
     record("labels: a tab whose settings alone are unsaved carries the unsaved-changes marker",
            page.get_by_label("unsaved changes").count() == 1)
     scope.select_option(was)
@@ -484,10 +483,7 @@ def checks(browser, context, page, session, frames, csrf, project):
     scope.wait_for(timeout=15000)
     was = scope.input_value()
     wanted = next(o for o in scope.locator("option").evaluate_all("els => els.map(e => e.value)") if o != was)
-    if act("settings-leave"):
-        scope.select_option(wanted)     # also the user activation a browser wants before it will ask
-    else:
-        pages.locator(".cm-content").first.click()
+    scope.select_option(wanted)     # also the user activation a browser wants before it will ask
     pages.close(run_before_unload=True)
     until(anchor, lambda: "beforeunload" in typess or pages.is_closed(), 10)
     until(anchor, lambda: "beforeunload" in typess, 2)

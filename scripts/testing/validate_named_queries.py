@@ -16,12 +16,8 @@ Usage:
     SI_GATEWAY_CONFIG=$PWD/scripts/testing/config.local.json PLAYWRIGHT_BROWSERS_PATH=$HOME/.cache/ms-playwright \
       scripts/testing/.venv/bin/python scripts/testing/validate_named_queries.py
 Needs DOCKER_HOST pointing at the rig host (docs/TESTING.md, Rig setup).
-
-`SI_BREAK=<id>` skips the user action of one check (ids: query-retry, moved-save, moved-watch,
-delete-setting).
 """
 import json
-import os
 import sys
 import urllib.parse
 from pathlib import Path
@@ -36,7 +32,6 @@ NQ_DIR = f"{PROJECTS_DIR}/{PROJECT}/ignition/named-query"
 OTHER_NQ_DIR = f"{PROJECTS_DIR}/Other/ignition/named-query"
 PARENT = "Other"
 DATASOURCE = "Postgres_Test"
-_BREAK = {b for b in os.environ.get("SI_BREAK", "").split(",") if b}
 
 # Answers the first settings write for NQ_V/Retry with a 500 in the page, so the gateway never gets it.
 # Every other request, the retry included, goes through untouched.
@@ -54,10 +49,6 @@ REFUSE_JS = """() => {
     return nativeFetch(input, init);
   };
 }"""
-
-
-def act(name):
-    return not ("all" in _BREAK or name in _BREAK)
 
 
 def enc(path):
@@ -325,8 +316,7 @@ def run(page, csrf):
     page.wait_for_selector(".nq-editor")
     # A setting typed and not saved: the delete must not then ask to save the deleted query.
     page.get_by_role("tab", name="Settings").click()
-    if act("delete-setting"):
-        page.get_by_label("Description").fill("typed, then the query is deleted")
+    page.get_by_label("Description").fill("typed, then the query is deleted")
     record("Tree delete: the query about to be deleted has a setting unsaved",
            page.locator(".tab-strip").get_by_label("unsaved changes").count() == 1)
     page.get_by_label("Delete Totals2").click()
@@ -425,8 +415,7 @@ def refused_settings_retry(page, csrf):
     record("Save query: a settings write refused after the SQL landed says so and leaves only the SQL saved",
            refused == 1 and "Could not save Retry" in said and sql == "SELECT 2 AS a"
            and description != "kept after a retry", [refused, said, sql, description])
-    if act("query-retry"):
-        save.click()
+    save.click()
     for _ in range(60):
         if held()[1] == "kept after a retry" or page.locator(".conflict-dialog").count():
             break
@@ -463,21 +452,24 @@ def settings_moved_on_the_gateway(page, csrf):
                      "baseSignature": now["signature"]}, csrf, {"If-Match": now["signature"]})
         assert made["status"] == 200, made
 
-    def is_settings_read(r):
-        url = urllib.parse.unquote(r.url)
-        return r.request.method == "GET" and "/api/named-queries/settings/" in url and "/Retry" in url
+    def reads(half):
+        def matches(r):
+            url = urllib.parse.unquote(r.url)
+            return r.request.method == "GET" and f"/api/named-queries/{half}/" in url and "/Retry" in url
+        return matches
 
     save = page.locator("button.workspace-save")
     stale = page.locator(".workspace-stale-bar")
     page.get_by_role("tab", name="Settings").click()
-    if act("moved-watch"):
-        field.fill("typed here, not saved")
-    # The watch reads the query once, when it first finds it changed. Waiting for that read, from before the
-    # write, holds whether the pass the focus event asks for or the 20 s one gets there first.
-    with page.expect_response(is_settings_read) as read:
+    field.fill("typed here, not saved")
+    # The watch reads the query once, when it first finds it changed: SQL and settings side by side, and it
+    # decides when it has both. Waiting for both, from before the write, holds whether the pass the focus event
+    # asks for or the 20 s one gets there first.
+    with page.expect_response(reads("settings")) as settings_read, page.expect_response(reads("content")) as sql_read:
         other_writes("written by somebody else")
         page.evaluate("window.dispatchEvent(new Event('focus'))")
-    read.value.finished()
+    settings_read.value.finished()
+    sql_read.value.finished()
     page.evaluate("new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))")
     record("named query: the watch leaves unsaved settings alone when the gateway settings move and says the query changed",  # noqa: E501 - one literal, read by check_inventory.py
            stale.count() == 1 and field.input_value() == "typed here, not saved" and save.is_enabled()
@@ -489,7 +481,7 @@ def settings_moved_on_the_gateway(page, csrf):
         dialog.wait_for()
         listed = " ".join(dialog.locator("[aria-label='Settings that differ']").all_inner_texts())
     record("named query: the conflict over settings alone names the setting that differs",
-           "description" in listed and "identical" not in " ".join(dialog.locator("h2").all_inner_texts()), listed)
+           "description" in listed and dialog.get_by_label("Differences").count() == 0, listed)
     if dialog.count():
         with page.expect_response(lambda r: r.request.method == "POST"
                                   and "/api/named-queries/settings/" in r.url) as kept:
@@ -500,9 +492,8 @@ def settings_moved_on_the_gateway(page, csrf):
 
     field.fill("typed again, not saved")
     other_writes("written by somebody else again")
-    if act("moved-save"):
-        save.click()
-        dialog.wait_for()
+    save.click()
+    dialog.wait_for()
     record("named query: a save refused because the gateway settings moved keeps the unsaved settings in the form",
            dialog.count() == 1 and field.input_value() == "typed again, not saved"
            and held() == "written by somebody else again", [dialog.count(), field.input_value(), held()])

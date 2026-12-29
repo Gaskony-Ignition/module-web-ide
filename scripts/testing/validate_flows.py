@@ -7,17 +7,12 @@ the frames the page sent.
 Creates the fixtures it destroys (`shellflow/` library scripts, a `ShellFlow/` named query and a timer script
 `shellx_timer`) and clears its own first.
 
-`SI_BREAK=<id>` skips the user action of one check (ids: save-anyway-impact, call-sites, save-anyway-parse,
-rerun, frame, resize, open-in-editor, badge-script, badge-query, queued-save, second-save, anyway-settings,
-retry-settings, keep-mine-script, loop-anyway, reload-script).
-
 Usage:
     SI_GATEWAY_CONFIG=$PWD/config.local.json PLAYWRIGHT_BROWSERS_PATH=$HOME/.cache/ms-playwright \
       .venv/bin/python validate_flows.py
 """
 import contextlib
 import json
-import os
 import re
 import sys
 import time
@@ -29,6 +24,8 @@ from run_suite_common import (CONTAINER, GATEWAY_URL, SPA, api, delete_script, d
 
 PROJECTS = "/usr/local/bin/ignition/data/projects"
 PKG = "shellflow"
+# One script each for the refused-twice, merge and rename sections.
+FRESH = ("heldone", "heldtwo", "mixsetting", "mixtext", "mixkeep", "pulled", "over", "early", "gone", "sent", "dupa", "dupb")
 NQ = "ShellFlow"
 TIMER = "shellx_timer"
 WEBDEV_AUDIT = "com.inductiveautomation.webdev/resources/shellflow_audit"
@@ -37,11 +34,6 @@ WEBDEV_AUDIT = "com.inductiveautomation.webdev/resources/shellflow_audit"
 UPDATE_SCRIPT = "ignition/update"
 UPDATE_MARK = "shellflow fixture"
 UPDATE_SOURCE = f"def onUpdate():\n\t# {UPDATE_MARK}: holds a save's answer 3 s\n\timport time\n\ttime.sleep(3)\n"
-_BREAK = {b for b in os.environ.get("SI_BREAK", "").split(",") if b}
-
-
-def act(name):
-    return not ("all" in _BREAK or name in _BREAK)
 
 
 def disk(project, rel):
@@ -108,7 +100,8 @@ REFUSE_ONCE_JS = """(match) => {
 
 
 def clear(page, csrf, project):
-    for mod in ("callee", "caller", "test_flow", "boom", "twice", "lag", "queued", "both", "audit_a", "audit_b", "race", "anyway", "retry", "moved", "loop", "reload"):
+    for mod in ("callee", "caller", "test_flow", "boom", "twice", "lag", "queued", "both", "audit_a", "audit_b", "race", "anyway", "retry", "moved", "loop", "reload",
+                *FRESH, "late", "elsewhere", "arrived", "nowhere"):
         delete_script(page, csrf, project, f"{PKG}.{mod}")
     listing = api(page, "GET", f"api/named-queries?project={project}")["json"]["queries"]
     for q in sorted((q for q in listing if q["path"].startswith(NQ)), key=lambda e: -e["path"].count("/")):
@@ -147,6 +140,8 @@ def main():
             write_script(page, csrf, project, f"{PKG}.moved", "u = 0\n")
             write_script(page, csrf, project, f"{PKG}.loop", "v = 0\n")
             write_script(page, csrf, project, f"{PKG}.reload", "w = 0\n")
+            for mod in FRESH:
+                write_script(page, csrf, project, f"{PKG}.{mod}", f"{mod[0]} = 0\n")
             write_script(page, csrf, project, f"{PKG}.test_flow",
                          "from scriptide import test, assertEquals\n\n@test\ndef test_ok():\n\tassertEquals(1, 1)\n\n"
                          "@test\ndef test_bad():\n\tassertEquals(1, 2)\n")
@@ -220,7 +215,7 @@ def checks(context, page, frames, csrf, project):
         record("save: changing a function other files call raises the bar naming the call sites, and writes nothing",
                bool(asked) and disk(project, callee_rel) == "def f(a):\n\treturn a\n",
                [disk(project, callee_rel), round(time.time() - t_bar, 1), page.locator(".workspace-savewarn").all_inner_texts()])
-        if asked and act("call-sites"):
+        if asked:
             bar.get_by_role("button", name="Show the call sites").click()
         hit = page.locator(".search-panel-file", has_text="caller")
         shown = until(page, lambda: hit.count() >= 1, 20)
@@ -236,8 +231,7 @@ def checks(context, page, frames, csrf, project):
         # find this run's Save as Named Query, not an earlier run's.
         psql("DELETE FROM audit_events WHERE action = 'script-ide-write' "
              "AND (action_target LIKE '%shellflow%' OR action_target LIKE '%ShellFlow%')")
-        if act("save-anyway-impact"):
-            bar.get_by_role("button", name="Save anyway").click()
+        bar.get_by_role("button", name="Save anyway").click()
         until(page, lambda: disk(project, callee_rel).strip() == "def f(a, b): return a", 15)
         record("Save anyway on the call-sites bar writes the script",
                disk(project, callee_rel).strip() == "def f(a, b): return a", disk(project, callee_rel))
@@ -261,8 +255,7 @@ def checks(context, page, frames, csrf, project):
         parse_bar.get_by_role("button", name="Keep editing").click()
         page.keyboard.press("Control+s")
         parse_bar.wait_for(timeout=20000)
-        if act("save-anyway-parse"):
-            parse_bar.get_by_role("button", name="Save anyway").click()
+        parse_bar.get_by_role("button", name="Save anyway").click()
         until(page, lambda: disk(project, callee_rel).strip() == "def (:", 15)
         record("Save anyway on the does-not-parse bar writes the broken script as it is",
                disk(project, callee_rel).strip() == "def (:", disk(project, callee_rel))
@@ -356,8 +349,7 @@ def checks(context, page, frames, csrf, project):
         edit(page, "def (:", "queued")
         field.select_option(wanted)
         page.locator(f".cm-content[aria-label='Code editor: ignition/script-python/{PKG}/queued']").click()
-        if act("queued-save"):
-            page.keyboard.press("Control+s")
+        page.keyboard.press("Control+s")
         # Without this the check could pass with no race: a first save already answered leaves nothing to queue behind.
         held = page.evaluate("window.__siHeld === true")
         parse_bar = page.locator(".workspace-savewarn", has_text="does not parse")
@@ -398,8 +390,7 @@ def checks(context, page, frames, csrf, project):
         page.keyboard.press("Control+s")
         first = until(page, lambda: disk(project, both_rel) == "b = 1", 15)
         edit(page, "b = 2", "both")
-        if act("second-save"):
-            page.keyboard.press("Control+s")
+        page.keyboard.press("Control+s")
         held = page.evaluate("window.__siHeld === true")   # the second Ctrl+S came before the first was answered
         dirty = page.locator(".tab-label", has_text="both").locator(".tab-dirty")
         until(page, lambda: disk(project, both_rel) == "b = 2" and held_scope() == wanted and dirty.count() == 0, 30)
@@ -449,8 +440,7 @@ def checks(context, page, frames, csrf, project):
         page.keyboard.press("Control+s")
         parse_bar = page.locator(".workspace-savewarn", has_text="does not parse")
         until(page, lambda: parse_bar.count() == 1, 20)
-        if act("anyway-settings"):
-            parse_bar.get_by_role("button", name="Save anyway").click()
+        parse_bar.get_by_role("button", name="Save anyway").click()
         until(page, lambda: disk(project, anyway_rel) == "def (:" and held_scope() == wanted, 20)
         record("Save anyway with a setting also unsaved writes the script and the setting",
                disk(project, anyway_rel) == "def (:" and held_scope() == wanted,
@@ -468,13 +458,47 @@ def checks(context, page, frames, csrf, project):
         asked = until(page, lambda: retry.count() == 1, 20)
         refused = disk(project, retry_rel) == "t = 0\n" and held_scope() != wanted
         open_library(page, "callee")    # another tab is in front when the button is pressed
-        if asked and act("retry-settings"):
+        if asked:
             retry.click()
         until(page, lambda: disk(project, retry_rel) == "t = 1" and held_scope() == wanted, 20)
         record("Retry the save writes the tab whose save was refused, with its unsaved setting, from another tab",
                bool(asked) and refused and disk(project, retry_rel) == "t = 1" and held_scope() == wanted,
                [bool(asked), refused, disk(project, retry_rel), held_scope(), wanted])
         close_leaf("retry")
+
+    with section("Retry the save with two tabs refused"):
+        one, two = (f"ignition/script-python/{PKG}/{leaf}/code.py" for leaf in ("heldone", "heldtwo"))
+        for leaf in ("heldone", "heldtwo"):
+            page.evaluate(REFUSE_ONCE_JS, f"{PKG}/{leaf}")
+        parse_bar = page.locator(".workspace-savewarn", has_text="does not parse")
+        banner = page.locator(".workspace-signedout")
+        open_library(page, "heldone")
+        edit(page, "def (:", "heldone")
+        until(page, lambda: "No problems" not in page.locator(".status-problems").inner_text(), 60)
+        page.keyboard.press("Control+s")
+        parse_bar.get_by_role("button", name="Save anyway").click(timeout=20000)
+        banner.wait_for(timeout=20000)
+        open_library(page, "heldtwo")
+        edit(page, "h = 2", "heldtwo")
+        page.keyboard.press("Control+s")
+        named = until(page, lambda: "heldone, heldtwo were not saved" in banner.inner_text(), 20)
+        banner.get_by_role("button", name="Retry the save").click()
+        asked = until(page, lambda: parse_bar.count() == 1, 20)
+        page.wait_for_timeout(1000)     # a second tab saved too early would be on disk, and in front, by now
+        front = page.locator(f".cm-content[aria-label='Code editor: ignition/script-python/{PKG}/heldone']").is_visible()
+        record("Retry the save with two tabs refused stops at the first one's question, with that tab in front and the other not yet written",
+               bool(named) and bool(asked) and front and disk(project, two) == "h = 0\n",
+               [bool(named), bool(asked), front, disk(project, two)])
+        parse_bar.get_by_role("button", name="Save anyway").click()
+        until(page, lambda: disk(project, one) == "def (:" and "heldone" not in banner.inner_text(), 20)
+        left = banner.inner_text()
+        banner.get_by_role("button", name="Retry the save").click()
+        until(page, lambda: disk(project, two) == "h = 2" and banner.count() == 0, 20)
+        record("the banner drops a tab once it is saved, and Retry then writes the other and closes it",
+               disk(project, one) == "def (:" and "heldtwo was not saved" in left and disk(project, two) == "h = 2"
+               and banner.count() == 0, [disk(project, one), left, disk(project, two), banner.count()])
+        close_leaf("heldone")
+        close_leaf("heldtwo")
 
     # ---- somebody else writes a script this tab has unsaved work on -----------------------------------------------------
     other = context.new_page()      # a second page, so its reads are not taken for this tab's
@@ -515,7 +539,7 @@ def checks(context, page, frames, csrf, project):
         record("save: the conflict names the script setting that differs and writes nothing",
                "hintScope" in listed and held_scope() == theirs and disk(project, moved_rel) == "u = 0\n",
                [listed, held_scope(), disk(project, moved_rel)])
-        if dialog.count() and act("keep-mine-script"):
+        if dialog.count():
             dialog.get_by_role("button", name="Keep mine (overwrite theirs)").click()
         until(page, lambda: disk(project, moved_rel) == "u = 1" and held_scope() == wanted, 20)
         record("Keep mine on a script conflict writes the text and the unsaved setting",
@@ -534,8 +558,7 @@ def checks(context, page, frames, csrf, project):
         other_writes("content", "reload", lambda _now: {"source": "w = 'theirs'\n"})
         page.keyboard.press("Control+s")
         dialog.wait_for()
-        if act("reload-script"):
-            dialog.get_by_role("button", name="Reload theirs (discard mine)").click()
+        dialog.get_by_role("button", name="Reload theirs (discard mine)").click()
         code = page.locator(f".cm-content[aria-label='Code editor: ignition/script-python/{PKG}/reload']")
         dirty = page.locator(".tab-strip .tab.is-active .tab-dirty")
         until(page, lambda: "theirs" in code.inner_text() and field.input_value() == theirs and dirty.count() == 0, 20)
@@ -560,14 +583,223 @@ def checks(context, page, frames, csrf, project):
         dialog.wait_for()       # their text is in the way
         dialog.get_by_role("button", name="Keep mine (overwrite theirs)").click()
         anyway.wait_for()       # the same text still does not parse: asked again
-        if act("loop-anyway"):
-            anyway.click()
+        anyway.click()
         until(page, lambda: disk(project, loop_rel) == "def (:" or dialog.count() == 1, 20)
         record("Save anyway after Keep mine writes the script without reopening the conflict",
                disk(project, loop_rel) == "def (:" and dialog.count() == 0, [disk(project, loop_rel), dialog.count()])
         if dialog.count():
             page.keyboard.press("Escape")
         close_leaf("loop")
+
+    # ---- both changed the script, in different places: merged and saved, no question -------------------------------------
+    def save_leaf(leaf):
+        page.locator(f".cm-content[aria-label='Code editor: ignition/script-python/{PKG}/{leaf}']").click()
+        page.keyboard.press("Control+s")
+
+    def rel(leaf):
+        return f"ignition/script-python/{PKG}/{leaf}/code.py"
+
+    def another_scope(*taken):
+        return next(o for o in page.locator(".config-strip select").first.locator("option")
+                    .evaluate_all("els => els.map(e => e.value)") if o not in taken)
+
+    dirty = page.locator(".tab-strip .tab.is-active .tab-dirty")
+    with section("my setting, their text"):
+        held_scope, wanted = open_with_new_setting("mixsetting")
+        other_writes("content", "mixsetting", lambda _now: {"source": "m = 'theirs'"})
+        save_leaf("mixsetting")
+        until(page, lambda: dialog.count() == 1 or (held_scope() == wanted and dirty.count() == 0), 20)
+        code = page.locator(f".cm-content[aria-label='Code editor: ignition/script-python/{PKG}/mixsetting']")
+        record("save: my setting and somebody else's text both end up on the gateway, with no conflict and no text of mine over theirs",
+               dialog.count() == 0 and held_scope() == wanted and disk(project, rel("mixsetting")) == "m = 'theirs'"
+               and code.inner_text() == "m = 'theirs'" and dirty.count() == 0,
+               [dialog.count(), held_scope(), wanted, disk(project, rel("mixsetting")), code.inner_text()])
+        if dialog.count():
+            page.keyboard.press("Escape")
+        close_leaf("mixsetting")
+
+    with section("my text, their setting"):
+        open_library(page, "mixtext")
+        field = page.locator(".config-strip select").first
+        field.wait_for(timeout=15000)
+        theirs = another_scope(field.input_value())
+        edit(page, "m = 'mine'", "mixtext")
+        other_writes("attributes", "mixtext", lambda now: {"attributes": {**now, "hintScope": theirs}})
+        save_leaf("mixtext")
+        until(page, lambda: dialog.count() == 1 or (disk(project, rel("mixtext")) == "m = 'mine'" and dirty.count() == 0), 20)
+        scope = api(other, "GET", script_url("attributes", "mixtext"))["json"]["attributes"].get("hintScope")
+        record("save: my text and somebody else's setting both end up on the gateway, with no conflict and their setting not put back",
+               dialog.count() == 0 and disk(project, rel("mixtext")) == "m = 'mine'" and str(scope) == theirs
+               and field.input_value() == theirs, [dialog.count(), disk(project, rel("mixtext")), scope, theirs])
+        if dialog.count():
+            page.keyboard.press("Escape")
+        close_leaf("mixtext")
+
+    with section("Keep mine with a setting only they changed"):
+        open_library(page, "mixkeep")
+        field = page.locator(".config-strip select").first
+        field.wait_for(timeout=15000)
+        theirs = another_scope(field.input_value())
+        edit(page, "m = 'mine'", "mixkeep")
+        other_writes("attributes", "mixkeep", lambda now: {"attributes": {**now, "hintScope": theirs}})
+        other_writes("content", "mixkeep", lambda _now: {"source": "m = 'theirs'"})
+        save_leaf("mixkeep")
+        dialog.wait_for()
+        said = " ".join(dialog.get_by_role("note").all_inner_texts())
+        asked = dialog.locator("[aria-label='Settings that differ']").count()
+        dialog.get_by_role("button", name="Keep mine (overwrite theirs)").click()
+        until(page, lambda: disk(project, rel("mixkeep")) == "m = 'mine'" and dirty.count() == 0, 20)
+        scope = api(other, "GET", script_url("attributes", "mixkeep"))["json"]["attributes"].get("hintScope")
+        record("the conflict says a setting only they changed will be taken, and Keep mine writes my text and leaves that setting",
+               "will be taken: hintScope" in said and asked == 0 and disk(project, rel("mixkeep")) == "m = 'mine'"
+               and str(scope) == theirs, [said, asked, disk(project, rel("mixkeep")), scope, theirs])
+        close_leaf("mixkeep")
+
+    with section("Pull it and keep my changes"):
+        held_scope, wanted = open_with_new_setting("pulled")
+        field = page.locator(".config-strip select").first
+        other_writes("content", "pulled", lambda _now: {"source": "p = 'theirs'"})
+        page.evaluate("window.dispatchEvent(new Event('focus'))")   # the watch looks now, not in 20 s
+        pull = page.locator(".workspace-stale-bar").get_by_role("button", name="Pull it and keep my changes")
+        pull.click(timeout=20000)
+        code = page.locator(f".cm-content[aria-label='Code editor: ignition/script-python/{PKG}/pulled']")
+        until(page, lambda: code.inner_text() == "p = 'theirs'" and pull.count() == 0, 20)
+        record("pull: Pull it and keep my changes shows their text and keeps my unsaved setting in the form",
+               code.inner_text() == "p = 'theirs'" and field.input_value() == wanted and held_scope() != wanted
+               and dirty.count() == 1 and dialog.count() == 0,
+               [code.inner_text(), field.input_value(), wanted, held_scope(), dirty.count(), dialog.count()])
+        close_leaf("pulled")
+
+    with section("a settings-only save over the same setting"):
+        held_scope, wanted = open_with_new_setting("over")
+        field = page.locator(".config-strip select").first
+        theirs = another_scope(held_scope(), wanted)
+        other_writes("attributes", "over", lambda now: {"attributes": {**now, "hintScope": theirs}})
+        save_leaf("over")
+        until(page, lambda: dialog.count() == 1, 20)
+        listed = " ".join(dialog.locator("[aria-label='Settings that differ']").all_inner_texts())
+        record("a settings-only save over a setting somebody else changed asks, keeps the typed value in the form and writes nothing",
+               "hintScope" in listed and field.input_value() == wanted and held_scope() == theirs,
+               [listed, field.input_value(), wanted, held_scope(), theirs])
+        if dialog.count():
+            dialog.get_by_role("button", name="Cancel").click()
+        close_leaf("over")
+
+    # ---- renames: one during a save, one by somebody else, one onto a name another tab holds ------------------------------
+    def fill_rename(leaf, to):
+        toolbar_more(page, "Document actions", "Rename")
+        box = page.get_by_role("dialog", name=f"Rename {leaf}")
+        box.get_by_label("New name").fill(to)
+        return box
+
+    def press_rename(box):
+        box.get_by_role("button", name="Rename", exact=True).click()
+        page.locator(".search-panel-status").wait_for(timeout=20000)    # the call-site search it offers
+        page.get_by_role("button", name="Scripting", exact=True).click()
+
+    def on_disk(leaf):
+        return docker("exec", CONTAINER, "test", "-e", f"{PROJECTS}/{project}/{rel(leaf)}").returncode == 0
+
+    def tabs_on(leaf):
+        return page.locator(f".tab-label[title='{project} · ignition/script-python/{PKG}/{leaf}']").count()
+
+    with section("a rename while a save waits for its parse check"):
+        writes = []
+        page.on("request", lambda r: writes.append(up.unquote(r.url).split("/api/")[1].split("?")[0])
+                if r.method == "POST" and "/api/scripts/" in r.url else None)
+        open_library(page, "early")
+        # The verdict is held 3 s, so the save has read its path and not yet written when Rename is pressed.
+        page.evaluate("window.__siLag = {match: 'shellflow/early', ms: 3000}")
+        edit(page, "e = 1", "early")
+        page.keyboard.press("Control+s")
+        box = fill_rename("early", "late")
+        before = list(writes)
+        press_rename(box)
+        page.evaluate("window.__siLag = null")
+        until(page, lambda: tabs_on("late") == 1 and dirty.count() == 0, 20)
+        page.wait_for_timeout(1000)     # a write to the old path sent after all would be on disk by now
+        record("rename: one asked for while a save is under way waits for it: the text is at the new path and the old script does not come back",
+               before == [] and disk(project, rel("late")) == "e = 1" and not on_disk("early") and tabs_on("late") == 1
+               and dirty.count() == 0, [before, writes, disk(project, rel("late")), on_disk("early"), tabs_on("late")])
+        close_leaf("late")
+
+    with section("a save to a script somebody else renamed"):
+        open_library(page, "gone")
+        edit(page, "g = 'mine'", "gone")
+        etag = api(other, "GET", script_url("content", "gone"))["etag"]
+        moved = api(other, "POST", f"api/scripts/rename?project={up.quote(project)}",
+                    {"path": f"ignition/script-python/{PKG}/gone", "newPath": f"ignition/script-python/{PKG}/elsewhere",
+                     "baseSignature": etag}, csrf, {"If-Match": etag})
+        save_leaf("gone")
+        bar = page.locator(".workspace-savewarn", has_text="gone is no longer on the gateway")
+        asked = until(page, lambda: bar.count() == 1, 20)
+        code = page.locator(f".cm-content[aria-label='Code editor: ignition/script-python/{PKG}/gone']")
+        record("save: a script somebody else renamed is not brought back at its old path: the page says it is gone and keeps the text",
+               moved["status"] == 200 and bool(asked) and not on_disk("gone") and code.inner_text() == "g = 'mine'"
+               and dirty.count() == 1, [moved["status"], bool(asked), on_disk("gone"), code.inner_text(), dirty.count()])
+        if asked:
+            bar.get_by_role("button", name="Keep editing").click()
+            shut = bar.count() == 0
+            save_leaf("gone")
+            bar.wait_for(timeout=20000)
+            record("save: Keep editing on that bar closes it and writes nothing, and the next save asks again",
+                   shut and not on_disk("gone") and code.inner_text() == "g = 'mine'", [shut, on_disk("gone"), code.inner_text()])
+            bar.get_by_role("button", name="Create it again").click()
+        until(page, lambda: on_disk("gone") and dirty.count() == 0, 20)
+        record("save: Create it again writes the script back at its old path, and the renamed one is untouched",
+               disk(project, rel("gone")) == "g = 'mine'" and disk(project, rel("elsewhere")) == "g = 0\n"
+               and dirty.count() == 0 and bar.count() == 0,
+               [disk(project, rel("gone")), disk(project, rel("elsewhere")), dirty.count(), bar.count()])
+        close_leaf("gone")
+
+    with section("a write that names a copy which is not there"):
+        nowhere = f"api/named-queries/%s/{up.quote(f'{NQ}/nowhere', safe='')}?project={up.quote(project)}"
+        signed = {"If-Match": etag}
+        answers = [api(other, "POST", script_url("content", "nowhere"), {"source": "n = 1", "baseSignature": etag}, csrf, signed),
+                   api(other, "POST", nowhere % "content", {"sql": "SELECT 1", "baseSignature": etag}, csrf, signed),
+                   api(other, "POST", nowhere % "settings", {"settings": {"description": "n"}, "baseSignature": etag}, csrf, signed)]
+        made = [on_disk("nowhere"), docker("exec", CONTAINER, "test", "-e",
+                                           f"{PROJECTS}/{project}/ignition/named-query/{NQ}/nowhere").returncode == 0]
+        record("a script, a query's SQL and a query's settings written with a signature where nothing exists answer 404 and create nothing",
+               [a["status"] for a in answers] == [404, 404, 404] and made == [False, False],
+               [[a["status"], a["text"][:80]] for a in answers] + [made])
+
+    with section("a rename whose answer was lost"):
+        open_library(page, "sent")
+        edit(page, "s = 'mine'", "sent")
+
+        def answer_lost(route):
+            route.fetch()   # the gateway renames it; only what the page hears about it is replaced
+            route.fulfill(status=502, content_type="application/json",
+                          body=json.dumps({"error": "The rename got no answer in 30 s"}))
+        page.route("**/api/scripts/rename*", answer_lost)
+        try:
+            press_rename(fill_rename("sent", "arrived"))
+        finally:
+            page.unroute("**/api/scripts/rename*")
+        followed = tabs_on("arrived")
+        save_leaf("arrived")
+        until(page, lambda: disk(project, rel("arrived")) == "s = 'mine'" and dirty.count() == 0, 20)
+        record("rename: one that landed but got no answer still takes the tab with it, and the next save goes to the new path",
+               followed == 1 and disk(project, rel("arrived")) == "s = 'mine'" and not on_disk("sent"),
+               [followed, disk(project, rel("arrived")), on_disk("sent")])
+        close_leaf("arrived")
+
+    with section("a rename onto a name another tab is open on"):
+        open_library(page, "dupb")
+        open_library(page, "dupa")
+        edit(page, "d = 'mine'", "dupa")
+        delete_script(other, csrf, project, f"{PKG}.dupb")
+        press_rename(fill_rename("dupa", "dupb"))
+        until(page, lambda: tabs_on("dupa") == 0, 20)
+        code = page.locator(f".cm-content[aria-label='Code editor: ignition/script-python/{PKG}/dupb']")
+        shown = [tabs_on("dupb"), code.count(), code.first.inner_text()]
+        save_leaf("dupb")
+        until(page, lambda: disk(project, rel("dupb")) == "d = 'mine'" and dirty.count() == 0, 20)
+        record("rename: onto a name another tab still shows leaves one tab there, with the renamed tab's unsaved text, and it saves",
+               shown == [1, 1, "d = 'mine'"] and disk(project, rel("dupb")) == "d = 'mine'" and not on_disk("dupa"),
+               [shown, disk(project, rel("dupb")), on_disk("dupa")])
+        close_leaf("dupb")
     other.close()
 
     # ---- Tests: Re-run N failed posts only the failed ids ---------------------------------------------------------------------
@@ -582,7 +814,7 @@ def checks(context, page, frames, csrf, project):
         shown = until(page, lambda: rerun.count() == 1, 30)
         first_ids = json.loads(posts[0]) if posts and posts[0] else {}
         before = len(posts)
-        if shown and act("rerun"):
+        if shown:
             rerun.click()
         until(page, lambda: len(posts) == before + 1, 20)
         second = json.loads(posts[-1]) if len(posts) > before else {}
@@ -602,7 +834,7 @@ def checks(context, page, frames, csrf, project):
         page.locator(".console-toolbar button.primary").click()
         link = page.locator(".console-frame-link", has_text="boom")
         got = until(page, lambda: link.count() >= 1, 30)
-        if got and act("frame"):
+        if got:
             link.first.click()
         until(page, lambda: page.locator(f".cm-content[aria-label='Code editor: ignition/script-python/{PKG}/boom']").count() == 1, 15)
         caret = page.locator(".status-caret")
@@ -630,11 +862,10 @@ def checks(context, page, frames, csrf, project):
         # The handle is redrawn with the column's real width as the pointer arrives: wait for that, as a
         # person's hand takes longer than the render, then drag.
         until(page, lambda: abs(float(handle.get_attribute("aria-valuenow")) - th.bounding_box()["width"]) < 2, 5)
-        if act("resize"):
-            page.mouse.move(hb["x"] + hb["width"] / 2, hb["y"] + hb["height"] / 2)
-            page.mouse.down()
-            page.mouse.move(hb["x"] + 90, hb["y"] + hb["height"] / 2, steps=8)
-            page.mouse.up()
+        page.mouse.move(hb["x"] + hb["width"] / 2, hb["y"] + hb["height"] / 2)
+        page.mouse.down()
+        page.mouse.move(hb["x"] + 90, hb["y"] + hb["height"] / 2, steps=8)
+        page.mouse.up()
         until(page, lambda: th.bounding_box()["width"] > w0 + 40, 5)
         w1 = th.bounding_box()["width"]
         record("results: dragging a column's resize handle widens that column by about the drag distance",
@@ -646,7 +877,7 @@ def checks(context, page, frames, csrf, project):
         open_btn = page.get_by_role("button", name="Open in editor")
         shown = until(page, lambda: open_btn.count() == 1, 20)
         saved_sql = disk(project, f"ignition/named-query/{NQ}/saved/query.sql")
-        if shown and act("open-in-editor"):
+        if shown:
             open_btn.click()
         until(page, lambda: page.locator(".nq-editor").count() == 1, 15)
         record("Save as Named Query writes query.sql, and Open in editor opens that query",
@@ -655,8 +886,7 @@ def checks(context, page, frames, csrf, project):
 
         page.get_by_role("tab", name="Settings").click()
         enabled = page.get_by_label("Enabled", exact=True)
-        if act("badge-query"):
-            enabled.uncheck()
+        enabled.uncheck()
         page.locator(".nq-editor").click()
         page.keyboard.press("Control+s")
         res = f"ignition/named-query/{NQ}/saved/resource.json"
@@ -712,9 +942,13 @@ def checks(context, page, frames, csrf, project):
             page.unroute("**/api/scripts/attributes/**")
         record("a settings save started while another is on the wire waits for it, then writes the form as it is",
                bool(wrote) and not en.is_checked(), [disk(project, timer_res)[-80:], en.is_checked()])
-        # Two tabs on the same timer script. A saves first; B, still on the signature from before, changes Delay and
-        # saves: the gateway refuses it and B re-reads the gateway's values, which drops B's change. B must say so.
+        # Two tabs on the same timer script. A saves its settings and another user the text; B, still on the
+        # signature from before, changes Delay alone and saves. The gateway refuses it, and none of it overlaps:
+        # B takes theirs and its own change goes through.
         page_b = context.new_page()
+        sent_b = []
+        page_b.on("response", lambda r: sent_b.append(r.status)
+                  if r.request.method == "POST" and "/api/scripts/attributes/" in r.url else None)
         try:
             page_b.goto(GATEWAY_URL + SPA, wait_until="load")
             page_b.wait_for_selector(".activity-bar", timeout=20000)
@@ -727,6 +961,10 @@ def checks(context, page, frames, csrf, project):
             page_b.locator(f'[data-tree-key="s:ignition/timer/{TIMER}"]').click()
             delay_b = page_b.locator(".config-strip").get_by_label("Delay (ms)")
             until(page_b, lambda: delay_b.count() == 1 and delay_b.is_enabled(), 15)
+            # B's watch must not find the change before B saves: it would merge the settings first, and nothing
+            # would be refused.
+            listing = re.compile(r"/api/scripts\?")
+            page_b.route(listing, lambda route: route.abort())
             en.check()
             page.locator(".cm-content:visible").first.click()
             page.keyboard.press("Control+s")
@@ -738,14 +976,18 @@ def checks(context, page, frames, csrf, project):
             page_b.locator(".cm-content:visible").first.click()
             page_b.keyboard.press("Control+s")
             notice_b = page_b.locator(".workspace-notice")
-            said = until(page_b, lambda: "were not kept" in " ".join(notice_b.all_inner_texts()), 20)
-            record("a settings save refused because another tab saved first says this tab's change was not kept",
-                   bool(said) and "4321" not in disk(project, timer_res) and delay_b.input_value() != "4321",
-                   [notice_b.all_inner_texts(), delay_b.input_value(), disk(project, timer_res)[-120:]])
-            # B's tab now types into the body and saves. The other user's text must survive it: either B's tab
-            # took their text with the gateway's signature (B had no unsaved edits), or B's save is refused.
             timer_body = f"ignition/timer/{TIMER}/handleTimerEvent.py"
             editor_b = page_b.locator(".cm-content:visible").first
+            until(page_b, lambda: "4321" in disk(project, timer_res)
+                  and "Also taken from the gateway" in " ".join(notice_b.all_inner_texts()), 20)
+            held = disk(project, timer_res)
+            record("a settings save refused because another tab saved first takes what they changed and still writes this tab's own change",
+                   sent_b == [409, 200] and "4321" in held and '"enabled": true' in held and delay_b.input_value() == "4321"
+                   and "# theirs" in disk(project, timer_body) and page_b.locator(".conflict-dialog").count() == 0,
+                   [sent_b, notice_b.all_inner_texts(), delay_b.input_value(), held[-120:]])
+            page_b.unroute(listing)
+            # B's tab now types into the body and saves. The other user's text must survive it: B's tab took
+            # their text with the gateway's signature.
             shown = until(page_b, lambda: "# theirs" in editor_b.inner_text(), 10)
             editor_b.click()
             page_b.keyboard.press("Control+End")
@@ -779,8 +1021,7 @@ def checks(context, page, frames, csrf, project):
         page.locator(".cm-content:visible").first.click()
         page.keyboard.press("Control+s")
         until(page, lambda: '"enabled": true' in disk(project, f"ignition/timer/{TIMER}/resource.json"), 15)
-        if act("badge-script"):
-            en.uncheck()
+        en.uncheck()
         page.locator(".cm-content:visible").first.click()
         page.keyboard.press("Control+s")
         timers = page.locator('[data-tree-key="g:timer"]')
@@ -829,8 +1070,8 @@ def race_checks(context, page, csrf, project):
                    [made["status"], theirs, dialog.count(), body])
             if dialog.count():
                 page.keyboard.press("Escape")
-            # The same race on a save of the script and its settings together: the settings are not sent after a
-            # body save whose answer has no signature, and the page must say so.
+            # The same race on a save of the script and its settings together: the body's answer has no signature,
+            # so the settings are refused first, then sent again on top of the other user's text.
             timer_rel = f"ignition/timer/{TIMER}"
             events = page.get_by_role("button", name="Gateway Events")
             if events.get_attribute("aria-expanded") != "true":
@@ -850,11 +1091,10 @@ def race_checks(context, page, csrf, project):
             until(page, lambda: "# mine2" in disk(project, f"{timer_rel}/handleTimerEvent.py"), 10)
             theirs2 = other_writes(project, timer_rel, "pass  # theirs2")
             notice = page.locator(".workspace-notice")
-            said = until(page, lambda: "not its settings" in " ".join(notice.all_inner_texts()), 20)
-            page.wait_for_timeout(1000)
-            record("save: when another user's save lands while my script and its settings are saving, the settings are not written and the notice says so",
-                   theirs2 == 200 and bool(said) and "2345" not in disk(project, f"{timer_rel}/resource.json")
-                   and "# theirs2" in disk(project, f"{timer_rel}/handleTimerEvent.py"),
+            said = until(page, lambda: "Also taken from the gateway: the text" in " ".join(notice.all_inner_texts()), 20)
+            record("save: when another user's save lands while my script and its settings are saving, their text stays, my settings are written and the notice says their text was taken",  # noqa: E501 - one literal, read by check_inventory.py
+                   theirs2 == 200 and bool(said) and "2345" in disk(project, f"{timer_rel}/resource.json")
+                   and "# theirs2" in disk(project, f"{timer_rel}/handleTimerEvent.py") and "# theirs2" in editor.inner_text(),
                    [theirs2, notice.all_inner_texts(), disk(project, f"{timer_rel}/resource.json")[-120:]])
     finally:
         listed = api(page, "GET", f"api/scripts?project={up.quote(project)}")["json"]["scripts"]

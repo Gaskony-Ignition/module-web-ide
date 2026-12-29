@@ -1191,7 +1191,7 @@ def tree_checks():
 
     def answer_lost(route):
         route.fetch()   # the gateway deletes the tag; only what the page hears about it is replaced
-        route.fulfill(status=502, content_type="application/json", body=json.dumps({"error": unknown}))
+        route.fulfill(status=502, content_type="application/json", body=json.dumps({"error": unknown, "outcomeUnknown": True}))
 
     page.route("**/api/tags/delete", answer_lost)
     row(FP + "/outside3").click()
@@ -1209,7 +1209,7 @@ def tree_checks():
 
     def save_lost(route):
         route.fetch()
-        route.fulfill(status=502, content_type="application/json", body=json.dumps({"error": lost}))
+        route.fulfill(status=502, content_type="application/json", body=json.dumps({"error": lost, "outcomeUnknown": True}))
 
     def save_unread(route):
         answer = route.fetch()

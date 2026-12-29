@@ -7,10 +7,6 @@ resource file in the container (`docker exec cat`), or the REST route's own answ
 are made by the suite and removed by it (scratch package `edlib`, event scripts on Template,
 and a script in EdParent/EdChild, a scratch parent and child project the suite writes into the
 gateway's projects folder when they are missing).
-
-SI_BREAK=<check>[,<check>|all] corrupts the expected side of the named checks, to prove they
-can fail (see editor_common.expect). `SI_BREAK=delete-setting` skips the user action instead: no
-setting is left unsaved before the delete.
 """
 import json
 import re
@@ -149,9 +145,8 @@ def t_tree(page):
     scope = page.locator(".config-strip select").first
     scope.wait_for(timeout=15000)
     was = scope.input_value()
-    if not broken("delete-setting"):
-        scope.select_option(next(o for o in scope.locator("option").evaluate_all("els => els.map(e => e.value)")
-                                 if o != was))
+    scope.select_option(next(o for o in scope.locator("option").evaluate_all("els => els.map(e => e.value)")
+                             if o != was))
     expect("tree: the script about to be deleted has a setting unsaved",
            page.locator(".tab-strip").get_by_label("unsaved changes").count(), 1)
     page.get_by_label("Delete alpha").click()

@@ -237,6 +237,7 @@ validate_editor_library.py	{fn.__name__} ran to the end
 validate_flows.py	Find References on a library function lists its caller once the project index is ready
 validate_flows.py	Keep mine on a script conflict writes the text and the unsaved setting
 validate_flows.py	Reload theirs on a script conflict shows the gateway's text and settings and leaves nothing unsaved
+validate_flows.py	Retry the save with two tabs refused stops at the first one's question, with that tab in front and the other not yet written
 validate_flows.py	Retry the save writes the tab whose save was refused, with its unsaved setting, from another tab
 validate_flows.py	Save anyway after Keep mine writes the script without reopening the conflict
 validate_flows.py	Save anyway on the call-sites bar writes the script
@@ -247,9 +248,11 @@ validate_flows.py	Show the call sites opens the search view listing the caller
 validate_flows.py	Tests: Re-run 1 failed runs only the failing test, and it still fails
 validate_flows.py	a disabled event script is marked off in the tree
 validate_flows.py	a disabled named query is marked off in the tree, and the resource says enabled false
+validate_flows.py	a script, a query's SQL and a query's settings written with a signature where nothing exists answer 404 and create nothing
 validate_flows.py	a setting changed on the gateway leaves the unsaved setting in the form and says the script changed
-validate_flows.py	a settings save refused because another tab saved first says this tab's change was not kept
+validate_flows.py	a settings save refused because another tab saved first takes what they changed and still writes this tab's own change
 validate_flows.py	a settings save started while another is on the wire waits for it, then writes the form as it is
+validate_flows.py	a settings-only save over a setting somebody else changed asks, keeps the typed value in the form and writes nothing
 validate_flows.py	a traceback frame in the console opens that script with the caret on the frame's line
 validate_flows.py	after a refused settings save, this tab's next body save keeps the other user's text on the gateway
 validate_flows.py	audit: a Web Dev settings write through the IDE reaches the audit table as script-ide-write 'MODIFY config.json'
@@ -257,8 +260,15 @@ validate_flows.py	audit: a delete through the IDE reaches the audit table as scr
 validate_flows.py	audit: a named query write through the IDE reaches the audit table as script-ide-write
 validate_flows.py	audit: a rename through the IDE reaches the audit table as script-ide-write 'RENAME to <new path>'
 validate_flows.py	audit: a resource zip import through the IDE reaches the audit table as script-ide-write 'import …'
+validate_flows.py	pull: Pull it and keep my changes shows their text and keeps my unsaved setting in the form
+validate_flows.py	rename: one asked for while a save is under way waits for it: the text is at the new path and the old script does not come back
+validate_flows.py	rename: one that landed but got no answer still takes the tab with it, and the next save goes to the new path
+validate_flows.py	rename: onto a name another tab still shows leaves one tab there, with the renamed tab's unsaved text, and it saves
 validate_flows.py	results: dragging a column's resize handle widens that column by about the drag distance
+validate_flows.py	save: Create it again writes the script back at its old path, and the renamed one is untouched
+validate_flows.py	save: Keep editing on that bar closes it and writes nothing, and the next save asks again
 validate_flows.py	save: a save queued behind one on the wire that stops at the does-not-parse bar writes no settings and does not say Saved
+validate_flows.py	save: a script somebody else renamed is not brought back at its old path: the page says it is gone and keeps the text
 validate_flows.py	save: a script that does not parse raises its own bar, and writes nothing yet
 validate_flows.py	save: a second Ctrl+S while the first is on the wire waits for it: no conflict, the second text on disk, a clean tab
 validate_flows.py	save: a verdict that does not come in time still lets the save through, and the notice says it was saved without a parse check
@@ -266,10 +276,14 @@ validate_flows.py	save: another user's save that lands while mine is on the gate
 validate_flows.py	save: changing a function other files call raises the bar naming the call sites, and writes nothing
 validate_flows.py	save: code that parses again on the last keystroke is written, with no does-not-parse bar
 validate_flows.py	save: code that stopped parsing on the last keystroke still raises the does-not-parse bar, and writes nothing
+validate_flows.py	save: my setting and somebody else's text both end up on the gateway, with no conflict and no text of mine over theirs
+validate_flows.py	save: my text and somebody else's setting both end up on the gateway, with no conflict and their setting not put back
 validate_flows.py	save: the conflict names the script setting that differs and writes nothing
-validate_flows.py	save: when another user's save lands while my script and its settings are saving, the settings are not written and the notice says so
+validate_flows.py	save: when another user's save lands while my script and its settings are saving, their text stays, my settings are written and the notice says their text was taken
 validate_flows.py	save: while the verdict on the saved text is still on its way, the page says it is checking that it parses
 validate_flows.py	save: with text and settings both unsaved a second Ctrl+S during the first raises no conflict and the gateway holds the second text and the setting
+validate_flows.py	the banner drops a tab once it is saved, and Retry then writes the other and closes it
+validate_flows.py	the conflict says a setting only they changed will be taken, and Keep mine writes my text and leaves that setting
 validate_flows.py	the save above reached the gateway's audit table as script-ide-write, by the signed-in admin
 validate_flows.py	{name}: the step did not complete
 validate_lsp.py	P3 completion carries a real signature

@@ -158,22 +158,7 @@ def select_project(page, project):
     page.wait_for_timeout(800)
 
 
-# ---------------------------------------------------------------------------
-# Break checks. `SI_BREAK=<name>[,<name>]` (or `all`) corrupts the EXPECTED side of the named
-# checks, so a check that does not compare the real result against something real keeps
-# passing and gives itself away. Used only to prove each check can fail.
-import os  # noqa: E402
-
-_BREAK = {b for b in os.environ.get("SI_BREAK", "").split(",") if b}
-
-
-def broken(name):
-    return "all" in _BREAK or name in _BREAK
-
-
 def expect(name, actual, expected, detail=""):
-    if broken(name):
-        expected = ("BROKEN-EXPECTATION", expected)
     ok = actual == expected
     shown = repr(actual)[:140]
     record(name, ok, detail or shown)
@@ -181,8 +166,6 @@ def expect(name, actual, expected, detail=""):
 
 
 def expect_in(name, needle, haystack, detail=""):
-    if broken(name):
-        needle = needle + "\u0000-broken"
     ok = needle in haystack
     record(name, ok, detail or f"{needle!r} in {haystack[:140]!r}")
     return ok

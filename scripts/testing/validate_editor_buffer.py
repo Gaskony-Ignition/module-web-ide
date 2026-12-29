@@ -6,8 +6,6 @@ presence and the language-server frames they put on the wire.
 
 The page's own WebSocket frames are recorded and asserted on, so the LSP and presence rows are
 covered by what the UI really sends and gets back. Files are checked on the gateway's disk.
-
-SI_BREAK=<check>[,<check>|all] corrupts the expected side of the named checks (editor_common.expect).
 """
 import json
 import os
