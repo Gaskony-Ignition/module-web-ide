@@ -204,6 +204,18 @@ describe('TagPropertyForm', () => {
     }
   });
 
+  it('Reset empties a number with no default, whatever refused text it held', async () => {
+    mockModel.mockResolvedValue([...MEMORY_MODEL, prop('scanLimit', 'Integer', 'numeric', { default: undefined })]);
+    harness(doc({ name: 'M', scanLimit: 5 }));
+    const field = await screen.findByLabelText('scanLimit');
+    fireEvent.change(field, { target: { value: '3000000000' } });
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Reset scanLimit to inherited/default' }));
+    expect(field).toHaveValue('');
+    expect(field).not.toHaveAttribute('aria-invalid');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   it.each(['4.7', '3000000000'])('takes %s as the value where the data type is bound to a UDT parameter', async (typed) => {
     const h = harness(doc({ name: 'M', dataType: { bindType: 'parameter', binding: '{type}' }, value: 1 }));
     await screen.findByLabelText('Tooltip');

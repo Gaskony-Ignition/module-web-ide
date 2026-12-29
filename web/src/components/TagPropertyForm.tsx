@@ -546,7 +546,11 @@ function NumberField({ id, value, type, readOnly, onSet }: {
   const integer = INTEGER_TYPES[type];
   const dataType = integer ?? 'Float8';
   useEffect(() => {
-    setDraft((d) => (isHeld(parseTagInput(d, dataType), value) ? d : shown));
+    setDraft((d) => {
+      const parsed = parseTagInput(d, dataType);
+      // Refused text is not the value held, not even where that is `undefined` too.
+      return parsed !== undefined && isHeld(parsed, value) ? d : shown;
+    });
     setBad(false);
   }, [shown, value, dataType]);
   return (
