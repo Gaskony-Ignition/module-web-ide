@@ -23,14 +23,14 @@ install, no Designer, reading the API of the gateway that is actually running.
 
 ![The Web IDE editing a project library script: a file tree on the left grouped by script type, a tab strip, and the Python source with syntax highlighting and line numbers](docs/images/editor.png)
 *Editing a project library script. The left rail groups scripts by type and marks
-inherited resources; the status bar shows the gateway, project and user, whether the language server is connected, the caret and the problem count.*
+inherited resources; the status bar shows the gateway, project and user, whether the language server is connected and the problem count.*
 
 ![Typing system.tag. brings up a completion list showing browse, configure, copy and more, each with its real parameter list, alongside a documentation panel describing the selected function](docs/images/completion.png)
 *Completions come from **the gateway you are connected to** — real parameter names,
 defaults and documentation, including functions from whichever modules that gateway
 actually has installed. No static stub file can know that.*
 
-![A deliberate syntax error: a red squiggle under the offending token, a marker in the gutter and on the right-hand ruler, and a matching row in the Problems panel naming the file and the line](docs/images/diagnostic.png)
+![A deliberate syntax error: a marker on the right-hand ruler and a matching row in the Problems panel naming the error, the file and the line](docs/images/diagnostic.png)
 *Errors are checked by the gateway's own Jython 2.7 parser, so Python-2 code —
 `print "x"`, `except E, e:`, `10L` — is never wrongly flagged.*
 
@@ -45,7 +45,7 @@ divider is draggable, and Ctrl+\\ splits and collapses it.*
 *Ad hoc SQL against any configured datasource. Copy as TSV pastes a result grid
 straight into a spreadsheet.*
 
-![The Tags view in the side bar with a folder of memory tags and a UDT instance expanded, live values beside each tag, and the instance's Speed member open in an editor tab: a Properties form with Basic, Value and Numeric sections, the values inherited from the UDT definition shown in italic and the one override this instance makes shown with a Reset button](docs/images/tag-editor.png)
+![The Tags view in the side bar with a folder of memory tags and a UDT instance expanded, live values beside each tag, and the instance's Speed member open in an editor tab: a Properties form with Basic, Value and Numeric sections, the values inherited from the UDT definition shown in italic](docs/images/tag-editor.png)
 *Tags edited the way the Designer edits them. A UDT member shows what it inherits
 from its definition in italic; change one and it becomes an override with its own
 Reset.*
@@ -64,16 +64,16 @@ Reset.*
 | Web Dev | All eight HTTP methods per endpoint, per-method settings, create and delete, plus the endpoint's static HTML/JS/CSS files |
 | Named Queries | Create, rename and delete named queries and their folders in a project; edit the SQL, parameters, query type, database, caching and security; see an inherited query and override or discard the override; test with sample parameter values; the Python that calls a query sits in the next tab — see [docs/NAMED-QUERIES.md](docs/NAMED-QUERIES.md) |
 | Query Browser | Pick a datasource, browse its schema-qualified tables and columns, and run ad hoc SQL with dialect-aware completion; sortable/filterable/resizable results with a cell viewer, Export CSV, auto-refresh, run-statement-under-cursor, and Save as Named Query; Stop on a long query, per-user history — Administrator only |
-| Tags | A Designer-style tag browser in the side bar and tag editor tabs: create, rename, duplicate, copy/cut/paste, drag to move or copy, delete, write values, and import or export JSON or Designer XML. A Properties form follows the tag's value source, shows inherited UDT values with per-field Reset, and edits alarms, history, event scripts and parameters; a JSON tab shows the raw config — Administrator only, writes audited |
+| Tags | A Designer-style tag browser in the side bar and tag editor tabs: create, rename, duplicate, copy/cut/paste, drag to move or copy, delete, write values, and import or export JSON or Designer XML. A Properties form follows the tag's value source, shows inherited UDT values with per-field Reset, refuses a number that does not fit the tag's data type and says what fits, and edits alarms, history, event scripts and parameters; a JSON tab shows the raw config — Administrator only, writes audited |
 | Terminal | A real shell on a real pseudo-terminal on the gateway, gated separately from execution; root where the host already allows it, never more than the host allows |
-| History | Per-user save history including the pre-edit version; unsaved buffers recovered after a crash or closed tab; console run history kept across restarts |
+| History | Per-user save history including the pre-edit version; unsaved buffers kept across a reload, crash or closed tab, one per browser window, and checked against the gateway's copy before saving; console run history kept across restarts |
 | Safety rails | A save that fails to parse asks once; a save that removes or renames a function lists its call sites first |
 | Export/import | Designer-compatible resource zips, proven by round-tripping through the real Designer |
 | Split view | Two scripts side by side |
 | Testing | Jython tests — decorators, twelve assertions, tag/query mocks, isolated per-run namespace — see [docs/TEST-FRAMEWORK.md](docs/TEST-FRAMEWORK.md) |
 | Authoring aids | Eighteen snippets, six new-script templates, organise imports, live tag/schema completion inside strings, seven AST-based style checks |
 | Console | ANSI colour, each run folds under its own header, export to a text file, optional timestamps |
-| Collaboration | Presence — who else has a file open, from another browser or the Designer — and read-only git status in the tree |
+| Collaboration | Presence — who else has a file open, from another browser or the Designer — and read-only git status in the tree; two people's changes to different parts of a script or query merge on save, and you are asked only where both changed one thing |
 | Chrome | A VS Code-shaped shell: activity bar, side bar, editor tabs and a bottom panel |
 
 Breakpoint debugging is deliberately **not** included: Ignition's only serious
