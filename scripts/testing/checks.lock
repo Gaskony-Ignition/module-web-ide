@@ -102,6 +102,9 @@ validate_editor_buffer.py	quick open: choosing a symbol opens its script at the 
 validate_editor_buffer.py	quick open: typing narrows to the matching script
 validate_editor_buffer.py	references: Shift+F12 asks the gateway for the name's references
 validate_editor_buffer.py	references: the search rail lists the places in references mode
+validate_editor_buffer.py	refused channel: its own unsaved text is kept in the browser
+validate_editor_buffer.py	refused channel: the page still loads and connects
+validate_editor_buffer.py	refused channel: what a closed window left is offered, and Restore opens it unsaved
 validate_editor_buffer.py	replace: Replace all rewrote every occurrence on the gateway
 validate_editor_buffer.py	replace: the first press only asks to confirm and writes nothing
 validate_editor_buffer.py	replace: the report says one file changed

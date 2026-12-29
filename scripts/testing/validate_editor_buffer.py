@@ -692,6 +692,58 @@ def t_two_windows(page, wire):
                 opened.close()
 
 
+# A browser that refuses the channel to other windows (site data blocked): every `new BroadcastChannel` throws.
+REFUSE_CHANNEL_JS = """(() => {
+  window.BroadcastChannel = class { constructor() { throw new DOMException('denied', 'SecurityError'); } };
+})();"""
+
+
+def t_refused_channel(page, wire):
+    """A window whose browser refuses the channel still loads, offers what a closed window left, and keeps its own."""
+    put_fixtures(page, {"shared": "s = 1"})
+    open_ide(page)      # clears the store the two pages below share
+
+    def kept():
+        return sorted(page.evaluate(
+            "() => Object.entries(localStorage).filter(([k]) => k.startsWith('scriptide.draft.'))"
+            ".map(([, v]) => JSON.parse(v).text)"))
+
+    first, refused = page.context.new_page(), page.context.new_page()
+    refused.add_init_script(REFUSE_CHANNEL_JS)
+    try:
+        first.goto(GATEWAY_URL + SPA, wait_until="load", timeout=30000)
+        first.wait_for_selector("text=Language server connected", timeout=30000)
+        select_project(first, PROJECT)
+        open_script(first, "shared")
+        set_buffer(first, "s = 'left'")
+        wait_for(lambda: kept() == ["s = 'left'"], "the first window's draft")
+        first.close()
+
+        refused.goto(GATEWAY_URL + SPA, wait_until="load", timeout=30000)
+        end = time.time() + 30      # as long as open_ide gives the page to connect
+        while time.time() < end and refused.get_by_text("Language server connected").count() == 0:
+            refused.wait_for_timeout(200)
+        expect("refused channel: the page still loads and connects",
+               [refused.evaluate("() => { try { new BroadcastChannel('x'); return 'opened'; } catch (e) { return e.name; } }"),
+                refused.locator(".activity-bar").count(), refused.get_by_text("Language server connected").count()],
+               ["SecurityError", 1, 1])
+        select_project(refused, PROJECT)
+        bar = refused.locator(".workspace-recover")
+        bar.wait_for()
+        bar.get_by_role("button", name="Restore").click()
+        refused.wait_for_selector(f".cm-content[aria-label='Code editor: {LIB}{PKG}/shared']")
+        wait_for(lambda: editor(refused).inner_text() == "s = 'left'", "the closed window's text in the tab")
+        expect("refused channel: what a closed window left is offered, and Restore opens it unsaved",
+               [refused.locator(".tab-dirty").count(), read_disk(PROJECT, f"{PKG}/shared")], [1, "s = 1"])
+        set_buffer(refused, "s = 'refused'")
+        wait_for(lambda: "s = 'refused'" in kept(), "the refused window's own draft")
+        expect("refused channel: its own unsaved text is kept in the browser", kept(), ["s = 'refused'"])
+    finally:
+        for opened in (first, refused):
+            if not opened.is_closed():
+                opened.close()
+
+
 # The first window's side of the BroadcastChannel the windows ask each other on, held while __siHold(true):
 # nothing it is sent is handled and nothing it sends goes, until __siHold(false) lets both go, in order.
 HOLD_CHANNEL_JS = """(() => {
@@ -910,7 +962,7 @@ def main():
         cleanup(page)
         try:
             only = os.environ.get("SI_ONLY")
-            for fn in [f for f in (t_editor, t_navigation, t_sync, t_two_windows, t_frozen_window, t_session_banner, t_presence_and_git, t_lsp_wire,
+            for fn in [f for f in (t_editor, t_navigation, t_sync, t_two_windows, t_refused_channel, t_frozen_window, t_session_banner, t_presence_and_git, t_lsp_wire,
                                    t_close)
                        if not only or f.__name__ in only.split(",")]:
                 try:
