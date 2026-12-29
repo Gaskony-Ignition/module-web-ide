@@ -7,7 +7,7 @@
 
 Two files per release: WebIDE-x.y.z.modl for Ignition 8.3 and WebIDE-x.y.z-ignition2027.modl for 2027
 (./gradlew build -Ptarget2027). IGNITION_IMAGE picks the gateway (default 8.3.10; a 2027 image is
-inductiveautomation/ignition:2027.2.0-beta4). `up` refuses a file whose module.xml requires another major
+inductiveautomation/ignition:2027.2.0-beta5). `up` refuses a file whose module.xml requires another major
 than the image, before a container starts. `refuse` is the opposite check: it needs the other version's
 file, installs it the same way, and passes only if the gateway logs `Module "Web IDE" requires Ignition
 ... and is not compatible with Ignition ...` and the module's page answers 404; then it removes the

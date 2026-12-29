@@ -2,7 +2,8 @@
 
 What is known of Web IDE on Inductive Automation's Ignition 2027 beta (GAS-459). Ignition 2027 is a pre-release. Everything
 here comes from version 2.1.0 on `inductiveautomation/ignition:2027.2.0-beta4`, with `inductiveautomation/ignition:8.3.10` as
-the control. The runs used the unsigned files. Version 2.1.1 has not been run on 2027.
+the control. The runs used the unsigned files. Version 2.1.1 was run in part on `inductiveautomation/ignition:2027.2.0-beta5`
+(below), which the suites now pin.
 
 ## Two files
 
@@ -23,6 +24,7 @@ of [TESTING.md](TESTING.md).
 | Question | Answer | How |
 | --- | --- | --- |
 | Does it load and run? | Yes: the whole live suite passes. | `run_live.py` with the 2.1.0 unsigned 2027 file on beta4: 17 of 17 (16 suites and the inventory check), 1011 checks, 0 failed. The same check names pass on 8.3.10 with the 8.3 file. |
+| 2.1.1 on beta5 | Passes the gate and the two suites run. | The 2.1.1 unsigned 2027 file on 2027.2.0-beta5, 29/12/2026: `deploy_gate.py` PASS (8), `validate_tag_editor.py` 434 of 434, `validate_shell.py` 66 of 66. beta5 carries `gson-2.8.9` (`lib/core/gateway`) and `gson-2.10.1` (`lib/core/common`); the module compiles against 2.8.9 and ships none. |
 | Tags | Work, after three changes (below). | `validate_tag_editor.py`, in that run: write, open, edit, save, rename, move and export. |
 | The wrong file | Refused, on both versions. | `docker_rig.py refuse`, both ways: the gateway logs that the module "is not compatible with Ignition ..." and `/data/scriptide/` answers 404. |
 | Does the source compile against the 2027 SDK? | Yes, against `2027.2.0-beta1` with JDK 25. | By hand, not part of the build: the shipped files stay on the 8.3 SDK. |
@@ -42,7 +44,7 @@ On 2027 the gateway's own pages are under `/app/...` and its login has two steps
 
 ## Not checked on 2027
 
-- Version 2.1.1, on any beta.
+- Version 2.1.1's other suites, on any beta: only the deploy gate, tags and shell ran on beta5.
 - A signed 2027 file: the suite row `live-release-2027` has not run.
-- Any beta after beta4. The final 2027 release may need a rebuild.
+- Any beta after beta5. The final 2027 release may need a rebuild.
 - ARM and Windows gateways: no run on either is recorded.

@@ -94,7 +94,7 @@ and restart the gateway — a newly installed module reports
 `WebIDE-<version>.modl` is for Ignition 8.3,
 `WebIDE-<version>-ignition2027.modl` for Ignition 2027 (same code). Each release
 from 2.1.0 carries both files. Ignition 2027 is a beta (pre-release) from Inductive
-Automation: the 2027 file is tested on 2027.2.0-beta4 only and may need rebuilding
+Automation: the 2027 file is tested on 2027.2.0-beta5 only and may need rebuilding
 for the final 2027 release. A gateway refuses the other version's file.
 
 Then open **Web IDE** from the gateway's left-hand navigation. Sign in with an

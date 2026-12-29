@@ -53,7 +53,7 @@ in the jar and that both Jython test-harness resources are.
 ## Two files: 8.3 and 2027
 
 Each release from 2.1.0 carries both files. Ignition 2027 is a beta (pre-release) from Inductive Automation,
-and the 2027 file is tested on 2027.2.0-beta4 only. `./gradlew build` builds the 8.3 file (`WebIDE-<version>.modl`, requires Ignition
+and the 2027 file is tested on 2027.2.0-beta5 only. `./gradlew build` builds the 8.3 file (`WebIDE-<version>.modl`, requires Ignition
 8.3.0); `./gradlew build -Ptarget2027` builds the 2027 file (`WebIDE-<version>-ignition2027.modl`, requires
 2027.2.0); `-Ptarget2027=false` builds the 8.3 file. Same source and bytecode (8.3 SDK, Java 17); only
 `module.xml`'s `requiredIgnitionVersion` and the file name differ. JUnit runs in whichever build comes first. In the same
@@ -64,7 +64,7 @@ version is another major, so each file is tested on its own version, one gateway
 
 ```bash
 python scripts/testing/run_live.py                                                          # 8.3.10, the 8.3 file
-IGNITION_IMAGE=inductiveautomation/ignition:2027.2.0-beta4 python scripts/testing/run_live.py # 2027, the 2027 file
+IGNITION_IMAGE=inductiveautomation/ignition:2027.2.0-beta5 python scripts/testing/run_live.py # 2027, the 2027 file
 ```
 
 `IGNITION_IMAGE` picks the gateway (default `inductiveautomation/ignition:8.3.10`). `run_live.py` picks the
@@ -74,7 +74,7 @@ both), and `docker_rig.py up` refuses, before a container starts, a file whose `
 major than the image. The Suites rows `live-release` and `live-release-2027` are the signed runs of each.
 Every action row of the inventory names three suites: its 8.3 suite (`live-tag-editor` and so on, run against
 an 8.3.10 gateway), `live-release`, the whole run on 8.3.10 with the signed 8.3 file, and `live-release-2027`, the
-whole run on 2027.2.0-beta4 with the signed 2027 file. The one exception is the Install row for the refusal runs,
+whole run on 2027.2.0-beta5 with the signed 2027 file. The one exception is the Install row for the refusal runs,
 which names `refusal83` and `refusal2027`. Every action is covered on both versions, and `modules/test-gate.sh`
 needs a pass of each suite for HEAD.
 
@@ -83,7 +83,7 @@ with the signed files):
 
 ```bash
 python scripts/testing/docker_rig.py refuse build/WebIDE-<version>-ignition2027.unsigned.modl                     # 8.3.10
-IGNITION_IMAGE=inductiveautomation/ignition:2027.2.0-beta4 \
+IGNITION_IMAGE=inductiveautomation/ignition:2027.2.0-beta5 \
   python scripts/testing/docker_rig.py refuse build/WebIDE-<version>.unsigned.modl                                # 2027
 ```
 
@@ -105,7 +105,7 @@ only Docker and Python (the module must be built first: `./gradlew zipModule`, w
 python scripts/testing/run_live.py                 # every suite, then check_inventory.py, then clean up
 python scripts/testing/run_live.py shell console   # chosen suites only (short names or file names; deploy_gate always runs first; an unknown name stops the run)
 python scripts/testing/run_live.py --keep          # leave the gateway running to look at it
-IGNITION_IMAGE=inductiveautomation/ignition:2027.2.0-beta4 python scripts/testing/run_live.py   # the same on 2027 with the 2027 file
+IGNITION_IMAGE=inductiveautomation/ignition:2027.2.0-beta5 python scripts/testing/run_live.py   # the same on 2027 with the 2027 file
 SI_SIGNED_MODL=$PWD/build/WebIDE-<version>.modl python3 scripts/testing/run_live.py   # release run on the signed file (below; the Suites rows pick it by name)
 ```
 
@@ -613,7 +613,7 @@ the signed 8.3 and 2027 files.
 | Audit of a delete, rename, named query write, Web Dev settings write or import (`script-ide-write`) | Gateway audit log | `scripts/testing/validate_flows.py`, audit: a rename…, a delete…, a named query write…, a Web Dev settings write…, a resource zip import through the IDE reaches the audit table as script-ide-write (each write made on the page's own route, the row read back from `audit_events`) | live-flows, live-release, live-release-2027 |
 | Save: text and settings both unsaved, a second Ctrl+S while the first is on the wire | Web page | `scripts/testing/validate_flows.py`, save: with text and settings both unsaved a second Ctrl+S during the first raises no conflict and the gateway holds the second text and the setting (the first save's answer held 4 s in the page); unit: web/src/workspace/Workspace.save.test.tsx | live-flows, live-release, live-release-2027 |
 | Save: a save queued behind one on the wire that stops at the does-not-parse bar | Web page | `scripts/testing/validate_flows.py`, save: a save queued behind one on the wire that stops at the does-not-parse bar writes no settings and does not say Saved (the first save's answer held 4 s in the page); unit: web/src/workspace/Workspace.save.test.tsx | live-flows, live-release, live-release-2027 |
-| A gateway refuses the other Ignition version's file: 8.3.10 given the 2027 file, 2027.2.0-beta4 given the 8.3 file | Install | `scripts/testing/docker_rig.py`, refuse: the gateway logs that the module requires another version and `/data/scriptide/` answers 404 (one run per direction) | refusal83, refusal2027 |
+| A gateway refuses the other Ignition version's file: 8.3.10 given the 2027 file, 2027.2.0-beta5 given the 8.3 file | Install | `scripts/testing/docker_rig.py`, refuse: the gateway logs that the module requires another version and `/data/scriptide/` answers 404 (one run per direction) | refusal83, refusal2027 |
 
 ## Suites
 
@@ -638,21 +638,21 @@ Run from the repo root. Each needs the gateway setup above. `modules/test-mark.s
 | live-editor-buffer | `SI_GATEWAY_CONFIG=$PWD/scripts/testing/config.local.json PLAYWRIGHT_BROWSERS_PATH=$HOME/.cache/ms-playwright scripts/testing/.venv/bin/python scripts/testing/validate_editor_buffer.py` |
 | live-query-browser-mysql | `SI_GATEWAY_CONFIG=$PWD/scripts/testing/config.local.json PLAYWRIGHT_BROWSERS_PATH=$HOME/.cache/ms-playwright scripts/testing/.venv/bin/python scripts/testing/validate_query_browser_mysql.py` |
 | live-release | `bash -O extglob -c 'f=(build/WebIDE-!(*.unsigned|*-ignition2027).modl); [ ${#f[@]} -eq 1 ] && [ -f "${f[0]}" ] || { echo "need exactly one signed WebIDE-<version>.modl in build/" >&2; exit 1; }; SI_SIGNED_MODL="${f[0]}" python3 scripts/testing/run_live.py'` |
-| live-release-2027 | `bash -O extglob -c 'f=(build/WebIDE-!(*.unsigned)-ignition2027.modl); [ ${#f[@]} -eq 1 ] && [ -f "${f[0]}" ] || { echo "need exactly one signed WebIDE-<version>-ignition2027.modl in build/" >&2; exit 1; }; SI_SIGNED_MODL="${f[0]}" IGNITION_IMAGE=inductiveautomation/ignition:2027.2.0-beta4 python3 scripts/testing/run_live.py'` |
+| live-release-2027 | `bash -O extglob -c 'f=(build/WebIDE-!(*.unsigned)-ignition2027.modl); [ ${#f[@]} -eq 1 ] && [ -f "${f[0]}" ] || { echo "need exactly one signed WebIDE-<version>-ignition2027.modl in build/" >&2; exit 1; }; SI_SIGNED_MODL="${f[0]}" IGNITION_IMAGE=inductiveautomation/ignition:2027.2.0-beta5 python3 scripts/testing/run_live.py'` |
 | refusal83 | `bash -O extglob -c 'f=(build/WebIDE-!(*.unsigned)-ignition2027.modl); [ ${#f[@]} -eq 1 ] && [ -f "${f[0]}" ] || { echo "need exactly one signed WebIDE-<version>-ignition2027.modl in build/" >&2; exit 1; }; env -u IGNITION_IMAGE scripts/testing/.venv/bin/python scripts/testing/docker_rig.py refuse "${f[0]}"'` |
-| refusal2027 | `bash -O extglob -c 'f=(build/WebIDE-!(*.unsigned|*-ignition2027).modl); [ ${#f[@]} -eq 1 ] && [ -f "${f[0]}" ] || { echo "need exactly one signed WebIDE-<version>.modl in build/" >&2; exit 1; }; IGNITION_IMAGE=inductiveautomation/ignition:2027.2.0-beta4 scripts/testing/.venv/bin/python scripts/testing/docker_rig.py refuse "${f[0]}"'` |
+| refusal2027 | `bash -O extglob -c 'f=(build/WebIDE-!(*.unsigned|*-ignition2027).modl); [ ${#f[@]} -eq 1 ] && [ -f "${f[0]}" ] || { echo "need exactly one signed WebIDE-<version>.modl in build/" >&2; exit 1; }; IGNITION_IMAGE=inductiveautomation/ignition:2027.2.0-beta5 scripts/testing/.venv/bin/python scripts/testing/docker_rig.py refuse "${f[0]}"'` |
 
 `refusal83` and `refusal2027` name the other version's signed file on purpose: each gateway must refuse it.
 They use `scripts/testing/.venv`, which a `run_live.py` run makes.
 
 The per-suite rows above run on Ignition 8.3 (8.3.10) against the gateway in `config.local.json`.
 `live-release` is the whole 8.3 run on the signed 8.3 file; `live-release-2027` is the same run on Ignition
-2027.2.0-beta4 with the signed 2027 file (`./gradlew build -Ptarget2027`), and every action row of the
+2027.2.0-beta5 with the signed 2027 file (`./gradlew build -Ptarget2027`), and every action row of the
 inventory names both.
 Each release row is a release run (*Release run on the signed file*, below): from the repository root, with the
 signed file in `build/`; it stops with exit 1 if `build/` holds no signed file for its version or more than one.
 Run them one after the other: each starts its own gateway. Everyday runs without a signed file use
-`python scripts/testing/run_live.py` (8.3) and `IGNITION_IMAGE=inductiveautomation/ignition:2027.2.0-beta4
+`python scripts/testing/run_live.py` (8.3) and `IGNITION_IMAGE=inductiveautomation/ignition:2027.2.0-beta5
 python scripts/testing/run_live.py` (2027), on the unsigned builds.
 
 ### Controls by label
@@ -730,7 +730,7 @@ a time; `DOCKER_RIG_NAME` and `DOCKER_RIG_PORT` change the names and the port.
 ### Release run on the signed file
 
 `live-release` is `run_live.py` on the signed 8.3 build on 8.3.10, and `live-release-2027` the same on the
-signed 2027 build on 2027.2.0-beta4: every suite and the inventory check, on a gateway that loads only signed
+signed 2027 build on 2027.2.0-beta5: every suite and the inventory check, on a gateway that loads only signed
 modules. `SI_SIGNED_MODL` names the file. Each Suites row finds its file by exact name in `build/`
 (`WebIDE-<version>.modl`, `WebIDE-<version>-ignition2027.modl`, never the `.unsigned` twins), so no version is
 written there, and stops with exit 1 unless exactly one such file is there. Build both and run the rows one
