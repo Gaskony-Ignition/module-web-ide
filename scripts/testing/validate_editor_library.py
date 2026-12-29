@@ -389,6 +389,25 @@ def t_events(page):
            startup.locator(".is-undefined").count(), 1)
     startup.click()
     page.wait_for_selector(".cm-content")
+    type_into_editor(page, "print 'never saved'")
+    wait_for(lambda: page.evaluate("() => Object.entries(localStorage).some(([k, v]) => k.startsWith('scriptide.draft.')"
+                                   " && v.includes('never saved'))"), "the draft to be kept in the browser")
+    page.reload(wait_until="load")
+    page.wait_for_selector("text=Language server connected", timeout=30000)
+    select_project(page, PROJECT)
+    page.locator(".workspace-recover").get_by_role("button", name="Restore").click()
+    page.wait_for_selector(".cm-content")
+    expect("events: Restore opens the draft of a Startup script never saved, unsaved, and writes nothing",
+           [editor(page).inner_text(), page.locator(".tab-dirty").count(),
+            "Not on the gateway: Startup" in page.locator(".workspace-notice").inner_text(),
+            sh(f"test -e {PROJECTS_DIR}/{PROJECT}/ignition/startup")[0] != 0],
+           ["print 'never saved'", 1, True, True])
+    page.get_by_role("button", name=re.compile("^Close Startup")).click()
+    page.get_by_role("button", name="Discard changes", exact=True).click()
+    if ev.get_attribute("aria-expanded") != "true":
+        ev.click()
+    startup.click()
+    page.wait_for_selector(".cm-content")
     type_into_editor(page, "print 'startup ran'")
     page.get_by_role("button", name="Save script").click()
     page.wait_for_function("() => document.querySelector('.workspace-notice')?.innerText.startsWith('Saved')")

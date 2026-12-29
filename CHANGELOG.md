@@ -69,6 +69,10 @@ Fixes from the independent review of 2.1.0 (GAS-636).
   restore or discard it, or the tab holds the same text. **Restore** no longer replaces other unsaved text in an open tab.
 - A draft of an event script that was never saved, or of a script since renamed or deleted, could not be recovered.
   **Restore** now opens it as a new unsaved tab.
+- With one script open in two browser windows, each cleared or replaced the other's unsaved draft. Each window now keeps its
+  own, and what a window leaves behind when it closes or crashes is offered the next time the page is opened.
+- When the browser's storage was full, older drafts were dropped and new ones not kept without a word. Drafts waiting to be
+  restored now go last, and the page says when one was dropped or when unsaved text has no copy.
 - The session-ended banner kept naming a tab with nothing left to save (after **Reload theirs** or a pull), and
   **Retry the save** sent the gateway's own text back to it.
 - When a rename landed after the page had given up on it, the next save failed and gave a false reason. It now saves to
@@ -78,13 +82,17 @@ Fixes from the independent review of 2.1.0 (GAS-636).
 - Renaming or moving a tag while its save was under way could leave its tab on the old path, and the first save after
   renaming a tag with unsaved edits asked about a conflict with your own rename. Tag renames now wait for the save, and no
   longer cause that question.
-- When a script's text was saved but its settings were refused, the message said the whole tab was not saved. It now says
-  which part was and was not.
+- A tag rename or move that got no answer but went through, or a move of several tags that only partly worked, left open
+  tabs on the old path, where they could not be saved. They now follow.
+- A tag save or rename could ask about a conflict when the gateway had only written the tag's settings in another order.
+- When the text of a script, or the SQL of a query, was saved but its settings were refused, the message said the whole tab
+  was not saved. It now says which part was and was not.
 - When a save puts somebody else's text or settings in your tab, the message saying so now stays until you dismiss it.
 - Tests: no test is skipped. The real-scripts and HTML syntax checks now run over copies held in the repo; the
   queued-save live check marks its save as held when it is sent; the signing rig sends a browser user agent.
 - Tests: `SI_BREAK` is gone from every live suite but `validate_shell.py`. It skipped the action or changed the expected
   value, so it did not show that a check catches a broken product; `docs/TESTING.md` says how that is shown.
+- Build: `npm run lint` runs oxlint and is part of `./gradlew build`. It named ESLint, which was never installed.
 
 ## [2.1.0] — 2026-12-24
 

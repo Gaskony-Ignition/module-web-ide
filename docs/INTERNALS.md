@@ -204,22 +204,27 @@ then spins; the repeat is what makes a Stop reliable. It stops being sent when t
   tags (`TagRouteHandler`, which compares what was sent with what was read back, both through the platform's parser).
 - **A newer copy on the gateway is merged, by one rule** (`workspace/merge.ts`), for the text as a whole and for each
   setting: where mine is still what was last read, take theirs; where theirs is, keep mine; only where both moved, to
-  different values, ask. A refused save, the 20 s watch, a pull, Pull all, a rename and both answers of the conflict
+  different values, ask. A tag's text is compared as JSON, so key order and spacing are not a change. A refused save, the 20 s watch, a pull, Pull all, a rename and both answers of the conflict
   dialog all use it, and the text, the settings and the signature are only ever rebased together. A save with nothing
   to ask about is sent once more in the same turn. The watch takes settings without a word but leaves a text that moved
   to the bar. "Keep mine" reads the gateway again first, and asks again if what is in question has changed.
 - **A write that names a signature never creates.** With `If-Match` and nothing at the path the gateway answers 404
   (`HandlerSupport.refuseUnlessCreating`): the script or query was renamed or deleted, and writing it would bring it
   back. A create sends no signature. An inherited resource counts as being there, so a first override still works.
-- **An unsaved draft goes only when a tab holds its text, the user discards it, or the store is over its size limit**
-  (`workspace/drafts.ts`, `MAX_TOTAL_CHARS`, oldest first). One left by an
-  earlier session moves to a key of its own when its script is opened, so the tab's own draft cannot replace it, and the
-  Restore bar stays. Restore never writes over other unsaved text in a tab; a draft whose script is not on the gateway
-  opens as a new unsaved one.
+- **Each browser window keeps its own drafts and clears only those** (`workspace/drafts.ts`). A page load is a new window
+  with a new id, which is part of the key. The drafts of a window that is gone wait in the Restore bar until a tab holds
+  their text or the user discards them. Which windows are open is asked on a BroadcastChannel (it works over plain HTTP,
+  where Web Locks does not); one that answers late takes its drafts out of the bar, and one the browser had frozen writes
+  its drafts again when it gets the focus. Restore never writes over other unsaved text in a tab; a draft whose script is
+  not on the gateway opens as a new unsaved one.
+- **A full store drops this window's other drafts first and waiting ones last**, since a waiting one may be the only copy.
+  The page says so when a waiting draft went, or when unsaved text has no copy at all; a dropped draft can still be
+  restored until the window closes.
 - **Renames and folder moves, tags included, take the turn of every tab they move**, and the queue is kept by tab (`tabId`), not by path:
   a save under way finishes at the old path first and one asked for meanwhile goes to the new one. A rename with no
   answer is looked for in the listing, then and at the next refused save. A signature covers the path, so a tab that
-  follows is read again before it is saved. `workspace/moves.ts` decides which tabs
+  follows is read again before it is saved. Tags have no listing, so both ends of the move are read instead, tag by tag:
+  a move of several can land in part. `workspace/moves.ts` decides which tabs
   follow, and never leaves two tabs on one path: a tab at the destination with nothing unsaved closes, and if both hold
   unsaved work the renamed one stays at its old path and the page says so.
 

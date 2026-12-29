@@ -26,7 +26,7 @@ PROJECTS = "/usr/local/bin/ignition/data/projects"
 PKG = "shellflow"
 # One script each for the refused-twice, merge and rename sections.
 FRESH = ("heldone", "heldtwo", "mixsetting", "mixtext", "mixkeep", "pulled", "over", "early", "gone", "sent", "slow", "dupa",
-         "dupb")
+         "dupb", "bannerone", "bannertwo", "twicesettings")
 NQ = "ShellFlow"
 TIMER = "shellx_timer"
 WEBDEV_AUDIT = "com.inductiveautomation.webdev/resources/shellflow_audit"
@@ -571,6 +571,61 @@ def checks(context, page, frames, csrf, project):
             page.keyboard.press("Escape")
         close_leaf("reload")
 
+    with section("Reload theirs on a tab the session banner names"):
+        banner = page.locator(".workspace-signedout")
+        for leaf in ("bannerone", "bannertwo"):
+            page.evaluate(REFUSE_ONCE_JS, f"{PKG}/{leaf}")
+            open_library(page, leaf)
+            edit(page, "b = 'mine'", leaf)
+            page.keyboard.press("Control+s")
+            until(page, lambda leaf=leaf: banner.count() == 1 and leaf in banner.inner_text(), 20)
+        named = banner.inner_text()
+        other_writes("content", "bannerone", lambda _now: {"source": "b = 'theirs'"})
+        banner.get_by_role("button", name="Retry the save").click()
+        dialog.wait_for(timeout=20000)
+        dialog.get_by_role("button", name="Reload theirs (discard mine)").click()
+        until(page, lambda: "bannerone" not in banner.inner_text(), 10)
+        left = banner.inner_text()
+        posted = []
+        page.on("request", lambda r: posted.append(up.unquote(r.url).split("?")[0].rsplit("/", 1)[1])
+                if r.method == "POST" and "/api/scripts/content/" in r.url else None)
+        banner.get_by_role("button", name="Retry the save").click()
+        rel_two = f"ignition/script-python/{PKG}/bannertwo/code.py"
+        until(page, lambda: disk(project, rel_two) == "b = 'mine'" and banner.count() == 0, 20)
+        record("Reload theirs drops the tab from the session banner, and Retry the save then sends nothing for it",
+               "bannerone" in named and "bannertwo was not saved" in left and posted == ["bannertwo"]
+               and disk(project, f"ignition/script-python/{PKG}/bannerone/code.py") == "b = 'theirs'"
+               and disk(project, rel_two) == "b = 'mine'" and banner.count() == 0, [named, left, posted, banner.count()])
+        close_leaf("bannerone")
+        close_leaf("bannertwo")
+
+    with section("settings refused twice"):
+        held_scope, wanted = open_with_new_setting("twicesettings")
+        before = held_scope()
+        edit(page, "t = 'mine'", "twicesettings")
+        landed = []
+
+        def written_first(route):
+            """Somebody else's save lands just ahead of each settings write, so the gateway's own 409 answers it."""
+            if route.request.method == "POST":
+                landed.append(len(landed) + 1)
+                other_writes("content", "twicesettings", lambda _now: {"source": f"t = 'theirs {landed[-1]}'"})
+            route.continue_()
+
+        page.route(re.compile(r"/api/scripts/attributes/.*twicesettings"), written_first)
+        notice = page.locator(".workspace-notice")
+        try:
+            page.keyboard.press("Control+s")
+            until(page, lambda: "Save again" in " ".join(notice.all_inner_texts()), 30)
+        finally:
+            page.unroute(re.compile(r"/api/scripts/attributes/.*twicesettings"))
+        said = " ".join(notice.all_inner_texts())
+        record("save: when only the settings are refused twice, the page says the text was saved and the settings were not, and keeps them",
+               landed == [1, 2] and "The text of twicesettings was saved, but its settings were not" in said
+               and held_scope() == before and page.locator(".config-strip select").first.input_value() == wanted
+               and dialog.count() == 0, [landed, said, held_scope(), before, wanted, dialog.count()])
+        close_leaf("twicesettings")
+
     with section("Keep mine then Save anyway"):
         loop_rel = f"ignition/script-python/{PKG}/loop/code.py"
         open_library(page, "loop")
@@ -669,7 +724,16 @@ def checks(context, page, frames, csrf, project):
         field = page.locator(".config-strip select").first
         other_writes("content", "pulled", lambda _now: {"source": "p = 'theirs'"})
         page.evaluate("window.dispatchEvent(new Event('focus'))")   # the watch looks now, not in 20 s
-        pull = page.locator(".workspace-stale-bar").get_by_role("button", name="Pull it and keep my changes")
+        stale_bar = page.locator(".workspace-stale-bar")
+        pull = stale_bar.get_by_role("button", name="Pull it and keep my changes")
+        pull.wait_for(timeout=20000)
+        ask = stale_bar.get_by_role("button", name="Compare…")
+        edit(page, "p = 'mine'", "pulled")
+        asks = until(page, lambda: ask.count() == 1 and pull.count() == 0, 5)
+        edit(page, "p = 0\n", "pulled")
+        offers = until(page, lambda: pull.count() == 1 and ask.count() == 0, 5)
+        record("pull: the bar's button turns from Pull it and keep my changes to Compare once text is typed over theirs, and back when it is undone",  # noqa: E501 - one literal, read by check_inventory.py
+               bool(asks) and bool(offers), [bool(asks), bool(offers), stale_bar.all_inner_texts()])
         pull.click(timeout=20000)
         code = page.locator(f".cm-content[aria-label='Code editor: ignition/script-python/{PKG}/pulled']")
         until(page, lambda: code.inner_text() == "p = 'theirs'" and pull.count() == 0, 20)

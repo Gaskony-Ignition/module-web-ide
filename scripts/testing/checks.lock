@@ -126,6 +126,10 @@ validate_editor_buffer.py	tabs: Save and close writes the settings and the text 
 validate_editor_buffer.py	tabs: closing a tab whose settings alone are unsaved asks first
 validate_editor_buffer.py	tabs: the close x removes the tab
 validate_editor_buffer.py	tabs: the x closes the tab and its editor
+validate_editor_buffer.py	two windows: each keeps its own unsaved text of one script
+validate_editor_buffer.py	two windows: once that window is closed its unsaved text is offered, and Restore opens it
+validate_editor_buffer.py	two windows: undoing the edit in one clears its own draft and not the other's
+validate_editor_buffer.py	two windows: what an open window is keeping is not offered in another
 validate_editor_buffer.py	unused: the gateway reports library functions nothing calls
 validate_editor_buffer.py	unused: the rail lists never_called
 validate_editor_buffer.py	{fn.__name__} ran to the end
@@ -140,6 +144,7 @@ validate_editor_library.py	compare: exactly one line removed and one added
 validate_editor_library.py	compare: the dialog opens
 validate_editor_library.py	compare: the removed line is the parent's and the added line is the override's
 validate_editor_library.py	compare: the status counts the differing lines
+validate_editor_library.py	events: Restore opens the draft of a Startup script never saved, unsaved, and writes nothing
 validate_editor_library.py	events: a Startup script the project lacks is shown as not defined
 validate_editor_library.py	events: clicking a defined Startup row opens its script
 validate_editor_library.py	events: clicking an undefined Startup row and saving writes onStartup.py on the gateway
@@ -241,6 +246,7 @@ validate_editor_library.py	tree: the script about to be deleted has a setting un
 validate_editor_library.py	{fn.__name__} ran to the end
 validate_flows.py	Find References on a library function lists its caller once the project index is ready
 validate_flows.py	Keep mine on a script conflict writes the text and the unsaved setting
+validate_flows.py	Reload theirs drops the tab from the session banner, and Retry the save then sends nothing for it
 validate_flows.py	Reload theirs on a script conflict shows the gateway's text and settings and leaves nothing unsaved
 validate_flows.py	Retry the save with two tabs refused stops at the first one's question, with that tab in front and the other not yet written
 validate_flows.py	Retry the save writes the tab whose save was refused, with its unsaved setting, from another tab
@@ -269,6 +275,7 @@ validate_flows.py	audit: a named query write through the IDE reaches the audit t
 validate_flows.py	audit: a rename through the IDE reaches the audit table as script-ide-write 'RENAME to <new path>'
 validate_flows.py	audit: a resource zip import through the IDE reaches the audit table as script-ide-write 'import …'
 validate_flows.py	pull: Pull it and keep my changes shows their text and keeps my unsaved setting in the form
+validate_flows.py	pull: the bar's button turns from Pull it and keep my changes to Compare once text is typed over theirs, and back when it is undone
 validate_flows.py	rename: one asked for while a save is under way waits for it: the text is at the new path and the old script does not come back
 validate_flows.py	rename: one that landed but got no answer still takes the tab with it, and the next save goes to the new path
 validate_flows.py	rename: one that lands only after the page reported no answer is followed by the next save, which writes the new path once and brings nothing back
@@ -290,6 +297,7 @@ validate_flows.py	save: my text and somebody else's setting both end up on the g
 validate_flows.py	save: the conflict names the script setting that differs and writes nothing
 validate_flows.py	save: the notice that my text was replaced by the gateway's stays until it is dismissed
 validate_flows.py	save: when another user's save lands while my script and its settings are saving, their text stays, my settings are written and the notice says their text was taken
+validate_flows.py	save: when only the settings are refused twice, the page says the text was saved and the settings were not, and keeps them
 validate_flows.py	save: while the verdict on the saved text is still on its way, the page says it is checking that it parses
 validate_flows.py	save: with text and settings both unsaved a second Ctrl+S during the first raises no conflict and the gateway holds the second text and the setting
 validate_flows.py	the banner drops a tab once it is saved, and Retry then writes the other and closes it
@@ -697,9 +705,15 @@ validate_tag_editor.py	a mode that needs a second setpoint shows High Setpoint
 validate_tag_editor.py	a new-tag name with / is refused as you type and Create stays disabled
 validate_tag_editor.py	a pre-8 flat XML import lands under the base path, nested
 validate_tag_editor.py	a read with no paths is a 400
+validate_tag_editor.py	a save of a UDT definition nobody else touched answers with the tag's signature
+validate_tag_editor.py	a save of a UDT instance nobody else touched answers with the tag's signature
+validate_tag_editor.py	a save of a folder nobody else touched answers with the tag's signature
+validate_tag_editor.py	a save of a memory tag whose value was written at runtime answers with the tag's signature
+validate_tag_editor.py	a save of an instance's member nobody else touched answers with the tag's signature
 validate_tag_editor.py	a save the gateway could not read back says it was saved and why it could not
 validate_tag_editor.py	a save whose outcome is unknown says so in the gateway's words
 validate_tag_editor.py	a second tag opens in the left pane
+validate_tag_editor.py	a tag rename asked for while a save is under way waits for it: the edit is on the renamed tag and the old one does not come back
 validate_tag_editor.py	a tag with no alarms says so
 validate_tag_editor.py	a write to a missing tag reports not ok
 validate_tag_editor.py	a write with no value is a 400
@@ -853,6 +867,7 @@ validate_tag_editor.py	the conflict dialog calls it a tag, not a script
 validate_tag_editor.py	the console is hidden (not in the DOM) while the Query tab is active
 validate_tag_editor.py	the console moved to the right pane with its output intact
 validate_tag_editor.py	the context menu has every documented item
+validate_tag_editor.py	the first save after a rename asks when somebody else had changed the tag before it, and writes nothing
 validate_tag_editor.py	the first save after a rename under unsaved edits writes them to the renamed tag, with no conflict over the page's own rename
 validate_tag_editor.py	the menu over a multi-selection is headed '2 tags' and Rename is disabled
 validate_tag_editor.py	the original theme is restored

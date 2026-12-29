@@ -432,6 +432,29 @@ def api_checks():
     record("...and keeps its member overrides",
            {"Speed", "Run"} <= set(names(FP + "/m1")) and edit(FP + "/m1/Speed")["local_obj"].get("value") == 8.25, names(FP + "/m1"))
 
+    # A save's signature comes back only if the tag read back is the one sent. The platform fills in or drops
+    # something of its own for each of these kinds, which must not be taken for another user's change.
+    def signed(path, change):
+        now = edit(path)
+        answer = save(path, {**now["local_obj"], **change}, now["signature"])
+        return [answer["json"].get("ok"), answer["json"].get("signature") == edit(path)["signature"]], answer["text"]
+
+    got, text = signed(UDT_PATH, {"documentation": "signed"})
+    record("a save of a UDT definition nobody else touched answers with the tag's signature", got == [True, True], text)
+    got, text = signed(FP + "/m1", {"documentation": "signed"})
+    record("a save of a UDT instance nobody else touched answers with the tag's signature", got == [True, True], text)
+    got, text = signed(FP + "/m1/Speed", {"documentation": "signed"})
+    record("a save of an instance's member nobody else touched answers with the tag's signature", got == [True, True], text)
+    got, text = signed(FP + "/sub", {"documentation": "signed"})
+    record("a save of a folder nobody else touched answers with the tag's signature", got == [True, True], text)
+    for value in (43, 44):
+        w = call("POST", "/api/tags/write", {"path": FP + "/a1", "value": value})
+        got, text = signed(FP + "/a1", {"documentation": f"signed at {value}"})
+        if got != [True, True]:
+            break
+    record("a save of a memory tag whose value was written at runtime answers with the tag's signature",
+           w["json"]["ok"] and got == [True, True], text)
+
     # ---- model
     def model(cfg, path=FP + "/a1"):
         r = call("POST", "/api/tags/model", {"path": path, "json": json.dumps(cfg)})
@@ -1770,14 +1793,57 @@ def editor_checks():
     page.locator(".workspace-save").click()
     ok = wait_saved(FP + "/rt1c", lambda e: e["local_obj"].get("tooltip") == "dirty over rename")
     record("the first save after a rename under unsaved edits writes them to the renamed tag, with no conflict over the page's own rename",
-           bool(ok) and page.locator(".conflict-dialog").count() == 0 and until(lambda: not dirty_tab(), 5) is True,
-           ok and ok["local_obj"])
+           bool(ok) and page.locator(".conflict-dialog").count() == 0 and until(lambda: not dirty_tab(), 5) is True
+           and not exists(FP + "/rt1b"), [ok and ok["local_obj"], exists(FP + "/rt1b")])
     # move
     ctx(FP + "/rt1c", "Cut")
     ctx(FP + "/sub", "Paste")
     until(lambda: exists(FP + "/sub/rt1c"), 8)
     record("moving the tag (Cut/Paste) retargets the open tab to the new path",
            until(lambda: pg().locator(f'section.tag-doc[aria-label="Tag {FP}/sub/rt1c"]').count() == 1, 8) is True and not exists(FP + "/rt1c"), tabs())
+    # somebody else edits the same property first: then the rename must not hide it
+    create(FP, atomic("rt3", "Int4", 3), "Overwrite")
+    create(FP, atomic("rt4", "Int4", 4), "Overwrite")
+    page.get_by_role("button", name="Refresh", exact=True).click()
+    until(lambda: row(FP + "/rt4").count() == 1, 6)
+    open_tag(FP + "/rt3")
+    field("Tooltip", "Metadata").fill("mine")
+    e = edit(FP + "/rt3")
+    save(FP + "/rt3", {**e["local_obj"], "tooltip": "theirs"}, e["signature"])
+    ctx(FP + "/rt3", "Rename")
+    fill_dialog("rt3b")
+    until(lambda: pg().locator(f'section.tag-doc[aria-label="Tag {FP}/rt3b"]').count() == 1, 8)
+    page.locator(".workspace-save").click()
+    asked = until(lambda: page.locator(".conflict-dialog").count() == 1, 8)
+    now = edit(FP + "/rt3b")
+    record("the first save after a rename asks when somebody else had changed the tag before it, and writes nothing",
+           asked is True and "rt3b" in page.locator(".conflict-dialog h2").inner_text()
+           and now and now["local_obj"].get("tooltip") == "theirs", now and now["local_obj"])
+    if asked:
+        page.locator(".conflict-dialog").get_by_role("button", name="Cancel", exact=True).click()
+
+    # a rename asked for while a save is on the wire
+    open_tag(FP + "/rt4")
+    field("Tooltip", "Metadata").fill("saved before the rename")
+    held, renames = [], []
+    page.route("**/api/tags/save", held.append)
+    page.on("request", lambda r: renames.append(r.url) if "/api/tags/rename" in r.url else None)
+    try:
+        page.locator(".workspace-save").click()
+        until(lambda: len(held) == 1, 8)
+        ctx(FP + "/rt4", "Rename")
+        fill_dialog("rt4b")
+        page.wait_for_timeout(1500)     # a rename that did not wait would have gone out by now
+        waited = len(held) == 1 and not renames and exists(FP + "/rt4")
+        held[0].continue_()
+        ok = wait_saved(FP + "/rt4b", lambda e: e["local_obj"].get("tooltip") == "saved before the rename")
+    finally:
+        page.unroute("**/api/tags/save")
+    record("a tag rename asked for while a save is under way waits for it: the edit is on the renamed tag and the old one does not come back",
+           waited and bool(ok) and not exists(FP + "/rt4") and len(renames) == 1
+           and page.locator(".conflict-dialog").count() == 0
+           and until(lambda: pg().locator(f'section.tag-doc[aria-label="Tag {FP}/rt4b"]').count() == 1 and not dirty_tab(), 8) is True,
+           [waited, ok and ok["local_obj"], exists(FP + "/rt4"), renames, tabs()])
     # delete
     ctx(FP + "/sub", "Delete")
     page.locator('.tag-dialog[role=alertdialog]').get_by_role("button", name="Delete", exact=True).click()

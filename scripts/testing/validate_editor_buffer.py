@@ -643,6 +643,54 @@ def t_sync(page, wire):
     expect("drafts: and saving it creates the script with that text", read_disk(PROJECT, f"{PKG}/other"), "y = 'orphan'")
 
 
+def t_two_windows(page, wire):
+    """Two pages of one browser on one script: each keeps its own unsaved text, and neither clears the other's."""
+    put_fixtures(page, {"shared": "s = 1"})
+    open_ide(page)      # clears the store the two pages below share
+
+    def kept(source):
+        return sorted(source.evaluate(
+            "() => Object.entries(localStorage).filter(([k]) => k.startsWith('scriptide.draft.'))"
+            ".map(([, v]) => JSON.parse(v).text)"))
+
+    def another():
+        opened = page.context.new_page()
+        opened.goto(GATEWAY_URL + SPA, wait_until="load", timeout=30000)
+        opened.wait_for_selector("text=Language server connected", timeout=30000)
+        select_project(opened, PROJECT)
+        open_script(opened, "shared")
+        return opened
+
+    first, second = another(), another()
+    try:
+        set_buffer(first, "s = 'first'")
+        wait_for(lambda: kept(first) == ["s = 'first'"], "the first window's draft")
+        set_buffer(second, "s = 'second'")
+        wait_for(lambda: "s = 'second'" in kept(second), "the second window's draft")
+        expect("two windows: each keeps its own unsaved text of one script", kept(second), ["s = 'first'", "s = 'second'"])
+        set_buffer(second, "s = 1")
+        wait_for(lambda: "s = 'second'" not in kept(second), "the second window's draft to go")
+        expect("two windows: undoing the edit in one clears its own draft and not the other's", kept(second), ["s = 'first'"])
+        reload_ide(second)
+        second.wait_for_timeout(2000)   # the bar, if it were coming, follows 0.3 s after the page opens
+        bar = second.locator(".workspace-recover")
+        expect("two windows: what an open window is keeping is not offered in another",
+               [bar.count(), kept(second)], [0, ["s = 'first'"]])
+        first.close()
+        reload_ide(second)
+        bar.wait_for()
+        bar.get_by_role("button", name="Restore").click()
+        second.wait_for_selector(f".cm-content[aria-label='Code editor: {LIB}{PKG}/shared']")
+        wait_for(lambda: editor(second).inner_text() == "s = 'first'", "the closed window's text in the tab")
+        expect("two windows: once that window is closed its unsaved text is offered, and Restore opens it",
+               [second.locator(".tab-dirty").count(), kept(second), read_disk(PROJECT, f"{PKG}/shared")],
+               [1, ["s = 'first'"], "s = 1"])
+    finally:
+        for opened in (first, second):
+            if not opened.is_closed():
+                opened.close()
+
+
 def t_session_banner(page, wire):
     """The gateway-session-ended banner, on a context of its own so the others keep their login."""
     browser, ctx, bpage = new_page(PW)
@@ -770,7 +818,7 @@ def main():
         cleanup(page)
         try:
             only = os.environ.get("SI_ONLY")
-            for fn in [f for f in (t_editor, t_navigation, t_sync, t_session_banner, t_presence_and_git, t_lsp_wire,
+            for fn in [f for f in (t_editor, t_navigation, t_sync, t_two_windows, t_session_banner, t_presence_and_git, t_lsp_wire,
                                    t_close)
                        if not only or f.__name__ in only.split(",")]:
                 try:
