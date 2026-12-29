@@ -66,10 +66,17 @@ export interface Draft {
   etag: string;
   /** When this draft was written, epoch millis. */
   at: number;
+  /** Left by an earlier session and not yet restored, while its script is open again: see {@link setAside}. */
+  aside?: boolean;
 }
 
 function keyFor(uri: string): string {
   return PREFIX + uri;
+}
+
+/** Where this draft is kept: under its uri, or under a key of its own once set aside. */
+function keyOf(draft: Draft): string {
+  return draft.aside ? `${keyFor(draft.uri)}#${draft.at}` : keyFor(draft.uri);
 }
 
 /** Every draft currently held, newest first. */
@@ -99,13 +106,48 @@ export function allDrafts(): Draft[] {
   return out.sort((a, b) => (b.at ?? 0) - (a.at ?? 0));
 }
 
-/** Forget one draft — it was saved, restored, or explicitly discarded. */
-export function dropDraft(uri: string): void {
+function remove(key: string): void {
   try {
-    window.localStorage.removeItem(keyFor(uri));
+    window.localStorage.removeItem(key);
   } catch {
     /* nothing kept; nothing to remove */
   }
+}
+
+/** Forget what an open tab was keeping at `uri` — it was saved, or is no longer at risk. */
+export function dropDraft(uri: string): void {
+  remove(keyFor(uri));
+}
+
+/** Forget one draft — it was restored, or explicitly discarded. */
+export function forgetDraft(draft: Draft): void {
+  remove(keyOf(draft));
+}
+
+/**
+ * Move an earlier session's draft off its script's own key.
+ *
+ * That key belongs to the tab once the script is open: it is cleared while the
+ * tab is clean and overwritten as soon as somebody types, and either would lose
+ * the draft that is still waiting to be restored.
+ */
+export function setAside(draft: Draft): Draft {
+  if (draft.aside) return draft;
+  const aside = { ...draft, aside: true };
+  try {
+    const kept = window.localStorage.getItem(keyOf(draft));
+    // Removed first: a full store has room for one copy, not two.
+    window.localStorage.removeItem(keyOf(draft));
+    try {
+      window.localStorage.setItem(keyOf(aside), JSON.stringify(aside));
+    } catch {
+      if (kept !== null) window.localStorage.setItem(keyOf(draft), kept);
+      return draft;
+    }
+  } catch {
+    /* no storage; the list on screen still holds it */
+  }
+  return aside;
 }
 
 /**
@@ -151,8 +193,8 @@ export function prune(keep?: string): void {
   // Oldest first: allDrafts is newest-first, so walk it backwards.
   for (let i = drafts.length - 1; i >= 0 && total > MAX_TOTAL_CHARS; i -= 1) {
     const draft = drafts[i];
-    if (draft.uri === keep) continue;
-    dropDraft(draft.uri);
+    if (draft.uri === keep && !draft.aside) continue;
+    forgetDraft(draft);
     total -= draft.text.length;
   }
 }

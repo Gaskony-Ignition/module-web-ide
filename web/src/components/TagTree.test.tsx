@@ -60,7 +60,7 @@ function props(overrides: Partial<TagTreeProps> = {}): TagTreeProps {
     clipboard: null,
     onClipboard: vi.fn(),
     onOpen: vi.fn(),
-    onMoved: vi.fn(),
+    onMove: vi.fn((_moves, send) => send()),
     onDeleted: vi.fn(),
     onNotice: vi.fn(),
     active: false,
@@ -178,7 +178,8 @@ describe('TagTree', () => {
     const input = await screen.findByLabelText('New name');
     fireEvent.change(input, { target: { value: 'Rate' } });
     fireEvent.click(screen.getByRole('button', { name: 'Rename' }));
-    await waitFor(() => expect(p.onMoved).toHaveBeenCalledWith([{ from: '[default]Speed', to: '[default]Rate' }]));
+    await waitFor(() => expect(p.onMove).toHaveBeenCalledWith(
+      [{ from: '[default]Speed', to: '[default]Rate' }], expect.any(Function)));
     expect(posted(calls, 'rename')).toEqual([{ path: '[default]Speed', newName: 'Rate' }]);
   });
 
@@ -255,7 +256,8 @@ describe('TagTree', () => {
     expect(posted(calls, 'move')[0]).toEqual({
       paths: ['[default]Speed'], destination: '[default]Line', copy: false, collision: 'Abort',
     });
-    expect(p.onMoved).toHaveBeenCalledWith([{ from: '[default]Speed', to: '[default]Line/Speed' }]);
+    expect(p.onMove).toHaveBeenCalledWith(
+      [{ from: '[default]Speed', to: '[default]Line/Speed' }], expect.any(Function));
   });
 
   it('duplicates beside itself with Ctrl+D', async () => {

@@ -3,10 +3,12 @@ import {
   allDrafts,
   draftState,
   dropDraft,
+  forgetDraft,
   MAX_DRAFT_CHARS,
   MAX_TOTAL_CHARS,
   prune,
   putDraft,
+  setAside,
   type Draft,
 } from './drafts';
 
@@ -111,6 +113,30 @@ describe('drafts', () => {
     putDraft(draft());
     dropDraft(draft().uri);
     expect(allDrafts()).toHaveLength(0);
+  });
+
+  it('keeps one set aside through whatever its script\'s own tab keeps and drops', () => {
+    putDraft(draft());
+    const aside = setAside(allDrafts()[0]);
+    putDraft(draft({ text: 'x = 3', at: 2000 }));
+    expect(allDrafts().map((d) => d.text)).toEqual(['x = 3', 'x = 2']);
+
+    dropDraft(aside.uri);
+    expect(allDrafts()).toEqual([aside]);
+    forgetDraft(aside);
+    expect(allDrafts()).toEqual([]);
+  });
+
+  it('leaves a draft where it was when there is no room to set it aside', () => {
+    putDraft(draft());
+    const write = Storage.prototype.setItem;
+    const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function full(this: Storage, key, value) {
+      if (key.includes('#')) throw new Error('quota');
+      write.call(this, key, value);
+    });
+    expect(setAside(draft()).aside).toBeUndefined();
+    spy.mockRestore();
+    expect(allDrafts()).toEqual([draft()]);
   });
 });
 

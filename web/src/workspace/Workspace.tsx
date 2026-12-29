@@ -87,13 +87,13 @@ import type { ActiveSource } from '../components/ScriptConsole';
 import QueryBrowser from '../components/QueryBrowser';
 import TagTree, { type TagClipboard } from '../components/TagTree';
 import TagEditor from '../components/TagEditor';
-import { fetchTagEdit, saveTagConfig } from '../api/tags';
+import { fetchTagEdit, saveTagConfig, type TagMutationResult } from '../api/tags';
 import StartPage from '../components/StartPage';
 import StatusFooter from '../components/StatusFooter';
 import { environmentText, useEnvironment } from '../lib/environment';
 import TabStrip from '../components/TabStrip';
 import { PresenceBar } from '../components/Presence';
-import { allDrafts, dropDraft, putDraft, type Draft } from './drafts';
+import { allDrafts, dropDraft, forgetDraft, putDraft, setAside, type Draft } from './drafts';
 import {
   EMPTY_PRESENCE,
   peersOn,
@@ -198,7 +198,12 @@ interface Conflict {
 /** The bottom panel's tabs. */
 type PanelId = 'problems' | 'terminal' | 'tests';
 
-type Notice = { kind: 'error' | 'info'; text: string } | null;
+type Notice = {
+  kind: 'error' | 'info';
+  text: string;
+  /** Not on the timer: it is the only word of something that changed under the user. */
+  stays?: boolean;
+} | null;
 
 /** What one write did. */
 type SaveOutcome = {
@@ -222,6 +227,22 @@ const isUncertain = (e: unknown) => !(e instanceof ApiError) || e.status >= 500;
  */
 function hasUnsaved(doc: OpenDoc, state: AttrState | undefined): boolean {
   return isDirty(doc) || settingsDirty(state);
+}
+
+/** A tag's configuration under its new name. Text that is not JSON is left exactly as typed. */
+function renamedTagJson(text: string, from: string, to: string): string {
+  try {
+    const parsed = JSON.parse(text) as Record<string, unknown> | null;
+    return parsed && from !== to && parsed.name === from
+      ? JSON.stringify({ ...parsed, name: to }, null, 2) : text;
+  } catch {
+    return text;
+  }
+}
+
+/** Keep a script tab's unsaved text in this browser. */
+function keepDraft({ uri, project, path, scriptKey, label, text, baseText, etag }: OpenDoc): void {
+  putDraft({ uri, project, path, scriptKey, label, text, baseText, etag, at: Date.now() });
 }
 
 /** How long a success or note stays up. Errors are not on a timer. */
@@ -459,7 +480,7 @@ export default function Workspace({ session }: WorkspaceProps) {
   // A success or a note times out; an error stays until it is dismissed or the
   // next action replaces it. The timer restarts for each new message.
   useEffect(() => {
-    if (!notice || notice.kind === 'error') {
+    if (!notice || notice.kind === 'error' || notice.stays) {
       return undefined;
     }
     const timer = window.setTimeout(() => setNotice(null), NOTICE_TIMEOUT_MS);
@@ -504,7 +525,10 @@ export default function Workspace({ session }: WorkspaceProps) {
   const saveRefused = useCallback((doc: OpenDoc) => {
     setSignedOut((current) => ({ uris: [...new Set([...(current?.uris ?? []), doc.uri])] }));
   }, []);
-  /** A save that landed: the banner stops naming that tab, and goes once it has none left to name. */
+  /**
+   * A tab with nothing left to save: its save landed, or it took the gateway's copy. The banner stops
+   * naming it, and goes once it has none left to name.
+   */
   const saveLanded = useCallback((uri: string) => {
     setSignedOut((current) => {
       const uris = (current?.uris ?? []).filter((one) => one !== uri);
@@ -736,39 +760,47 @@ export default function Workspace({ session }: WorkspaceProps) {
    */
   useEffect(() => {
     const timer = window.setTimeout(() => {
+      let waiting = recoverable;
       for (const doc of docsRef.current) {
         if (doc.kind !== 'script') continue;
-        if (isDirty(doc)) {
-          putDraft({
-            uri: doc.uri,
-            project: doc.project,
-            path: doc.path,
-            scriptKey: doc.scriptKey,
-            label: doc.label,
-            text: doc.text,
-            baseText: doc.baseText,
-            etag: doc.etag,
-            at: Date.now(),
+        if (waiting.some((draft) => draft.uri === doc.uri)) {
+          // An earlier session's draft, and its script is open without it. It waits in the bar until it is
+          // restored or discarded, unless this tab already shows that text.
+          waiting = waiting.flatMap((draft) => {
+            if (draft.uri !== doc.uri) return [draft];
+            if (draft.text !== doc.text) return [setAside(draft)];
+            forgetDraft(draft);
+            return [];
           });
+          if (waiting.some((draft) => draft.uri === doc.uri && !draft.aside)) continue;   // no room to move it
+        }
+        if (isDirty(doc)) {
+          keepDraft(doc);
         } else {
           // Saved, or edited back to what the gateway holds. Either way it is
           // no longer at risk and must not be offered as recovered work.
           dropDraft(doc.uri);
         }
       }
+      if (waiting.length !== recoverable.length || waiting.some((draft, i) => draft !== recoverable[i])) {
+        setRecoverable(waiting);
+      }
     }, 800);
     return () => window.clearTimeout(timer);
-  }, [docs]);
+  }, [docs, recoverable]);
 
-  /** Drafts for the project on screen — the only ones that can be opened here. */
+  /**
+   * Drafts for the project on screen — the only ones that can be opened here. One whose script is open
+   * stays listed until the tab holds its text.
+   */
   const myDrafts = useMemo(
     () => recoverable.filter((draft) => draft.project === project
-      && !docs.some((doc) => doc.uri === draft.uri)),
+      && !docs.some((doc) => doc.uri === draft.uri && doc.text === draft.text)),
     [recoverable, project, docs]
   );
 
   const forgetDrafts = useCallback(() => {
-    for (const draft of myDrafts) dropDraft(draft.uri);
+    for (const draft of myDrafts) forgetDraft(draft);
     setRecoverable((current) => current.filter((d) => !myDrafts.includes(d)));
   }, [myDrafts]);
 
@@ -779,9 +811,9 @@ export default function Workspace({ session }: WorkspaceProps) {
    * a flag and the thing it describes drift apart, and the listing is already
    * being refreshed in the background. A document missing from the listing is
    * NOT stale — it has been deleted, which is a different state and not one
-   * this set claims to report.
+   * this set claims to report. Each with the signature the listing gives it.
    */
-  const staleUris = useMemo(() => {
+  const staleAt = useMemo(() => {
     // Keyed by RESOURCE, not by document. A signature covers the whole resource,
     // and one resource can be open in several tabs: a Web Dev endpoint has up to
     // eight handlers plus its static files, all sharing one signature. Keying by
@@ -794,7 +826,7 @@ export default function Workspace({ session }: WorkspaceProps) {
     for (const entry of queries?.queries ?? []) {
       signatures.set(docUri(project, entry.path), entry.signature);
     }
-    const out = new Set<string>();
+    const out = new Map<string, string>();
     for (const doc of docs) {
       // A save of our OWN is not someone else's change. The write lands on the
       // gateway before its signature comes back, so mid-save the listing and the
@@ -808,10 +840,12 @@ export default function Workspace({ session }: WorkspaceProps) {
       // by the save's signature check and the conflict dialog instead. A tool
       // tab has no gateway copy at all.
       if (!isProjectResourceDoc(doc)) continue;
-      if (isStale(doc, signatures.get(docUri(doc.project, doc.path)))) out.add(doc.uri);
+      const listed = signatures.get(docUri(doc.project, doc.path));
+      if (listed !== undefined && isStale(doc, listed)) out.set(doc.uri, listed);
     }
     return out;
   }, [docs, project, queries, savingUris, tree]);
+  const staleUris = useMemo(() => new Set(staleAt.keys()), [staleAt]);
 
 
   /**
@@ -1131,11 +1165,8 @@ export default function Workspace({ session }: WorkspaceProps) {
       }
       try {
         const content = await readScriptContent(project, entry.path, entry.scriptKey);
-        setDocs((current) =>
-          current.some((d) => d.uri === uri)
-            ? current
-            : [...current, newDoc(entry, project, content.text, content.etag)]
-        );
+        const opened = newDoc(entry, project, content.text, content.etag);
+        updateDocs((current) => (current.some((d) => d.uri === uri) ? current : [...current, opened]));
         selectDoc(uri);
         setNotice(null);
       } catch (e: unknown) {
@@ -1441,38 +1472,61 @@ export default function Workspace({ session }: WorkspaceProps) {
    * the meantime, the draft keeps the base and signature it was typed over: put
    * over the new copy's, the next save would write it on top of their change
    * and nobody would have been asked.
+   *
+   * A script the gateway does not have opens as a new, unsaved one, so its text
+   * can be read, copied or saved. A tab that already holds other unsaved text is
+   * left alone, and its draft stays in the bar.
    */
   const restoreDrafts = useCallback(async () => {
-    const missing: string[] = [];
-    for (const draft of myDrafts) {
-      const entry = tree?.scripts.find(
-        (candidate) => candidate.path === draft.path
-          && (candidate.scriptKey ?? '') === (draft.scriptKey ?? '')
-      );
-      if (!entry) {
-        // The script was deleted while the draft sat in a closed browser. Say
-        // so by name: silently skipping it looks like the recovery failed.
-        missing.push(draft.label);
+    let scripts: ScriptEntry[];
+    try {
+      // Read now: against a listing not loaded yet, or an old one, every script would look gone.
+      const listing = await fetchScriptTree(project);
+      setTree(listing);
+      scripts = listing.scripts;
+    } catch (e: unknown) {
+      setNotice({ kind: 'error', text: `Could not restore anything yet: ${describe(e)}` });
+      return;
+    }
+    const waiting = myDrafts.map(setAside);
+    setRecoverable((current) => current.map((d) => waiting[myDrafts.indexOf(d)] ?? d));
+    const absent: string[] = [];
+    const busy: string[] = [];
+    for (const draft of waiting) {
+      // A Web Dev endpoint is listed once and holds several scripts.
+      const entry = scripts.find((candidate) => candidate.path === draft.path
+        && (candidate.scriptKey === draft.scriptKey || candidate.dataKeys.includes(draft.scriptKey)));
+      if (entry) {
+        await openScript({ ...entry, scriptKey: draft.scriptKey });
+      } else if (!docsRef.current.some((d) => d.uri === draft.uri)) {
+        const typeId = draft.path.split('/')[1];
+        const fresh = newUnsavedDoc({ ...draft, typeLabel: TYPE_LABELS[typeId] ?? typeId });
+        updateDocs((all) => [...all, fresh]);
+        selectDoc(draft.uri);
+        absent.push(draft.label);
+      }
+      const open = docsRef.current.find((d) => d.uri === draft.uri);
+      if (!open) continue;   // `openScript` could not read it, and has said why.
+      if (open.text !== open.baseText) {
+        busy.push(draft.label);
         continue;
       }
-      await openScript(entry);
-      setDocs((current) => current.map(
-        (doc) => {
-          if (doc.uri !== draft.uri) return doc;
-          return doc.baseText === draft.baseText
-            ? { ...doc, text: draft.text }
-            : { ...doc, text: draft.text, baseText: draft.baseText, etag: draft.etag };
-        }
-      ));
+      const restored = open.origin === 'new' || open.baseText === draft.baseText
+        ? { ...open, text: draft.text }
+        : { ...open, text: draft.text, baseText: draft.baseText, etag: draft.etag };
+      updateDocs((all) => all.map((doc) => (doc.uri === draft.uri ? restored : doc)));
+      if (isDirty(restored)) keepDraft(restored);
+      forgetDraft(draft);
+      setRecoverable((current) => current.filter((d) => d !== draft));
     }
-    setRecoverable((current) => current.filter((d) => !myDrafts.includes(d)));
-    if (missing.length > 0) {
-      setNotice({
-        kind: 'error',
-        text: `Could not restore ${missing.join(', ')} — no longer on the gateway.`,
-      });
-    }
-  }, [myDrafts, openScript, tree]);
+    const said = [
+      absent.length > 0 && `Not on the gateway: ${absent.join(', ')} — never saved there, or renamed or deleted `
+        + 'since. The text is open here as a new script, not saved. Saving it creates it.',
+      busy.length > 0 && `Not restored: ${busy.join(', ')} — the open tab holds other unsaved text. Save or `
+        + 'close it, then press Restore again.',
+    ].filter(Boolean);
+    if (said.length > 0) setNotice({ kind: 'error', text: said.join(' ') });
+  }, [myDrafts, openScript, project, selectDoc, updateDocs]);
 
   const closeDoc = useCallback((uri: string) => {
     const doc = docsRef.current.find((d) => d.uri === uri);
@@ -1527,51 +1581,6 @@ export default function Workspace({ session }: WorkspaceProps) {
     applyPanes(retargetPanes(paneStateRef.current, result));
     return { moved: [...result.moved.values()], left: note };
   }, [applyPanes, docInTab, updateAttrs, updateDocs]);
-
-  /**
-   * Tabs follow a tag the Tags view renamed or moved — the tag and anything
-   * under a moved folder.
-   *
-   * Re-keyed in place rather than closed and reopened, so an unsaved edit is
-   * not lost to a rename. A clean tab re-reads (its signature moved with the
-   * path); a dirty one keeps its buffer, with its own `name` brought along so a
-   * save does not write the old name back, and the next save's signature check
-   * decides the rest through the conflict dialog.
-   */
-  const retargetTagDocs = useCallback((moves: Array<{ from: string; to: string }>) => {
-    const destination = (path: string): string | null => {
-      for (const { from, to } of moves) {
-        if (path === from) return to;
-        if (path.startsWith(`${from}/`)) return to + path.slice(from.length);
-      }
-      return null;
-    };
-    const { moved, left } = moveTabs((d) => {
-      const to = d.kind === 'tag' ? destination(d.path) : null;
-      if (!to) return null;
-      let text = d.text;
-      const oldName = tagLabel(d.path);
-      const newName = tagLabel(to);
-      if (isDirty(d) && oldName !== newName) {
-        try {
-          const parsed = JSON.parse(text) as Record<string, unknown>;
-          if (parsed && parsed.name === oldName) text = JSON.stringify({ ...parsed, name: newName }, null, 2);
-        } catch {
-          /* not JSON: leave the buffer exactly as typed */
-        }
-      }
-      return { ...d, uri: tagDocUri(to), path: to, label: newName, text };
-    });
-    if (left) setNotice({ kind: 'error', text: left.trim() });
-    for (const doc of docsRef.current) {
-      if (!moved.includes(doc.uri) || isDirty(doc)) continue;
-      void fetchTagEdit(doc.path)
-        .then((info) => setDocs((all) => all.map((d) => (d.uri === doc.uri && !isDirty(d)
-          ? { ...newTagDoc({ path: doc.path, ...info }), tab: d.tab }
-          : d))))
-        .catch(() => { /* the tab still shows the right text; the next save re-checks */ });
-    }
-  }, [moveTabs]);
 
   /** Close every tab on tags the Tags view deleted, and on anything under them. */
   const closeTagDocs = useCallback((paths: string[]) => {
@@ -1682,7 +1691,9 @@ export default function Workspace({ session }: WorkspaceProps) {
     if (read) {
       updateAttrs((all) => (all[uri] ? { ...all, [uri]: mergeAttrs(all[uri], read, side) } : all));
     }
-  }, [updateAttrs, updateDocs]);
+    const now = docsRef.current.find((d) => d.uri === uri);
+    if (now && !hasUnsaved(now, attrsRef.current[uri])) saveLanded(uri);
+  }, [saveLanded, updateAttrs, updateDocs]);
 
   /** Put a conflict to the user. A tab has one question at a time; another tab's waits its turn. */
   const askAbout = useCallback((uri: string, theirs: Current, ask = false) => {
@@ -1691,8 +1702,11 @@ export default function Workspace({ session }: WorkspaceProps) {
       : [...all, { uri, theirs, ask }]));
   }, []);
 
-  /** Stale tabs with unsaved work that touches nothing the gateway changed, so a pull asks no question. */
-  const [mergeable, setMergeable] = useState<ReadonlySet<string>>(() => new Set());
+  /**
+   * The gateway's copy of each tab the bar is about, as last read. Kept whole: whether a pull would ask a
+   * question is judged against what is in the tab when the bar is drawn, not when the copy was read.
+   */
+  const [unpulled, setUnpulled] = useState<ReadonlyMap<string, Current>>(() => new Map());
 
   /**
    * Re-read one document from the gateway, because the user asked to.
@@ -1739,12 +1753,12 @@ export default function Workspace({ session }: WorkspaceProps) {
     const doc = docsRef.current.find((d) => d.uri === uri);
     if (!doc) return;
     const found = compareTab(doc, current);
-    const textMoved = found.taken.includes('text');
-    if (!found.undecided && !textMoved) takeCopy(uri, current);
-    setMergeable((all) => {
-      const next = new Set(all);
-      if (!found.undecided && textMoved) next.add(uri);
-      else next.delete(uri);
+    const silent = !found.undecided && !found.taken.includes('text');
+    if (silent) takeCopy(uri, current);
+    setUnpulled((all) => {
+      const next = new Map(all);
+      if (silent) next.delete(uri);
+      else next.set(uri, current);
       return next;
     });
   }, [compareTab, takeCopy]);
@@ -1780,14 +1794,14 @@ export default function Workspace({ session }: WorkspaceProps) {
    * One that lands later leaves its tabs on a path with nothing there; their next save looks here.
    */
   const uncertainMoves = useRef<Move[]>([]);
-  const followLateMove = useCallback(async (doc: OpenDoc): Promise<boolean> => {
+  const followLateMove = useCallback(async (doc: OpenDoc): Promise<OpenDoc | null> => {
     for (const move of uncertainMoves.current) {
       if (moveTarget(move, doc) === null) continue;
       if (!hasMoved(move, await readListing(move.kind, move.project))) continue;
-      return followTo(move, tabId(doc)).moved.length > 0;
+      return followTo(move, tabId(doc)).moved.length > 0 ? docInTab(tabId(doc)) ?? null : null;
     }
-    return false;
-  }, [followTo, readListing]);
+    return null;
+  }, [docInTab, followTo, readListing]);
 
   /**
    * Rename or move something on the gateway, and take its open tabs along with everything unsaved in them.
@@ -1830,6 +1844,52 @@ export default function Workspace({ session }: WorkspaceProps) {
   }, [adoptCopy, followTo, inTurn, readCurrent, readListing]);
 
   /**
+   * Rename or move tags for the Tags view, and take open tabs along: on the tag, and on anything under a
+   * moved folder. In the turn of every tab it moves, for the reason `runMove` is.
+   *
+   * Re-keyed in place rather than closed and reopened, so an unsaved edit is not lost to a rename. A tag's
+   * text holds its own name, so that is brought along in the text and in what it is based on: a save must
+   * not write the old name back, and the rename is not somebody else's change.
+   */
+  const moveTags = useCallback((
+    moves: Array<{ from: string; to: string }>, send: () => Promise<TagMutationResult>
+  ): Promise<TagMutationResult> => {
+    const destination = (doc: OpenDoc): string | null => {
+      if (doc.kind !== 'tag') return null;
+      for (const { from, to } of moves) {
+        if (doc.path === from) return to;
+        if (doc.path.startsWith(`${from}/`)) return to + doc.path.slice(from.length);
+      }
+      return null;
+    };
+    return inTurn(docsRef.current.filter((doc) => destination(doc) !== null).map(tabId), async () => {
+      const result = await send();
+      if (!result.ok) return result;
+      const { moved, left } = moveTabs((doc) => {
+        const to = destination(doc);
+        if (to === null) return null;
+        const label = tagLabel(to);
+        const renamed = (text: string) => renamedTagJson(text, tagLabel(doc.path), label);
+        return {
+          ...doc, uri: tagDocUri(to), path: to, label, text: renamed(doc.text), baseText: renamed(doc.baseText),
+        };
+      });
+      if (left) setNotice({ kind: 'error', text: left.trim() });
+      await Promise.all(moved.map(async (uri) => {
+        const doc = docsRef.current.find((d) => d.uri === uri);
+        if (!doc) return;
+        await readCurrent(doc).then((current) => {
+          const now = docsRef.current.find((d) => d.uri === uri);
+          if (now && !compareTab(now, current).undecided) takeCopy(uri, current);
+        }, () => {
+          /* the old signature stays, so a save is refused and compared then */
+        });
+      }));
+      return result;
+    });
+  }, [compareTab, inTurn, moveTabs, readCurrent, takeCopy]);
+
+  /**
    * What the gateway's refusal of a write means for its tab. Runs inside the tab's turn.
    *
    * A changed copy is merged, and the save can be sent again; only an overlap is put to the user. A
@@ -1848,19 +1908,21 @@ export default function Workspace({ session }: WorkspaceProps) {
           saveRefused(doc);
           return NOT_SAVED;
         }
-        if ((e.isConflict || e.isGone) && await followLateMove(doc)) return { landed: false, again: true };
+        const followed = e.isConflict || e.isGone ? await followLateMove(doc) : null;
+        // A followed tab is read again too: a signature names the path it was given for, so the one it
+        // holds is refused at the new one.
         // 428 is a create raced by somebody else's: the gateway reads it as a modify with no signature.
-        if (e.isConflict || e.isMissingBaseSignature) {
-          const current = await readCurrent(doc);
-          const now = docsRef.current.find((d) => d.uri === uri) ?? doc;
+        if (followed || e.isConflict || e.isMissingBaseSignature) {
+          const current = await readCurrent(followed ?? doc);
+          const now = docInTab(tabId(doc)) ?? followed ?? doc;
           // With the signature we already hold, the refusal was about something else: say what it said.
           if (!sameSignature(current.etag, now.etag)) {
             const found = compareTab(now, current);
             if (found.undecided) {
-              askAbout(uri, current);
+              askAbout(now.uri, current);
               return NOT_SAVED;
             }
-            takeCopy(uri, current);
+            takeCopy(now.uri, current);
             return { landed: false, again: true, taken: found.taken };
           }
         } else if (e.isGone && (doc.kind === 'script' || doc.kind === 'named-query')) {
@@ -1876,7 +1938,7 @@ export default function Workspace({ session }: WorkspaceProps) {
       setNotice({ kind: 'error', text: `${failed}. Re-reading it also failed: ${describe(again)}` });
     }
     return NOT_SAVED;
-  }, [askAbout, compareTab, followLateMove, readCurrent, readListing, saveRefused, takeCopy]);
+  }, [askAbout, compareTab, docInTab, followLateMove, readCurrent, readListing, saveRefused, takeCopy]);
 
   /**
    * A signature that moved without the CONTENT moving is not a change.
@@ -1906,14 +1968,16 @@ export default function Workspace({ session }: WorkspaceProps) {
    * remembers, and forgets a document as soon as it is no longer stale so a
    * later, real change is checked again.
    */
-  const verifiedRef = useRef<Set<string>>(new Set());
+  const verifiedRef = useRef(new Map<string, string>());
   useEffect(() => {
-    for (const uri of [...verifiedRef.current]) {
-      if (!staleUris.has(uri)) verifiedRef.current.delete(uri);
+    for (const uri of [...verifiedRef.current.keys()]) {
+      if (!staleAt.has(uri)) verifiedRef.current.delete(uri);
     }
-    for (const uri of staleUris) {
-      if (verifiedRef.current.has(uri)) continue;
-      verifiedRef.current.add(uri);
+    setUnpulled((all) => ([...all.keys()].every((uri) => staleAt.has(uri))
+      ? all : new Map([...all].filter(([uri]) => staleAt.has(uri)))));
+    for (const [uri, listed] of staleAt) {
+      if (verifiedRef.current.get(uri) === listed) continue;
+      verifiedRef.current.set(uri, listed);
       const doc = docsRef.current.find((d) => d.uri === uri);
       if (!doc || doc.origin === 'new') continue;
       void readCurrent(doc)
@@ -1929,7 +1993,7 @@ export default function Workspace({ session }: WorkspaceProps) {
              behind it. */
         });
     }
-  }, [adoptCopy, docInTab, inTurn, readCurrent, staleUris]);
+  }, [adoptCopy, docInTab, inTurn, readCurrent, staleAt]);
 
   /**
    * Pull every open document that has moved on.
@@ -2559,9 +2623,13 @@ export default function Workspace({ session }: WorkspaceProps) {
     const tab = tabId(asked);
     return inTurn([tab], async () => {
       const taken: string[] = [];
+      let settingsOnly = true;
+      let textSaved = false;
       for (let attempt = 1; ; attempt += 1) {
         const doc = docInTab(tab);
         if (!doc) return false;
+        const textUnsaved = doc.origin === 'new' || doc.text !== doc.baseText;
+        if (textUnsaved) settingsOnly = false;
         const settings = settingsDirty(attrsRef.current[doc.uri]);
         // This save's own result: it can be queued behind another, whose landing says nothing about it.
         let outcome = settings && !isDirty(doc) ? { landed: true } : await saveDocNow(doc.uri, force);
@@ -2570,14 +2638,16 @@ export default function Workspace({ session }: WorkspaceProps) {
 
         const now = docInTab(tab);
         if (!now) return outcome.landed;
-        const merged = taken.length > 0 ? ` Also taken from the gateway: ${listChanged(taken)}.` : '';
+        // Both halves can go out, and only the settings be refused.
+        if (textUnsaved && now.origin !== 'new' && now.baseText === doc.text) textSaved = true;
+        const merged =taken.length > 0 ? ` Also taken from the gateway: ${listChanged(taken)}.` : '';
         if (outcome.landed) {
           dropConflict(now.uri);
           saveLanded(now.uri);
           setGone((current) => (current?.uri === now.uri ? null : current));
           if (merged) {
             setNotice((current) => ({
-              kind: current?.kind ?? 'info', text: `${current?.text ?? `Saved ${now.label}.`}${merged}`,
+              kind: current?.kind ?? 'info', text: `${current?.text ?? `Saved ${now.label}.`}${merged}`, stays: true,
             }));
           }
           return true;
@@ -2585,14 +2655,18 @@ export default function Workspace({ session }: WorkspaceProps) {
         if (!outcome.again) return false;
         if (!hasUnsaved(now, attrsRef.current[now.uri])) {
           setNotice({
-            kind: 'info', text: `${now.label} is as the gateway has it: nothing of yours was left to save.${merged}`,
+            kind: 'info',
+            text: `${now.label} is as the gateway has it: nothing of yours was left to save.${merged}`,
+            stays: merged !== '',
           });
           return true;
         }
         if (attempt === 2) {
+          const what = textSaved ? `The text of ${now.label} was saved, but its settings were not`
+            : settingsOnly ? `The settings of ${now.label} were not saved` : `${now.label} was not saved`;
           setNotice({
             kind: 'error',
-            text: `${now.label} was not saved: it changed on the gateway again while it was being saved. `
+            text: `${what}: it changed on the gateway again while it was being saved. `
               + `Your changes are still here. Save again.${merged}`,
           });
           return false;
@@ -2616,9 +2690,10 @@ export default function Workspace({ session }: WorkspaceProps) {
   const conflictDoc = conflict ? docs.find((d) => d.uri === conflict.uri) : undefined;
   const conflictFound = conflict && conflictDoc
     ? compare(conflictDoc, attrs[conflict.uri], conflict.theirs, conflict.ask) : null;
-  /** The tabs the session banner is about, by name. One closed since is nobody's unsaved work. */
+  const activeUnpulled = activeUri ? unpulled.get(activeUri) : undefined;
+  /** The tabs the session banner is about, by name. One closed or undone since is nobody's unsaved work. */
   const refusedLabels = (signedOut?.uris ?? [])
-    .flatMap((uri) => docs.filter((d) => d.uri === uri).map((d) => d.label));
+    .flatMap((uri) => docs.filter((d) => d.uri === uri && hasUnsaved(d, attrs[uri])).map((d) => d.label));
 
   // ---- create ----------------------------------------------------------
 
@@ -3600,7 +3675,11 @@ export default function Workspace({ session }: WorkspaceProps) {
                       void (async () => {
                         for (const uri of failed) {
                           const doc = docAt(uri);
-                          if (!doc) continue;
+                          // Closed or undone since: saving it would send the gateway its own text.
+                          if (!doc || !hasUnsaved(doc, attrsRef.current[doc.uri])) {
+                            saveLanded(uri);
+                            continue;
+                          }
                           selectDoc(doc.uri);
                           if (!await saveAll(doc.uri)) return;
                         }
@@ -3631,7 +3710,8 @@ export default function Workspace({ session }: WorkspaceProps) {
                   </span>
                   <button type="button" className="button" onClick={() => void pullDoc(activeDoc.uri)}>
                     {!hasUnsaved(activeDoc, attrs[activeDoc.uri]) ? 'Pull the current copy'
-                      : mergeable.has(activeDoc.uri) ? 'Pull it and keep my changes' : 'Compare…'}
+                      : activeUnpulled && !compare(activeDoc, attrs[activeDoc.uri], activeUnpulled).undecided
+                        ? 'Pull it and keep my changes' : 'Compare…'}
                   </button>
                 </div>
               )}
@@ -3957,7 +4037,7 @@ export default function Workspace({ session }: WorkspaceProps) {
                   clipboard={tagClipboard}
                   onClipboard={setTagClipboard}
                   onOpen={(path) => void openTag(path)}
-                  onMoved={retargetTagDocs}
+                  onMove={moveTags}
                   onDeleted={closeTagDocs}
                   onNotice={(kind, text) => setNotice({ kind, text })}
                   refreshKey={tagTreeNonce}

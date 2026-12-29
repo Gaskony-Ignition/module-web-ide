@@ -25,7 +25,7 @@ import {
 import {
   browseTags, createTags, deleteTags, exportTags, fetchTagProviders, importTags, moveTags,
   parseTagInput, qualityCode, readTags, renameTag, writeTag,
-  type TagCollision, type TagNode, type TagValue,
+  type TagCollision, type TagMutationResult, type TagNode, type TagValue,
 } from '../api/tags';
 import { ApiError } from '../api/scripts';
 import { saveBlob } from '../api/transfer';
@@ -65,8 +65,10 @@ export interface TagTreeProps {
   onClipboard: (next: TagClipboard | null) => void;
   /** Open a tag in an editor tab. */
   onOpen: (path: string) => void;
-  /** Tags that now live somewhere else — open tabs on them follow. */
-  onMoved: (moves: Array<{ from: string; to: string }>) => void;
+  /** Rename or move tags: the owner decides when `send` goes out, and takes open tabs along if it lands. */
+  onMove: (
+    moves: Array<{ from: string; to: string }>, send: () => Promise<TagMutationResult>
+  ) => Promise<TagMutationResult>;
   /** Tags that no longer exist — open tabs on them close. */
   onDeleted: (paths: string[]) => void;
   onNotice: (kind: 'info' | 'error', text: string) => void;
@@ -187,7 +189,7 @@ type Prompt =
   | { kind: 'delete'; paths: string[] };
 
 export default function TagTree({
-  csrfToken, isAdmin, executionEnabled, activePath, clipboard, onClipboard, onOpen, onMoved,
+  csrfToken, isAdmin, executionEnabled, activePath, clipboard, onClipboard, onOpen, onMove,
   onDeleted, onNotice, active = true, refreshKey = 0,
 }: TagTreeProps) {
   const canEdit = isAdmin && executionEnabled;
@@ -443,14 +445,13 @@ export default function TagTree({
     setBusy(true);
     setPromptError(null);
     try {
-      const result = await renameTag(path, newName, csrfToken);
+      const to = joinTagPath(tagParent(path) ?? path, newName);
+      const result = await onMove([{ from: path, to }], () => renameTag(path, newName, csrfToken));
       if (!result.ok) {
         setPromptError(`Refused: ${result.results.map(qualityCode).join(', ')}`);
         return;
       }
       setPrompt(null);
-      const to = joinTagPath(tagParent(path) ?? path, newName);
-      onMoved([{ from: path, to }]);
       await refreshAll();
       selectOnly(to);
       focusRow(to);
@@ -461,7 +462,7 @@ export default function TagTree({
     } finally {
       setBusy(false);
     }
-  }, [csrfToken, focusRow, onMoved, refreshAll, selectOnly]);
+  }, [csrfToken, focusRow, onMove, refreshAll, selectOnly]);
 
   /** Copy each tag beside itself; `Rename` is what gives the copy a free name. */
   const duplicate = useCallback(async (paths: string[]) => {
@@ -487,19 +488,18 @@ export default function TagTree({
     // A move into the folder it is already in does nothing; a copy there is a duplicate.
     const moving = copy ? paths : paths.filter((path) => tagParent(path) !== destination);
     if (moving.length === 0) return true;
+    // A copy never overwrites: `Rename` gives it a free name, the way paste
+    // does in the Designer. A move refuses rather than replacing a tag.
+    const send = () => moveTags(moving, destination, copy, copy ? 'Rename' : 'Abort', csrfToken);
     const ok = await mutate(
       copy ? 'Copy' : 'Move',
-      // A copy never overwrites: `Rename` gives it a free name, the way paste
-      // does in the Designer. A move refuses rather than replacing a tag.
-      () => moveTags(moving, destination, copy, copy ? 'Rename' : 'Abort', csrfToken),
+      copy ? send
+        : () => onMove(moving.map((from) => ({ from, to: joinTagPath(destination, tagLabel(from)) })), send),
       `${copy ? 'Copied' : 'Moved'} ${plural(moving.length, 'tag')} to ${tagLabel(destination)}.`
     );
-    if (ok && !copy) {
-      onMoved(moving.map((from) => ({ from, to: joinTagPath(destination, tagLabel(from)) })));
-    }
     if (ok) setOpen(destination, true);
     return ok;
-  }, [csrfToken, mutate, onMoved, setOpen]);
+  }, [csrfToken, mutate, onMove, setOpen]);
 
   const paste = useCallback(async (destination: string) => {
     if (!clipboard) return;
