@@ -890,6 +890,7 @@ validate_tag_editor.py	the policy file is restored exactly
 validate_tag_editor.py	the provider row's menu disables Rename/Duplicate/Cut/Delete but allows Copy Path/Refresh/New
 validate_tag_editor.py	the rename dialog is prefilled with the current name
 validate_tag_editor.py	the roving tabindex: exactly one row is a tab stop
+validate_tag_editor.py	the run reached its end
 validate_tag_editor.py	the tag import file input is named, and the tree is the 'Tag providers' list
 validate_tag_editor.py	the tag moved to the right pane
 validate_tag_editor.py	the theme picker lists every theme in themes.ts (10)

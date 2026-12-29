@@ -37,6 +37,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import traceback
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -181,6 +182,11 @@ def edit(path):
     return j
 
 
+def ok(r):
+    """The ok of a JSON answer; None for one that is not JSON (an HTML 500), so the check fails with its text."""
+    return (r["json"] or {}).get("ok")
+
+
 def save(path, obj, signature):
     return call("POST", "/api/tags/save", {"path": path, "json": json.dumps(obj), "signature": signature})
 
@@ -285,14 +291,16 @@ def main():
             if want("G"):
                 theme_checks()
             screenshot_checks()
-        except BaseException:
+        except Exception as e:  # noqa: BLE001 - a step that cannot complete is a failed check, not a traceback
             try:
                 page.screenshot(path=str(SHOTS / "failure.png"))
                 print("failure screenshot:", SHOTS / "failure.png")
                 print("tabs:", tabs(), "dialogs:", page.locator("[role=dialog],[role=alertdialog]").count())
             except Exception:  # noqa: BLE001
                 pass
-            raise
+            where = [f for f in traceback.extract_tb(e.__traceback__) if f.filename == __file__][-1]
+            record("the run reached its end", False, f"stopped at line {where.lineno} ({where.line}): "
+                   f"{type(e).__name__}: {e}")
         finally:
             cleanup()
             left = [n for n in names(ROOT) + names(TYPES) if n.startswith(PFX)]
@@ -333,9 +341,9 @@ def api_checks():
     # ---- read / write / config
     w = call("POST", "/api/tags/write", {"path": FP + "/a1", "value": 42})
     v = read_values(FP + "/a1")
-    record("write then read back an Int4", w["json"]["ok"] is True and v and v[0]["value"] == 42 and v[0]["good"], f"{w['text']} {v}")
+    record("write then read back an Int4", ok(w) is True and v and v[0]["value"] == 42 and v[0]["good"], f"{w['text']} {v}")
     w = call("POST", "/api/tags/write", {"path": FP + "/nosuch", "value": 1})
-    record("a write to a missing tag reports not ok", w["status"] == 200 and w["json"]["ok"] is False, w["text"])
+    record("a write to a missing tag reports not ok", w["status"] == 200 and ok(w) is False, w["text"])
     record("a write with no value is a 400", call("POST", "/api/tags/write", {"path": FP + "/a1"})["status"] == 400)
     record("a read with no paths is a 400", call("POST", "/api/tags/read", {"paths": []})["status"] == 400)
     c = call("GET", "/api/tags/config?path=" + q(FP))
@@ -379,7 +387,7 @@ def api_checks():
     s1 = save(FP + "/a1", obj, a["signature"])
     a2 = edit(FP + "/a1")
     record("save writes the edited properties and returns the new signature",
-           s1["status"] == 200 and s1["json"]["ok"] and s1["json"]["signature"] == a2["signature"] != a["signature"]
+           s1["status"] == 200 and ok(s1) and s1["json"]["signature"] == a2["signature"] != a["signature"]
            and a2["local_obj"].get("tooltip") == "e2e tip" and a2["local_obj"].get("documentation") == "doc", s1["text"])
     stale = save(FP + "/a1", {**a2["local_obj"], "tooltip": "stale write"}, a["signature"])
     record("save against a stale signature is a 409 and carries the current signature",
@@ -389,7 +397,7 @@ def api_checks():
     s2 = save(FP + "/a1", obj2, a2["signature"])
     a3 = edit(FP + "/a1")
     record("reset by removing a key really reverts: the keys are gone from local and resolved",
-           s2["json"]["ok"] and "tooltip" not in a3["local_obj"] and "documentation" not in a3["local_obj"]
+           ok(s2) and "tooltip" not in a3["local_obj"] and "documentation" not in a3["local_obj"]
            and "tooltip" not in a3["resolved_obj"], json.dumps(a3["local_obj"]))
     ren = save(FP + "/a1", {**a3["local_obj"], "name": "other"}, a3["signature"])
     record("save with a changed name is a 400 (rename is its own act)", ren["status"] == 400, ren["text"])
@@ -407,10 +415,10 @@ def api_checks():
     s = save(FP + "/m1/Speed", {k: v for k, v in sp["local_obj"].items() if k != "value"}, sp["signature"])
     sp2 = edit(FP + "/m1/Speed")
     record("removing a member's override reverts it to the definition's value (3.5)",
-           s["json"]["ok"] and "value" not in sp2["local_obj"] and sp2["resolved_obj"]["value"] == 3.5, json.dumps(sp2)[:400])
+           ok(s) and "value" not in sp2["local_obj"] and sp2["resolved_obj"]["value"] == 3.5, json.dumps(sp2)[:400])
     s = save(FP + "/m1/Speed", {**sp2["local_obj"], "value": 8.25}, sp2["signature"])
     sp3 = edit(FP + "/m1/Speed")
-    record("an override can be re-added and is local", s["json"]["ok"] and sp3["local_obj"].get("value") == 8.25 and sp3["resolved_obj"]["value"] == 8.25)
+    record("an override can be re-added and is local", ok(s) and sp3["local_obj"].get("value") == 8.25 and sp3["resolved_obj"]["value"] == 8.25)
 
     # UDT definition save keeps members; instance save keeps member overrides
     d = edit(UDT_PATH)
@@ -418,7 +426,7 @@ def api_checks():
     dobj["parameters"]["site"] = {"dataType": "String", "value": "pit1"}
     s = save(UDT_PATH, dobj, d["signature"])
     d2 = edit(UDT_PATH)
-    record("UDT definition save adds the parameter...", s["json"]["ok"] and "site" in d2["local_obj"]["parameters"], s["text"])
+    record("UDT definition save adds the parameter...", ok(s) and "site" in d2["local_obj"]["parameters"], s["text"])
     record("...and keeps its members (and their values)",
            {"Speed", "Run"} <= set(names(UDT_PATH)) and edit(UDT_PATH + "/Speed")["local_obj"].get("value") == 3.5, names(UDT_PATH))
     record("...and the instance inherits the new parameter",
@@ -428,7 +436,7 @@ def api_checks():
     iobj["parameters"] = {"unit": {"dataType": "String", "value": "rpm2"}}
     s = save(FP + "/m1", iobj, i["signature"])
     i2 = edit(FP + "/m1")
-    record("UDT instance save writes its parameter override...", s["json"]["ok"] and i2["local_obj"].get("parameters", {}).get("unit", {}).get("value") == "rpm2", s["text"])
+    record("UDT instance save writes its parameter override...", ok(s) and i2["local_obj"].get("parameters", {}).get("unit", {}).get("value") == "rpm2", s["text"])
     record("...and keeps its member overrides",
            {"Speed", "Run"} <= set(names(FP + "/m1")) and edit(FP + "/m1/Speed")["local_obj"].get("value") == 8.25, names(FP + "/m1"))
 
@@ -437,7 +445,7 @@ def api_checks():
     def signed(path, change):
         now = edit(path)
         answer = save(path, {**now["local_obj"], **change}, now["signature"])
-        return [answer["json"].get("ok"), answer["json"].get("signature") == edit(path)["signature"]], answer["text"]
+        return [ok(answer), (answer["json"] or {}).get("signature") == edit(path)["signature"]], answer["text"]
 
     got, text = signed(UDT_PATH, {"documentation": "signed"})
     record("a save of a UDT definition nobody else touched answers with the tag's signature", got == [True, True], text)
@@ -453,7 +461,7 @@ def api_checks():
         if got != [True, True]:
             break
     record("a save of a memory tag whose value was written at runtime answers with the tag's signature",
-           w["json"]["ok"] and got == [True, True], text)
+           ok(w) and got == [True, True], text)
 
     # ---- model
     def model(cfg, path=FP + "/a1"):
@@ -482,7 +490,7 @@ def api_checks():
 
     # ---- rename
     r = call("POST", "/api/tags/rename", {"path": FP + "/a1", "newName": "a1x"})
-    record("rename moves the tag to its new name", r["json"]["ok"] and "a1x" in names(FP) and "a1" not in names(FP), r["text"])
+    record("rename moves the tag to its new name", ok(r) and "a1x" in names(FP) and "a1" not in names(FP), r["text"])
     r = call("POST", "/api/tags/rename", {"path": FP + "/dup1", "newName": "a1x"})
     record("rename onto an existing name is a 409 that says the name is taken, and changes nothing",
            r["status"] == 409 and "already exists" in r["json"]["error"] and "dup1" in names(FP), r["text"])
@@ -499,16 +507,16 @@ def api_checks():
     # ---- move / copy / duplicate
     r = call("POST", "/api/tags/move", {"paths": [FP + "/dup1"], "destination": FP, "copy": True})
     record("duplicate (copy into its own folder) increments the trailing number: dup1 -> dup2",
-           r["json"]["ok"] and "dup2" in names(FP) and "dup1" in names(FP), f"{r['text']} {names(FP)}")
+           ok(r) and "dup2" in names(FP) and "dup1" in names(FP), f"{r['text']} {names(FP)}")
     call("POST", "/api/tags/move", {"paths": [FP + "/dup1"], "destination": FP, "copy": True})
     record("...and again: dup3", "dup3" in names(FP), names(FP))
     r = call("POST", "/api/tags/move", {"paths": [FP + "/dup1"], "destination": FP + "/sub", "copy": True})
-    record("copy into another folder keeps the source", r["json"]["ok"] and "dup1" in names(FP + "/sub") and "dup1" in names(FP))
+    record("copy into another folder keeps the source", ok(r) and "dup1" in names(FP + "/sub") and "dup1" in names(FP))
     r = call("POST", "/api/tags/move", {"paths": [FP + "/dup1"], "destination": FP + "/sub", "copy": False})
-    record("move onto an existing name refuses (Abort) and keeps both", r["json"]["ok"] is False and "dup1" in names(FP), r["text"])
+    record("move onto an existing name refuses (Abort) and keeps both", ok(r) is False and "dup1" in names(FP), r["text"])
     r = call("POST", "/api/tags/move", {"paths": [FP + "/a1x"], "destination": FP + "/sub", "copy": False})
     record("move relocates the tag: gone from the source, present in the destination",
-           r["json"]["ok"] and "a1x" not in names(FP) and "a1x" in names(FP + "/sub"), r["text"])
+           ok(r) and "a1x" not in names(FP) and "a1x" in names(FP + "/sub"), r["text"])
     r = call("POST", "/api/tags/move", {"paths": [FP + "/sub"], "destination": FP + "/m1", "copy": True})
     record("copying a folder into a UDT instance is refused or no-ops, never a 500", r["status"] < 500, r["text"])
     record("move with no paths is a 400", call("POST", "/api/tags/move", {"paths": [], "destination": FP})["status"] == 400)
@@ -523,7 +531,7 @@ def api_checks():
     src, dest = names(FP + "/ab_src"), names(FP + "/ab_dest")
     print(f"  [INFO] Abort with one of two names taken: 'free' {'moved' if 'free' in dest else 'stayed'}; answer {r['text']}")
     record("a move of two tags under Abort where one name is taken says so, overwrites nothing and loses neither",
-           r["status"] == 200 and r["json"]["ok"] is False and "taken" in src and ("free" in src) != ("free" in dest)
+           r["status"] == 200 and ok(r) is False and "taken" in src and ("free" in src) != ("free" in dest)
            and edit(FP + "/ab_dest/taken")["local_obj"].get("value") == 99
            and edit(FP + "/ab_src/taken")["local_obj"].get("value") == 2, [r["text"], src, dest])
     delete(FP + "/ab_src", FP + "/ab_dest")
@@ -541,7 +549,7 @@ def api_checks():
            [long_write["text"], long_save["text"], read_values(FP + "/long/i8")])
     w = call("POST", "/api/tags/write", {"path": FP + "/long/f8", "value": 1e19})
     v = read_values(FP + "/long/f8")
-    record("...and a Float8 takes the same number", w["status"] == 200 and w["json"]["ok"] is True
+    record("...and a Float8 takes the same number", w["status"] == 200 and ok(w) is True
            and float(v[0]["value"]) == 1e19, [w["text"], v])
     # an Int4 would wrap the first to -1294967296 and cut the second to 4
     before = edit(FP + "/long/i4")
@@ -570,11 +578,11 @@ def api_checks():
     imp = call("POST", "/api/tags/import", {"basePath": DESTP, "content": ex["json"]["json"], "format": "json", "collision": "Abort"})
     back = call("GET", "/api/tags/export?path=" + q(DESTP + "/sub"))
     record("import of an export recreates it, and re-exporting gives the same configuration (round trip)",
-           imp["json"]["ok"] and norm(json.loads(back["json"]["json"])) == norm(exo), f"{imp['text']} {back['text'][:900]} vs {json.dumps(exo)[:900]}")
+           ok(imp) and norm(json.loads(back["json"]["json"])) == norm(exo), f"{imp['text']} {back['text'][:900]} vs {json.dumps(exo)[:900]}")
     imp2 = call("POST", "/api/tags/import", {"basePath": DESTP, "content": ex["json"]["json"], "format": "json", "collision": "Abort"})
-    record("importing again with Abort reports ok:false", imp2["status"] == 200 and imp2["json"]["ok"] is False, imp2["text"])
+    record("importing again with Abort reports ok:false", imp2["status"] == 200 and ok(imp2) is False, imp2["text"])
     imp3 = call("POST", "/api/tags/import", {"basePath": DESTP, "content": json.dumps({"tags": [atomic("viaWrapper", "Int4", 3)]}), "format": "json"})
-    record("import accepts the {\"tags\":[..]} wrapper", imp3["json"]["ok"] and "viaWrapper" in names(DESTP), imp3["text"])
+    record("import accepts the {\"tags\":[..]} wrapper", ok(imp3) and "viaWrapper" in names(DESTP), imp3["text"])
     record("import with a bad format is a 400",
            call("POST", "/api/tags/import", {"basePath": DESTP, "content": "{}", "format": "csv"})["status"] == 400)
     record("import with blank content is a 400",
@@ -595,7 +603,7 @@ def api_checks():
     create(FP, atomic("d1"), "Overwrite")
     create(FP, atomic("d2"), "Overwrite")
     r = delete(FP + "/d1", FP + "/d2")
-    record("delete removes several paths in one call", r["json"]["ok"] and not ({"d1", "d2"} & set(names(FP))), r["text"])
+    record("delete removes several paths in one call", ok(r) and not ({"d1", "d2"} & set(names(FP))), r["text"])
 
     # ---- security: CSRF and no session
     probes = [("/api/tags/read", {"paths": [FP + "/dup2"]}),
@@ -673,7 +681,7 @@ def xml_roundtrip():
            ex["status"] == 200 and 'MinVersion="8' in xml and 'type="UdtInstance"' in xml
            and 'name="alarms"' in xml and xml.count("<Tags>") >= 2, ex["text"][:300])
     imp = call("POST", "/api/tags/import", {"basePath": ROOT + xdst, "content": xml, "format": "xml", "collision": "Abort"})
-    record("XML import under a base path succeeds", imp["status"] == 200 and imp["json"]["ok"], imp["text"])
+    record("XML import under a base path succeeds", imp["status"] == 200 and ok(imp), imp["text"])
     a = json.loads(call("GET", "/api/tags/export?path=" + q(xp))["json"]["json"])
     b = json.loads(call("GET", "/api/tags/export?path=" + q(ROOT + xdst + "/" + xsrc))["json"]["json"])
     record("XML export -> XML import into another folder: recursive configs are equal (nesting, alarms, OPC, UDT instance parameters)",
@@ -689,7 +697,7 @@ def xml_roundtrip():
     r = call("POST", "/api/tags/import", {"basePath": TYPES, "content": uxml, "format": "xml", "collision": "Abort"})
     after = call("GET", "/api/tags/export?path=" + q(f"{TYPES}/{u2}"))
     record("a UDT definition (parameter, member, alarm) survives XML export then import into _types_",
-           r["json"]["ok"] and after["status"] == 200 and norm(json.loads(after["json"]["json"])) == norm(before),
+           ok(r) and after["status"] == 200 and norm(json.loads(after["json"]["json"])) == norm(before),
            f"{r['text']} {after['text'][:500]}")
 
     # the pre-8 flat format: path attributes count from the provider root; the base path must still apply
@@ -700,7 +708,7 @@ def xml_roundtrip():
               '<Property name="ValueSource">memory</Property></Tag></Tags>')
     r = call("POST", "/api/tags/import", {"basePath": ROOT + xdst, "content": legacy, "format": "xml", "collision": "Overwrite"})
     record("a pre-8 flat XML import lands under the base path, nested",
-           r["json"]["ok"] and exists(f"{ROOT}{xdst}/{PFX}L/Sub/mm") and not exists(f"{ROOT}{PFX}L"), r["text"])
+           ok(r) and exists(f"{ROOT}{xdst}/{PFX}L/Sub/mm") and not exists(f"{ROOT}{PFX}L"), r["text"])
     record("export with an unknown format is a 400",
            call("GET", "/api/tags/export?format=csv&path=" + q(xp))["status"] == 400)
     record("XML export of a missing tag is a 404",
@@ -764,7 +772,7 @@ def policy_checks():
     record("the policy file is restored exactly",
            (backup is None and now.returncode != 0) or (backup is not None and now.stdout == backup))
     w = call("POST", "/api/tags/write", {"path": FP + "/a1", "value": 6})
-    record("...and mutations work again", w["status"] == 200 and w["json"]["ok"], w["text"])
+    record("...and mutations work again", w["status"] == 200 and ok(w), w["text"])
 
 
 # ======================================================================
