@@ -410,8 +410,27 @@ with sync_playwright() as p:
     page.wait_for_timeout(500)
     # The gateway events folded, so the script being edited shows in the tree above the cut.
     page.locator(".file-tree").get_by_text("Gateway Events", exact=True).click()
-    # From a whole line, not a sliver of one.
-    page.locator(".cm-line", has_text="def recoveryLoss").first.evaluate("e => e.scrollIntoView({block: 'start'})")
+    # From a whole line, not a sliver of one: the panel's divider is dragged up by the part of a line that shows at
+    # the top of the editor, and the script scrolled to its end again.
+    to_end = "e => { e.scrollTop = e.scrollHeight; }"
+    page.locator(".cm-scroller").first.evaluate(to_end)
+    page.wait_for_timeout(500)
+    sliver = page.locator(".cm-scroller").first.evaluate("""e => {
+        const top = e.getBoundingClientRect().top;
+        const cut = [...e.querySelectorAll('.cm-line')].map(l => l.getBoundingClientRect())
+            .find(r => r.top < top - 0.5 && r.bottom > top + 0.5);
+        return cut ? Math.ceil(cut.bottom - top) : 0;
+    }""")
+    if sliver:
+        divider = page.get_by_role("separator", name="Resize the panel").bounding_box()
+        x, y = divider["x"] + divider["width"] / 2, divider["y"] + divider["height"] / 2
+        page.mouse.move(x, y)
+        page.mouse.down()
+        page.mouse.move(x, y - sliver, steps=3)
+        page.mouse.up()
+        page.mouse.move(x, 5)
+        page.wait_for_timeout(300)
+        page.locator(".cm-scroller").first.evaluate(to_end)
     page.wait_for_timeout(1500)
     shot(page, "diagnostic.png", cut_above=".problems-runtime")
     page.locator(".file-tree").get_by_text("Gateway Events", exact=True).click()
