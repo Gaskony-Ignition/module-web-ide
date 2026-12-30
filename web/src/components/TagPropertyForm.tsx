@@ -15,7 +15,7 @@
  * local object and hands the JSON back through `onChange`, keeping existing
  * keys where they were so the JSON tab and a diff stay calm.
  */
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Compartment, EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { fetchTagModel, parseTagInput, tagInputError, type TagPropertyDescriptor } from '../api/tags';
@@ -402,6 +402,15 @@ function asObject(value: unknown): Json {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Json : {};
 }
 
+/**
+ * A key for the fields a Reset covers, new on every Reset, so each starts again from the value held. When that value
+ * is the one just reset, nothing a field is given changes, and it would keep showing the text it refused.
+ */
+function useFreshOnReset(onReset: (() => void) | undefined): [key: number, reset: () => void] {
+  const [resets, setResets] = useState(0);
+  return [resets, () => { onReset?.(); setResets((n) => n + 1); }];
+}
+
 // ==================== one row ====================
 
 function FieldRow({ id, label, overridden, readOnly, onReset, hint, children }: {
@@ -413,18 +422,19 @@ function FieldRow({ id, label, overridden, readOnly, onReset, hint, children }: 
   hint?: string;
   children: ReactNode;
 }) {
+  const [fresh, resetFields] = useFreshOnReset(onReset);
   return (
     <div className={`tag-form-row${overridden ? ' is-overridden' : ' is-inherited'}`}>
       <label className="tag-form-label" htmlFor={id}>{label}</label>
       <div className="tag-form-field">
-        {children}
+        <Fragment key={fresh}>{children}</Fragment>
         {overridden && onReset && (
           <button
             type="button"
             className="tag-form-reset"
             aria-label={`Reset ${label} to inherited/default`}
             title="Remove this override"
-            onClick={onReset}
+            onClick={resetFields}
             disabled={readOnly}
           >
             Reset
@@ -880,6 +890,7 @@ function AlarmList({ idBase, label, alarms, overridden, readOnly, onSet, onReset
   onReset: () => void;
 }) {
   const [selected, setSelected] = useState(0);
+  const [fresh, resetFields] = useFreshOnReset(onReset);
   const index = alarms.length === 0 ? -1 : Math.min(selected, alarms.length - 1);
   const alarm = index >= 0 ? alarms[index] : null;
 
@@ -892,7 +903,7 @@ function AlarmList({ idBase, label, alarms, overridden, readOnly, onSet, onReset
 
   return (
     <div className="tag-form-group">
-      <GroupHead title={label} overridden={overridden} readOnly={readOnly} onReset={onReset}>
+      <GroupHead title={label} overridden={overridden} readOnly={readOnly} onReset={resetFields}>
         <button type="button" className="tag-form-small" disabled={readOnly}
           onClick={() => put([...alarms, { name: freeName(alarms, 'New Alarm'), mode: 'AboveValue', setpointA: 0 }], alarms.length)}>
           Add alarm
@@ -921,7 +932,7 @@ function AlarmList({ idBase, label, alarms, overridden, readOnly, onSet, onReset
         </ul>
       )}
       {alarm && (
-        <div className="tag-form-alarm-edit" role="group" aria-label={`Alarm ${String(alarm.name)}`}>
+        <div key={fresh} className="tag-form-alarm-edit" role="group" aria-label={`Alarm ${String(alarm.name)}`}>
           {ALARM_FIELDS.filter((f) => !f.modes || f.modes.includes(mode)).map((f) => {
             const id = `${idBase}-${index}-${f.key}`;
             const set = has(alarm, f.key);
@@ -983,6 +994,7 @@ function Parameters({ idBase, label, params, overridden, readOnly, onSet, onRese
   onReset: () => void;
 }) {
   const [newName, setNewName] = useState('');
+  const [fresh, resetFields] = useFreshOnReset(onReset);
   const names = Object.keys(params);
   const newId = `${idBase}-new`;
   const trimmed = newName.trim();
@@ -993,10 +1005,10 @@ function Parameters({ idBase, label, params, overridden, readOnly, onSet, onRese
   };
   return (
     <div className="tag-form-group">
-      <GroupHead title={label} overridden={overridden} readOnly={readOnly} onReset={onReset} />
+      <GroupHead title={label} overridden={overridden} readOnly={readOnly} onReset={resetFields} />
       {names.length === 0 && <p className="tag-form-hint">No parameters.</p>}
       {names.length > 0 && (
-        <table className="tag-form-params">
+        <table key={fresh} className="tag-form-params">
           <thead>
             <tr><th scope="col">Name</th><th scope="col">Data Type</th><th scope="col">Value</th><th scope="col"><span className="tag-form-sr">Actions</span></th></tr>
           </thead>

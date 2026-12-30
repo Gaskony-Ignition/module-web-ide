@@ -211,9 +211,53 @@ describe('TagPropertyForm', () => {
     fireEvent.change(field, { target: { value: '3000000000' } });
     expect(screen.getByRole('alert')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Reset scanLimit to inherited/default' }));
-    expect(field).toHaveValue('');
-    expect(field).not.toHaveAttribute('aria-invalid');
+    expect(screen.getByLabelText('scanLimit')).toHaveValue('');
+    expect(screen.getByLabelText('scanLimit')).not.toHaveAttribute('aria-invalid');
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  describe('Reset of an override equal to what it overrides shows that, not the refused text', () => {
+    const resetOf = (name: string) => fireEvent.click(screen.getByRole('button', { name: `Reset ${name} to inherited/default` }));
+
+    it.each([
+      ['Value', { value: 5 }, '5', 'abc'],
+      ['Deadband', { deadband: 5 }, '5', 'abc'],
+      ['extraJson', { extraJson: { a: 1 } }, '{ "a": 1 }', '{"a": '],
+    ])('%s', async (label, held, shown, refused) => {
+      mockModel.mockResolvedValue([...MEMORY_MODEL, prop('extraJson', 'Object', 'meta')]);
+      const h = harness(doc({ name: 'M', dataType: 'Int4', ...held }, held));
+      await screen.findByLabelText('Tooltip');
+      const field = () => screen.getByRole('textbox', { name: label });
+      fireEvent.change(field(), { target: { value: refused } });
+      expect(field()).toHaveAttribute('aria-invalid', 'true');
+      resetOf(label);
+      expect(h.last()).toEqual({ name: 'M', dataType: 'Int4' });
+      expect(field()).toHaveValue(shown);
+      expect(field()).not.toHaveAttribute('aria-invalid');
+      expect(screen.queryByRole('alert')).toBeNull();
+    });
+
+    it('a UDT parameter', async () => {
+      const parameters = { P: { dataType: 'Integer', value: 5 } };
+      mockModel.mockResolvedValue([prop('parameters', 'BoundPropertySet', 'parameters', { label: 'Parameters' })]);
+      harness(doc({ name: 'M', parameters }, { parameters }, 'UdtInstance'));
+      fireEvent.change(await screen.findByLabelText('P value'), { target: { value: 'abc' } });
+      resetOf('Parameters');
+      expect(screen.getByLabelText('P value')).toHaveValue('5');
+      expect(screen.queryByRole('alert')).toBeNull();
+    });
+
+    it.each(['Setpoint', 'Alarms'])('an alarm, by the Reset of %s', async (which) => {
+      const alarms = [{ name: 'A', mode: 'AboveValue', setpointA: 0 }];
+      harness(doc({ name: 'M', alarms }, { alarms }));
+      const setpoint = () => screen.getByLabelText('Setpoint');
+      await screen.findByLabelText('Tooltip');
+      fireEvent.change(setpoint(), { target: { value: 'abc' } });
+      expect(setpoint()).toHaveAttribute('aria-invalid', 'true');
+      resetOf(which);
+      expect(setpoint()).toHaveValue('0');
+      expect(setpoint()).not.toHaveAttribute('aria-invalid');
+    });
   });
 
   it.each(['4.7', '3000000000'])('takes %s as the value where the data type is bound to a UDT parameter', async (typed) => {
