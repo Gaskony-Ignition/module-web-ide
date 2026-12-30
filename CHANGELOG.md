@@ -2,7 +2,9 @@
 
 All notable changes to this module (Script IDE until 1.28.0). Format follows [Keep a Changelog](https://keepachangelog.com/).
 
-## [Unreleased]
+## [2.1.2] — 2026-12-30
+
+Numbers a tag cannot hold (GAS-650).
 
 - A number too large for a whole-number tag property, or a fraction, was stored as another number without a word when it
   came from the JSON tab or over REST: 3000000000 for `historyMaxAge` was kept as -1294967296. The gateway now refuses it
@@ -22,6 +24,12 @@ All notable changes to this module (Script IDE until 1.28.0). Format follows [Ke
   becomes Integer when saved (GAS-650).
 - A UDT parameter with no value, changed to Integer or Float and saved, was stored as 0. It is now saved with no value
   (GAS-650).
+- Reset kept the text a field had refused when the override held the same value as what it overrides, such as an instance's
+  5 over the definition's 5. The field now shows the value it goes back to. This covers a tag's properties, its alarms
+  and its UDT parameters (GAS-650).
+- Not changed: a value for a data type bound to a UDT parameter is not checked, because the type is not known on a save.
+  The definition keeps text as typed, and each instance reads it in its own way: "4.7" is 5 in an Int4 instance, and
+  "3000000000" is 0. On an instance's member the gateway stores 4.7 as 5, and 3000000000 as no value (GAS-650).
 
 ## [2.1.1] — 2026-12-29
 

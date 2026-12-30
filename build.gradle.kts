@@ -13,7 +13,7 @@ configure<org.owasp.dependencycheck.gradle.extension.DependencyCheckExtension> {
     analyzers.assemblyEnabled = false
 }
 
-version = "2.1.1"
+version = "2.1.2"
 group = "com.gaskony"
 
 allprojects {
