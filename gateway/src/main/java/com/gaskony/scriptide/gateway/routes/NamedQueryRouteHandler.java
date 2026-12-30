@@ -310,7 +310,7 @@ public final class NamedQueryRouteHandler {
         if (existing == null) {
             Optional<Resource> inherited = findMerged(project, path);
             Object gone = HandlerSupport.refuseUnlessCreating(resp, expected, inherited,
-                "query", path, project);
+                inherited.isPresent(), "query", path, project);
             if (gone != null) {
                 return gone;
             }
@@ -319,7 +319,7 @@ public final class NamedQueryRouteHandler {
                 // so the override keeps its parameters and settings and changes
                 // only the SQL. Building a default here would silently drop them.
                 try {
-                    q = NamedQueryCodec.read(inherited.get());
+                    q = readInherited(inherited.get());
                 } catch (Exception e) {
                     return HandlerSupport.error(resp, HttpServletResponse.SC_BAD_GATEWAY,
                         "Could not read the inherited query to override it: " + e.getMessage());
@@ -527,12 +527,12 @@ public final class NamedQueryRouteHandler {
                     "No such named query: " + path.getPath() + " in project " + project);
             }
             Object stale = HandlerSupport.refuseUnlessCreating(resp, expected, inherited,
-                "query", path, project);
+                inherited.isPresent(), "query", path, project);
             if (stale != null) {
                 return stale;
             }
             try {
-                q = NamedQueryCodec.read(inherited.get());
+                q = readInherited(inherited.get());
             } catch (Exception e) {
                 return HandlerSupport.error(resp, HttpServletResponse.SC_BAD_GATEWAY,
                     "Could not read the inherited query to override it: " + e.getMessage());
@@ -774,6 +774,11 @@ public final class NamedQueryRouteHandler {
                 return HandlerSupport.error(resp, HttpServletResponse.SC_CONFLICT,
                     "'" + move.destination().getPath() + "' already exists in " + project);
             }
+            Optional<String> locked = HandlerSupport.notOverridable(
+                findMerged(project, move.destination()), move.destination());
+            if (locked.isPresent()) {
+                return HandlerSupport.error(resp, HttpServletResponse.SC_CONFLICT, locked.get());
+            }
         }
 
         List<ChangeOperation> ops = new ArrayList<>();
@@ -935,6 +940,15 @@ public final class NamedQueryRouteHandler {
         builder.setResourceCollectionName(project).setResourcePath(path);
         NamedQuery.toResource(q).accept(builder);
         return builder.build();
+    }
+
+    /** What an override starts from. The platform's reader leaves out the documentation, so it is put back. */
+    private static NamedQuery readInherited(Resource inherited) throws Exception {
+        NamedQuery q = NamedQueryCodec.read(inherited);
+        if (q.getDescription() == null || q.getDescription().isEmpty()) {
+            q.setDescription(inherited.getDocumentation());
+        }
+        return q;
     }
 
     /** Whatever SQL is already stored, so a settings-only save never blanks it. */

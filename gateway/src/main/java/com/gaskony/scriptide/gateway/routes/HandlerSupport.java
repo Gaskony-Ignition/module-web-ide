@@ -119,31 +119,53 @@ final class HandlerSupport {
     }
 
     /**
-     * Refuse a write to a resource this project does not hold, when the caller
-     * sent the signature of a copy it had read. Null to go on and create it.
+     * Refuse a write to a resource this project does not hold, unless it is a
+     * create or an override the caller asked for. Null to go on and create it.
      *
      * <p>Without this a page whose resource was renamed or deleted under it saves
      * to the old path and the old resource comes back. A create sends no
      * signature. The first save over an inherited resource sends the parent's, so
      * that one is compared with the {@code merged} copy: 404 when nothing is there
      * any more, 409 when what is there is not what the caller read.</p>
+     *
+     * @param taken the merged copy already holds what an unsigned write would create. The
+     *     caller had not seen it, so that is a 409 and not an override nobody asked for.
      */
     static JsonObject refuseUnlessCreating(HttpServletResponse resp, String expected,
-                                           Optional<Resource> merged, String noun,
+                                           Optional<Resource> merged, boolean taken, String noun,
                                            ResourcePath path, String project) {
         if (expected == null || expected.isBlank()) {
-            return null;
-        }
-        if (merged.isEmpty()) {
+            if (taken) {
+                return error(resp, HttpServletResponse.SC_CONFLICT, "'" + nameOf(path)
+                    + "' already exists in " + project + ", inherited from a parent project, so "
+                    + "nothing was written. Refresh the page to see it");
+            }
+        } else if (merged.isEmpty()) {
             return error(resp, HttpServletResponse.SC_NOT_FOUND, "No " + noun + " at "
                 + path.getPath() + " in " + project
                 + " any more. It was renamed or deleted on the gateway, so nothing was written");
-        }
-        if (!expected.equals(merged.get().getResourceSignature().toString())) {
+        } else if (!expected.equals(merged.get().getResourceSignature().toString())) {
             return error(resp, HttpServletResponse.SC_CONFLICT, "This " + noun
                 + " changed on the gateway since you opened it (concurrent edit)");
         }
-        return null;
+        return notOverridable(merged, path)
+            .map(why -> error(resp, HttpServletResponse.SC_CONFLICT, why)).orElse(null);
+    }
+
+    /**
+     * Why this project cannot have its own copy of an inherited resource, or empty when it can.
+     *
+     * <p>The platform takes the push of such a copy and then goes on using the parent's.</p>
+     */
+    static Optional<String> notOverridable(Optional<Resource> inherited, ResourcePath path) {
+        return inherited.filter(resource -> !resource.isOverridable())
+            .map(resource -> "The parent project does not allow '" + nameOf(path)
+                + "' to be overridden, so nothing was written");
+    }
+
+    /** The path under the type, or the type itself for a Startup, Shutdown or Update script. */
+    private static String nameOf(ResourcePath path) {
+        return path.isResourceTypeFolder() ? path.getResourceType().typeId() : path.getPath().toString();
     }
 
     /**

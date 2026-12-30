@@ -22,6 +22,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
@@ -146,16 +147,61 @@ class ScriptWriteHandlerTest {
             .contains("'" + HandlerSupport.decodePath(path).getPath() + "'", "inherited", "Refresh");
     }
 
-    @Test
-    @DisplayName("a keyed first script for an inherited Startup that holds none is still a create")
-    void keyedCreateOverAnInheritedStartupWithNoScriptCreates() throws IOException, PushException {
-        givenInherited("parent");
-        when(req.getParameter("path")).thenReturn("ignition/startup");
-        when(req.readBody()).thenReturn("{\"source\":\"x = 1\\n\",\"key\":\"onStartup.py\"}");
+    /** An inherited event script the page did not know of: it sends the key and an empty signature. */
+    private Object keyedCreateOver(String type, String key, String parentKey, String parentSource)
+            throws IOException {
+        Resource parent = Mockito.spy(Resource.newBuilder()
+            .setResourceCollectionName("Parent").setResourcePath(HandlerSupport.decodePath("ignition/" + type))
+            .putData(parentKey, parentSource).build());
+        Mockito.doReturn(signature("parent")).when(parent).getResourceSignature();
+        when(collection.getResource(any(ResourcePath.class))).thenReturn(Optional.of(parent));
+        when(req.getParameter("path")).thenReturn("ignition/" + type);
+        when(req.readBody()).thenReturn("{\"source\":\"x = 1\\n\",\"key\":\"" + key + "\"}");
+        return write("");
+    }
 
-        write("");
+    @ParameterizedTest(name = "{0}")
+    @CsvSource({"startup, onStartup.py", "shutdown, onShutdown.py", "update, onUpdate.py"})
+    @DisplayName("a keyed create is refused when the inherited resource already holds that script")
+    void keyedCreateOverAnInheritedScriptIs409(String type, String key) throws IOException, PushException {
+        Object body = keyedCreateOver(type, key, key, "x = 0\n");
+
+        verify(resp).setStatus(HttpServletResponse.SC_CONFLICT);
+        verify(projectManager, never()).push(any(PushOperation.class));
+        assertThat(((JsonObject) body).get("error").getAsString()).contains("'" + type + "'", "inherited", "Refresh");
+    }
+
+    @ParameterizedTest(name = "the parent holds {0}")
+    @CsvSource({"onStartup.py, ''", "other.py, x = 0"})
+    @DisplayName("a keyed first script for an inherited Startup that holds none is still a create")
+    void keyedCreateOverAnInheritedStartupWithNoScriptCreates(String parentKey, String parentSource)
+            throws IOException, PushException {
+        keyedCreateOver("startup", "onStartup.py", parentKey, parentSource);
 
         verify(projectManager).push(any(PushOperation.class));
+    }
+
+    @Test
+    @DisplayName("a rename onto a script the parent does not let be overridden is refused, and deletes nothing")
+    void renameOntoANonOverridableScriptIs409() throws IOException, PushException {
+        ResourcePath to = HandlerSupport.decodePath("ignition/script-python/util/locked");
+        Resource source = Mockito.spy(Resource.newBuilder().setResourceCollectionName(PROJECT)
+            .setResourcePath(HandlerSupport.decodePath(PATH)).putData("code.py", "x = 1\n").build());
+        Mockito.doReturn(signature("read")).when(source).getResourceSignature();
+        when(projectManager.getResource(PROJECT, HandlerSupport.decodePath(PATH))).thenReturn(Optional.of(source));
+        when(collection.getResource(to)).thenReturn(Optional.of(Resource.newBuilder()
+            .setResourceCollectionName("Parent").setResourcePath(to)
+            .putData("code.py", "x = 0\n").setOverridable(false).build()));
+        when(req.readBody()).thenReturn("{\"path\":\"" + PATH + "\",\"newPath\":\"" + HandlerSupport.encodePath(to)
+            + "\",\"baseSignature\":" + new com.google.gson.JsonPrimitive(signature("read").toString()) + "}");
+        HttpServletRequest raw = Mockito.mock(HttpServletRequest.class);
+        when(req.getRequest()).thenReturn(raw);
+
+        Object body = new ScriptResourceRouteHandler(projectManager).rename(req, resp);
+
+        verify(resp).setStatus(HttpServletResponse.SC_CONFLICT);
+        verify(projectManager, never()).push(any(PushOperation.class));
+        assertThat(((JsonObject) body).get("error").getAsString()).contains("util/locked", "overridden");
     }
 
     @Test
@@ -221,13 +267,13 @@ class ScriptWriteHandlerTest {
     }
 
     @Test
-    @DisplayName("the first save of an override keeps the inherited copy's restricted flag and documentation")
-    void overrideKeepsRestrictedAndDocumentation() throws IOException, PushException {
+    @DisplayName("the first save of an override keeps the inherited copy's documentation and, as in the Designer, is not restricted")
+    void overrideKeepsDocumentationAndIsNotRestricted() throws IOException, PushException {
         Resource written = pushedOverride(PATH, "code.py", Resource.newBuilder()
             .setResourceCollectionName("Parent").setResourcePath(HandlerSupport.decodePath(PATH))
             .putData("code.py", "x = 0\n").setRestricted(true).setDocumentation("the parent's notes").build());
 
-        assertThat(written.isRestricted()).isTrue();
+        assertThat(written.isRestricted()).isFalse();
         assertThat(written.getDocumentation()).isEqualTo("the parent's notes");
     }
 

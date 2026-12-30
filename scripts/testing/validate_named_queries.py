@@ -18,6 +18,7 @@ Usage:
 Needs DOCKER_HOST pointing at the rig host (docs/TESTING.md, Rig setup).
 """
 import json
+import re
 import sys
 import urllib.parse
 from pathlib import Path
@@ -374,10 +375,124 @@ def run(page, csrf):
            not disk_exists(local) and disk_read(f"{OTHER_NQ_DIR}/{ROOT}/Base/query.sql") == "SELECT 'parent' AS who"
            and after["origin"] == "inherited", f"origin {after['origin']}")
 
+    over_inherited(page, csrf)
     refused_settings_retry(page, csrf)
     settings_moved_on_the_gateway(page, csrf)
     renames_carry_unsaved(page, csrf)
     big_row_limit(page, csrf)
+
+
+def over_inherited(page, csrf):
+    """Writes over a query Template inherits from Other: what an override keeps of the parent's, one the parent does
+    not let be overridden, and a name inherited since the page read its list. Needs the inheritance on."""
+    fields = {"Kept": {"documentation": "the parent's notes"}, "Locked": {"overridable": False},
+              "LockedToo": {"overridable": False}}
+    settings = {"database": DATASOURCE, "cacheEnabled": True, "cacheAmount": 7, "cacheUnit": "MIN",
+                "parameters": [{"type": "Parameter", "identifier": "a", "sqlType": "Int4"}]}
+
+    def parent_query(name):
+        made = call(page, f"api/named-queries/content/{enc(f'{ROOT}/{name}')}?project={PARENT}", "POST",
+                    {"sql": "SELECT 'parent' AS who", "settings": settings}, csrf)
+        assert made["status"] == 200, made
+
+    def signatures():
+        return {name: listing(page, PARENT)[f"{ROOT}/{name}"]["signature"] for name in fields}
+
+    for name in fields:
+        parent_query(name)
+    before = signatures()
+    for name, changed in fields.items():
+        file = f"{OTHER_NQ_DIR}/{ROOT}/{name}/resource.json"
+        sh(f"cat > {file} <<'EOF'\n{json.dumps(dict(disk_json(file), **changed))}\nEOF", check=True)
+    run_script(page, csrf, "system.project.requestScan()")
+    for _ in range(60):
+        if not set(signatures().values()) & set(before.values()):
+            break
+        page.wait_for_timeout(250)
+
+    def fresh_view():
+        page.reload(wait_until="load")
+        page.wait_for_selector(".activity-bar")
+        pick_project(page, PROJECT)
+        open_nq_view(page)
+
+    def override(name):
+        fresh_view()
+        reveal(page, ROOT)
+        page.locator("nav[aria-label='Named Queries'] .file-tree-item").filter(
+            has=page.locator(".file-tree-name", has_text=re.compile(f"^{name}$"))).click()
+        page.wait_for_selector(".nq-editor")
+        page.get_by_role("button", name=f"Override in {PROJECT}").click()
+
+    def save(half):
+        with page.expect_response(lambda r: r.request.method == "POST"
+                                  and f"/api/named-queries/{half}/" in r.url) as sent:
+            page.locator("button.workspace-save").click()
+        page.locator(".workspace-notice").first.wait_for()
+        return sent.value.status, " ".join(page.locator(".workspace-notice").all_inner_texts())
+
+    override("Kept")
+    set_sql(page, "SELECT 'child' AS who")
+    save("content")
+    held = disk_json(f"{NQ_DIR}/{ROOT}/Kept/resource.json") or {}
+    parents = disk_json(f"{OTHER_NQ_DIR}/{ROOT}/Kept/resource.json")
+    record("Override: saving the SQL keeps the parent's description and settings in Template's copy",
+           held.get("documentation") == "the parent's notes" and held.get("attributes") == parents["attributes"],
+           [held.get("documentation"), held.get("attributes") == parents["attributes"]])
+
+    override("Locked")
+    set_sql(page, "SELECT 'child' AS who")
+    status, said = save("content")
+    record("Override: saving the SQL of a query the parent does not let be overridden is refused, says so and writes nothing",  # noqa: E501 - one literal, read by check_inventory.py
+           status == 409 and f"does not allow '{ROOT}/Locked' to be overridden" in said
+           and not disk_exists(f"{NQ_DIR}/{ROOT}/Locked"), [status, said])
+    override("LockedToo")
+    page.get_by_role("tab", name="Settings").click()
+    page.get_by_label("Description").fill("the child's notes")
+    status, said = save("settings")
+    record("Override: saving the settings of a query the parent does not let be overridden is refused, says so and writes nothing",  # noqa: E501 - one literal, read by check_inventory.py
+           status == 409 and f"does not allow '{ROOT}/LockedToo' to be overridden" in said
+           and not disk_exists(f"{NQ_DIR}/{ROOT}/LockedToo"), [status, said])
+
+    # A list read before the parent got the names: every read of it is answered with that one.
+    made = call(page, f"api/named-queries/content/{enc(f'{ROOT}/Mover')}?project={PROJECT}", "POST",
+                {"sql": "SELECT 'mover' AS who"}, csrf)
+    assert made["status"] == 200, made
+    fresh_view()
+    stale = json.loads(call(page, f"api/named-queries?project={PROJECT}")["text"])
+    stale["queries"] = [q for q in stale["queries"] if q["path"] != f"{ROOT}/Locked"]
+    listing_url = re.compile(rf"/api/named-queries\?project={PROJECT}$")
+    page.route(listing_url, lambda route: route.fulfill(status=200, content_type="application/json",
+                                                        body=json.dumps(stale)))
+    parent_query("Later")
+    fresh_view()
+    dialog = page.get_by_role("dialog")
+
+    def submit(needle, button, name):
+        dialog.get_by_label("Name").fill(name)
+        with page.expect_response(lambda r: r.request.method == "POST" and needle in r.url) as sent:
+            dialog.get_by_role("button", name=button).click()
+        for _ in range(60):
+            if not dialog.count() or dialog.get_by_role("alert").count():
+                break
+            page.wait_for_timeout(250)
+        said = " ".join(dialog.get_by_role("alert").all_inner_texts())
+        if dialog.count():
+            dialog.get_by_role("button", name="Cancel").click()
+        return sent.value.status, said
+
+    page.get_by_role("button", name="New named query").click()
+    status, said = submit("/api/named-queries/content/", "Create", f"{ROOT}/Later")
+    record("New named query: on a stale list, a name inherited since is refused, named, and nothing is written",
+           status == 409 and f"'{ROOT}/Later' already exists" in said and "Refresh" in said
+           and not disk_exists(f"{NQ_DIR}/{ROOT}/Later"), [status, said])
+    reveal(page, ROOT)
+    page.get_by_label("Rename Mover").click()
+    status, said = submit("/api/named-queries/rename", "Rename", f"{ROOT}/Locked")
+    record("Rename dialog: a name the parent does not let be overridden is refused, and the query stays where it was",
+           status == 409 and f"does not allow '{ROOT}/Locked' to be overridden" in said
+           and disk_exists(f"{NQ_DIR}/{ROOT}/Mover") and not disk_exists(f"{NQ_DIR}/{ROOT}/Locked"), [status, said])
+    page.unroute(listing_url)
 
 
 def refused_settings_retry(page, csrf):

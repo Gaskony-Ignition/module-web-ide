@@ -185,6 +185,8 @@ validate_editor_library.py	inherit: Compare with parent is not offered before ov
 validate_editor_library.py	inherit: New library script on a stale listing is refused for an inherited name, names it and writes nothing
 validate_editor_library.py	inherit: Override alone writes nothing to the child project
 validate_editor_library.py	inherit: Override in <project> unlocks the buffer and says the copy is created on save
+validate_editor_library.py	inherit: a rename onto a script the parent does not let be overridden is refused and moves nothing
+validate_editor_library.py	inherit: an import over a script the parent does not let be overridden says failed and why, and writes nothing
 validate_editor_library.py	inherit: an inherited script has no delete button
 validate_editor_library.py	inherit: discarding the override removes only the child's copy
 validate_editor_library.py	inherit: opening an inherited script reads the parent's source through the child's content route
@@ -192,10 +194,11 @@ validate_editor_library.py	inherit: saving creates the child's own copy on the g
 validate_editor_library.py	inherit: saving over a script the parent does not let be overridden is refused, says so and writes nothing
 validate_editor_library.py	inherit: the child lists the parent's script with an inherited badge
 validate_editor_library.py	inherit: the child's copy has the modification stamp a new script gets, not the parent's
+validate_editor_library.py	inherit: the child's copy keeps the parent's documentation and is not restricted, as a Designer override is
 validate_editor_library.py	inherit: the child's copy keeps the parent's hint scope (Gateway), read from the gateway
-validate_editor_library.py	inherit: the child's copy keeps the parent's restricted flag and documentation, read from the gateway
 validate_editor_library.py	inherit: the child's timer keeps the parent's delay, enabled and thread settings, read from the gateway
 validate_editor_library.py	inherit: the discard dialog says the script returns to the parent's version
+validate_editor_library.py	inherit: the first save of a Startup script on a stale listing is refused when the parent has one, and asks
 validate_editor_library.py	inherit: the listing names the parent an override returns to (owner is the open project)
 validate_editor_library.py	inherit: the parent's copy is untouched
 validate_editor_library.py	inherit: the tab says it is read-only and inherited from the parent
@@ -343,7 +346,11 @@ validate_named_queries.py	Named query editor: Run shows a whole number beyond 2^
 validate_named_queries.py	Named query editor: Run with parameter values returns the rows the database computes
 validate_named_queries.py	New named query: Create writes an empty query.sql and a resource.json of type Query
 validate_named_queries.py	New named query: a name with a space is refused, Create stays disabled
+validate_named_queries.py	New named query: on a stale list, a name inherited since is refused, named, and nothing is written
 validate_named_queries.py	New named query: the new query opens in the editor (Authoring tab selected)
+validate_named_queries.py	Override: saving the SQL keeps the parent's description and settings in Template's copy
+validate_named_queries.py	Override: saving the SQL of a query the parent does not let be overridden is refused, says so and writes nothing
+validate_named_queries.py	Override: saving the settings of a query the parent does not let be overridden is refused, says so and writes nothing
 validate_named_queries.py	Override: saving writes Template's own copy and leaves the parent's alone
 validate_named_queries.py	POST /api/named-queries/rename: answered 200 with the moved resource's new signature (it names the destination path)
 validate_named_queries.py	POST /api/named-queries/settings/:path: the save answered 200 with a new signature
@@ -352,6 +359,7 @@ validate_named_queries.py	Parameters: Add parameter appends three rows
 validate_named_queries.py	Parameters: Move up swaps rows 1 and 2 in the table
 validate_named_queries.py	Parameters: Remove drops the third row
 validate_named_queries.py	Rename dialog: Rename moves the files on the gateway (old path gone, SQL and parameters carried)
+validate_named_queries.py	Rename dialog: a name the parent does not let be overridden is refused, and the query stays where it was
 validate_named_queries.py	Rename dialog: a query renamed with settings unsaved keeps them in its tab and saves them to the new path
 validate_named_queries.py	Rename dialog: an illegal name is refused
 validate_named_queries.py	Rename dialog: opens on the current path and Rename is disabled until it changes

@@ -19,6 +19,9 @@ import jakarta.servlet.http.HttpServletResponse;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 
@@ -254,6 +257,81 @@ class NamedQueryRouteHandlerTest {
 
         verify(resp).setStatus(HttpServletResponse.SC_CONFLICT);
         verifyNothingPushed();
+    }
+
+    /** The parent's copy with the resource fields the query itself does not hold. */
+    private void givenInheritedQuery(String name, boolean overridable, String documentation) {
+        Resource parent = Mockito.spy(realResource(name, "SELECT 1", "parent").toBuilder()
+            .setOverridable(overridable).setDocumentation(documentation).build());
+        Mockito.doReturn(signature(name, "parent")).when(parent).getResourceSignature();
+        givenInheritedResource(parent);
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {"content", "settings"})
+    @DisplayName("an override of a query the parent does not let be overridden is refused")
+    void overrideOfANonOverridableQueryIs409(String half) throws IOException, PushException {
+        givenInheritedQuery(PATH, false, "");
+        givenRequest(PROJECT, PATH, signature(PATH, "parent").toString());
+        givenBody("{\"sql\":\"SELECT 2\",\"settings\":{\"enabled\":false}}");
+
+        Object body = "content".equals(half) ? handler.writeContent(req, resp) : handler.writeSettings(req, resp);
+
+        verify(resp).setStatus(HttpServletResponse.SC_CONFLICT);
+        verifyNothingPushed();
+        assertThat(((JsonObject) body).get("error").getAsString()).contains(PATH, "overridden");
+    }
+
+    @Test
+    @DisplayName("content: a create with no signature is refused when the name is inherited")
+    void unsignedCreateOverAnInheritedQueryIs409() throws IOException, PushException {
+        givenInheritedQuery(PATH, true, "");
+        givenRequest(PROJECT, PATH, null);
+        givenBody("{\"sql\":\"\"}");
+
+        Object body = handler.writeContent(req, resp);
+
+        verify(resp).setStatus(HttpServletResponse.SC_CONFLICT);
+        verifyNothingPushed();
+        assertThat(((JsonObject) body).get("error").getAsString()).contains("'" + PATH + "'", "inherited", "Refresh");
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(delimiter = '|', value = {
+        "content|{\"sql\":\"SELECT 2\"}|the parent's notes",
+        "settings|{\"settings\":{\"enabled\":false}}|the parent's notes",
+        "settings|{\"settings\":{\"description\":\"\"}}|"})
+    @DisplayName("the first save of an override keeps the inherited documentation, unless it clears it")
+    void overrideKeepsTheInheritedDocumentation(String half, String body, String expected)
+            throws IOException, PushException {
+        givenInheritedQuery(PATH, true, "the parent's notes");
+        givenRequest(PROJECT, PATH, signature(PATH, "parent").toString());
+        givenBody(body);
+        givenPushSucceeds();
+
+        if ("content".equals(half)) {
+            handler.writeContent(req, resp);
+        } else {
+            handler.writeSettings(req, resp);
+        }
+
+        assertThat(ChangeOperation.getResourceFromChange(capturePushedOps().get(0)).getDocumentation())
+            .isEqualTo(expected);
+    }
+
+    @Test
+    @DisplayName("rename: a destination the parent does not let be overridden is a 409, and nothing is deleted")
+    void renameOntoANonOverridableQueryIs409() throws IOException, PushException {
+        givenOwnResource(realResource(PATH, "SELECT 1", "current"));
+        givenInheritedQuery("Orders/Locked", false, "");
+        givenRequest(PROJECT, null, signature(PATH, "current").toString());
+        givenBody("{\"path\":\"" + PATH + "\",\"newPath\":\"Orders/Locked\"}");
+
+        Object body = handler.rename(req, resp);
+
+        verify(resp).setStatus(HttpServletResponse.SC_CONFLICT);
+        verifyNothingPushed();
+        assertThat(((JsonObject) body).get("error").getAsString()).contains("Orders/Locked", "overridden");
     }
 
     @Test

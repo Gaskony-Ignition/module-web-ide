@@ -217,6 +217,8 @@ then spins; the repeat is what makes a Stop reliable. It stops being sent when t
 - **A write that names a signature never creates.** With `If-Match` and nothing at the path the gateway answers 404
   (`HandlerSupport.refuseUnlessCreating`): the script or query was renamed or deleted, and writing it would bring it
   back. A create sends no signature. An inherited resource counts as being there, so a first override still works.
+  An unsigned create over one is a 409: the page had not seen it. So is any write over one the parent marks
+  `overridable: false`, because the platform takes the copy and goes on using the parent's (`notOverridable`).
 - **Each browser window keeps its own drafts and clears only those** (`workspace/drafts.ts`). A page load is a new window
   with a new id, which is part of the key. The drafts of a window that is gone wait in the Restore bar until a tab holds
   their text or the user discards them. Which windows are open is asked on a BroadcastChannel (it works over plain HTTP,

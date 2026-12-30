@@ -347,8 +347,7 @@ def t_inherit(page):
     """An inherited script: GET inherited, Override in <project>, Compare with parent, discard."""
     write_script(page, PARENT, SHARED_PATH, "def shared():\n\treturn 'parent'")
     set_attributes(page, PARENT, SHARED_PATH, {"hintScope": 1})   # Gateway: not the default a create gets
-    kept = {"restricted": True, "documentation": "the parent's notes"}
-    stamp_on_disk(page, PARENT, SHARED_PATH, **kept)   # as a Designer save leaves it
+    stamp_on_disk(page, PARENT, SHARED_PATH, restricted=True, documentation="the parent's notes")   # as a Designer save
     open_ide(page, CHILD)
     group_header(page, "Project Library").click()
     page.locator(f"{TREE} button.file-tree-package", has_text="edinh").click()
@@ -386,8 +385,8 @@ def t_inherit(page):
     expect("inherit: the child's copy keeps the parent's hint scope (Gateway), read from the gateway",
            (disk_attributes(CHILD, SHARED_PATH) or {}).get("hintScope"), 1)
     meta = json.loads(sh(f"cat {PROJECTS_DIR}/{CHILD}/{SHARED_PATH}/resource.json", check=True)[1])
-    expect("inherit: the child's copy keeps the parent's restricted flag and documentation, read from the gateway",
-           {k: meta.get(k) for k in kept}, kept)
+    expect("inherit: the child's copy keeps the parent's documentation and is not restricted, as a Designer override is",
+           [meta.get("documentation"), meta.get("restricted")], ["the parent's notes", False])
     write_script(page, CHILD, LIB + "edinh/plain", "x = 'a new script'")
     expect("inherit: the child's copy has the modification stamp a new script gets, not the parent's",
            stamp_keys(CHILD, SHARED_PATH), stamp_keys(CHILD, LIB + "edinh/plain"))
@@ -470,6 +469,28 @@ def t_inherit(page):
            [refused.status, "does not allow 'edinh/locked' to be overridden" in toolbar_notice(page),
             disk_exists(CHILD, "edinh/locked")], [409, True, False])
 
+    # The two other writes that can put a copy over it. A rename that went through would also delete the script.
+    mover, locked = LIB + "edinh/mover", LIB + "edinh/locked"
+    write_script(page, CHILD, mover, "x = 'moved'")
+    moved = api(page, "POST", f"api/scripts/rename?project={CHILD}", {"path": mover, "newPath": locked},
+                {"If-Match": signature_of(page, CHILD, mover)})
+    expect("inherit: a rename onto a script the parent does not let be overridden is refused and moves nothing",
+           [moved["status"], "does not allow 'edinh/locked' to be overridden" in moved["text"],
+            disk_exists(CHILD, "edinh/mover"), disk_exists(CHILD, "edinh/locked")], [409, True, True, False])
+    one = f"&path={enc(locked)}"
+    row_said = page.evaluate(
+        """async ([session, from, to]) => {
+          const get = {credentials: 'include'};
+          const csrf = (await (await fetch(session, get)).json()).csrfToken;
+          const zip = await (await fetch(from, get)).blob();
+          const r = await fetch(to, {method: 'POST', credentials: 'include', headers: {'X-CSRF-Token': csrf}, body: zip});
+          return (await r.json()).results[0];
+        }""", [f"{SPA}api/auth/session", f"{SPA}api/scripts/export?project={PARENT}{one}",
+                f"{SPA}api/scripts/import?project={CHILD}{one}"])
+    expect("inherit: an import over a script the parent does not let be overridden says failed and why, and writes nothing",
+           [row_said["status"], "does not allow 'edinh/locked' to be overridden" in row_said.get("detail", ""),
+            disk_exists(CHILD, "edinh/locked")], ["failed", True, False])
+
     # The New dialog on a listing read before the parent got the name: every read of it is answered with that one.
     listing_url = re.compile(rf"/api/scripts\?project={CHILD}$")
     open_ide(page, CHILD)
@@ -486,6 +507,30 @@ def t_inherit(page):
     expect("inherit: New library script on a stale listing is refused for an inherited name, names it and writes nothing",
            [created.status, "'edinh/later' already exists" in said and "Refresh" in said,
             disk_exists(CHILD, "edinh/later")], [409, True, False])
+    page.unroute(listing_url)
+
+    # The same for Startup, whose first save sends its key: the row still says not defined, and the page asks.
+    open_ide(page, CHILD)
+    stale = api(page, "GET", f"api/scripts?project={CHILD}")["text"]
+    page.route(listing_url, lambda route: route.fulfill(status=200, content_type="application/json", body=stale))
+    written = api(page, "POST", script_route("ignition/startup", PARENT),
+                  {"source": "print 'parent'", "key": "onStartup.py"})
+    assert written["status"] == 200, written
+    events = group_header(page, "Gateway Events")
+    if events.get_attribute("aria-expanded") != "true":
+        events.click()
+    page.locator(f"{TREE} .file-tree-item", has_text="Startup").click()
+    page.wait_for_selector(".cm-content")
+    type_into_editor(page, "print 'child'")
+    first = clicked_response(page, "/api/scripts/content/", "POST",
+                             page.get_by_role("button", name="Save script").click)
+    wait_for(lambda: page.locator(".conflict-dialog").count() or page.locator(".workspace-notice").count(),
+             "the page to say how the save went")
+    shown = " ".join(page.locator(".conflict-dialog").all_inner_texts())
+    expect("inherit: the first save of a Startup script on a stale listing is refused when the parent has one, and asks",
+           [first.status, "'startup' already exists" in first.text() and "Refresh" in first.text(),
+            "print 'parent'" in shown, sh(f"test -e {PROJECTS_DIR}/{CHILD}/ignition/startup")[0] != 0],
+           [409, True, True, True])
     page.unroute(listing_url)
 
 

@@ -107,13 +107,17 @@ Fixes from the independent review of 2.1.0 (GAS-636).
 - The first save of an override of an inherited gateway event script (a timer, message handler, startup script and so
   on) wrote the child's copy with none of the parent's settings, such as a timer's delay and enabled flag. This was so in
   2.1.0 too. The override now keeps them; only the text is the child's.
-- The first save of an override also dropped the parent's documentation and its `restricted` flag. This was so in 2.1.0
-  too. The child's copy now keeps both.
+- The first save of an override also dropped the parent's documentation, for a script and for a named query. This was so in
+  2.1.0 too. The child's copy now keeps it. The parent's `restricted` flag is not copied, as in the Designer.
 - Saving an override of a script whose parent has `overridable: false` said "Saved", but the gateway went on running the
-  parent's script. This was so in 2.1.0 too. It is now refused, and the message says why.
+  parent's script. This was so in 2.1.0 too. It is now refused, and the message says why. The same goes for a named query's
+  SQL and settings, for an import, and for renaming a script or a query to such a name, which also took it out of the
+  project's tree.
 - Creating a script or Web Dev endpoint with a name the project had just inherited, before the page's list showed it,
   overrode the inherited one with an empty script or a template, or added a `doGet.py` to a Web Dev text resource. It is
-  now refused, and the message says to refresh the page.
+  now refused, and the message says to refresh the page. The same goes for a new named query.
+- The first save of a Startup, Shutdown or Update script that the project had just inherited, before the page's list showed
+  it, overrode the inherited one without asking. The page now shows both and asks.
 - The first save of an override of an inherited Web Dev endpoint wrote only the file being saved: the child's copy lost
   `config.json` (with **Require authentication** and the roles) and the other verbs' scripts, and the gateway then
   answered that endpoint with an error (500 for GET, 405 for POST) instead of asking for a sign-in. This was so in 2.1.0

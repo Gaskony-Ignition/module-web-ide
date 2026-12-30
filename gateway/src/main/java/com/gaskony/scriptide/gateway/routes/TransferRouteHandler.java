@@ -481,6 +481,13 @@ public final class TransferRouteHandler {
         JsonObject manifest = manifestOf(files);
 
         Optional<Resource> existingOpt = projectManager.getResource(project, resourcePath);
+        if (existingOpt.isEmpty()) {
+            Optional<String> locked = HandlerSupport.notOverridable(
+                projectManager.find(project).flatMap(c -> c.getResource(resourcePath)), resourcePath);
+            if (locked.isPresent()) {
+                throw new TransferFailed(locked.get());
+            }
+        }
         ResourceBuilder builder = existingOpt.isPresent()
             ? existingOpt.get().toBuilder().clearData()
             : Resource.newBuilder()

@@ -5,9 +5,18 @@ import com.inductiveautomation.ignition.common.resourcecollection.Resource;
 import com.inductiveautomation.ignition.common.resourcecollection.ResourceBuilder;
 import com.inductiveautomation.ignition.common.resourcecollection.ResourcePath;
 import com.inductiveautomation.ignition.common.resourcecollection.ResourceType;
+import com.inductiveautomation.ignition.common.resourcecollection.RuntimeResourceCollection;
+import com.inductiveautomation.ignition.gateway.dataroutes.RequestContext;
+import com.inductiveautomation.ignition.gateway.project.ProjectManager;
+import com.inductiveautomation.ignition.gateway.resourcecollection.PushOperation;
 import com.google.gson.JsonParser;
+import jakarta.servlet.ReadListener;
+import jakarta.servlet.ServletInputStream;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -15,11 +24,17 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 /**
  * Reading an uploaded archive — the half of import that is attacker-facing.
@@ -210,6 +225,58 @@ class TransferRouteHandlerTest {
             "com.inductiveautomation.perspective/views/Home")).isFalse();
         assertThat(TransferRouteHandler.isImportable(
             "ignition/images/logo.png")).isFalse();
+    }
+
+    @Test
+    @DisplayName("an import over a script the parent does not let be overridden says failed, and writes nothing")
+    void importOverANonOverridableScriptFails() throws Exception {
+        String path = "ignition/script-python/util/helpers";
+        ResourcePath resourcePath = HandlerSupport.decodePath(path);
+        RuntimeResourceCollection collection = Mockito.mock(RuntimeResourceCollection.class);
+        when(collection.getResource(resourcePath)).thenReturn(Optional.of(Resource.newBuilder()
+            .setResourceCollectionName("Parent").setResourcePath(resourcePath)
+            .putData("code.py", "x = 0\n").setOverridable(false).build()));
+        ProjectManager projectManager = Mockito.mock(ProjectManager.class);
+        when(projectManager.find("Child")).thenReturn(Optional.of(collection));
+        when(projectManager.isMutable("Child")).thenReturn(true);
+        when(projectManager.getResource("Child", resourcePath)).thenReturn(Optional.empty());
+        when(projectManager.push(any(PushOperation.class))).thenReturn(CompletableFuture.completedFuture(null));
+        ByteArrayInputStream file = new ByteArrayInputStream(zip(oneScript(path)));
+        ServletInputStream upload = new ServletInputStream() {
+            @Override
+            public int read() {
+                return file.read();
+            }
+
+            @Override
+            public boolean isFinished() {
+                return file.available() == 0;
+            }
+
+            @Override
+            public boolean isReady() {
+                return true;
+            }
+
+            @Override
+            public void setReadListener(ReadListener listener) {
+                throw new UnsupportedOperationException();
+            }
+        };
+        RequestContext req = Mockito.mock(RequestContext.class, Mockito.RETURNS_DEEP_STUBS);
+        when(req.getParameter("project")).thenReturn("Child");
+        HttpServletRequest raw = Mockito.mock(HttpServletRequest.class);
+        when(raw.getParameterValues("path")).thenReturn(new String[] {path});
+        when(raw.getInputStream()).thenReturn(upload);
+        when(req.getRequest()).thenReturn(raw);
+
+        JsonObject out = (JsonObject) new TransferRouteHandler(projectManager)
+            .apply(req, Mockito.mock(HttpServletResponse.class));
+
+        JsonObject row = out.getAsJsonArray("results").get(0).getAsJsonObject();
+        assertThat(row.get("status").getAsString()).isEqualTo("failed");
+        assertThat(row.get("detail").getAsString()).contains("util/helpers", "overridden");
+        verify(projectManager, never()).push(any(PushOperation.class));
     }
 
     // ---- the manifest ----

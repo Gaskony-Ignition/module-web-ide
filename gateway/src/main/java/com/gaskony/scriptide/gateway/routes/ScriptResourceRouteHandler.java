@@ -605,27 +605,15 @@ public final class ScriptResourceRouteHandler {
         if (existingOpt.isEmpty()) {
             Optional<Resource> inheritedOpt =
                 projectManager.find(project).flatMap(c -> c.getResource(resourcePath));
-            Object gone = HandlerSupport.refuseUnlessCreating(resp, expected, inheritedOpt,
+            // The New dialog sends neither a signature nor a key. A Startup, Shutdown or Update draft
+            // sends its key: the inherited resource may be there and hold no script, and then it is a create.
+            boolean taken = inheritedOpt.isPresent() && (body.key == null || body.key.isBlank()
+                || !java.util.Objects.requireNonNullElse(
+                    bodyTextOf(inheritedOpt.get(), resourcePath, body.key), "").isEmpty());
+            Object refused = HandlerSupport.refuseUnlessCreating(resp, expected, inheritedOpt, taken,
                 "script", resourcePath, project);
-            if (gone != null) {
-                return gone;
-            }
-            if (inheritedOpt.isPresent()) {
-                // The New dialog sends neither a signature nor a key. A name that turns out to be
-                // inherited was not in its listing, so this is no override anybody asked for. A key
-                // with no signature goes on: that is a first script for a Startup resource with none.
-                if ((expected == null || expected.isBlank()) && (body.key == null || body.key.isBlank())) {
-                    return HandlerSupport.error(resp, HttpServletResponse.SC_CONFLICT,
-                        "'" + resourcePath.getPath() + "' already exists in " + project
-                            + ", inherited from a parent project, so nothing was written. "
-                            + "Refresh the page to see it");
-                }
-                // The platform takes the push and then goes on using the parent's copy.
-                if (!inheritedOpt.get().isOverridable()) {
-                    return HandlerSupport.error(resp, HttpServletResponse.SC_CONFLICT,
-                        "The parent project does not allow '" + resourcePath.getPath()
-                            + "' to be overridden, so nothing was written");
-                }
+            if (refused != null) {
+                return refused;
             }
             ResourceBuilder builder = Resource.newBuilder()
                 .setResourceCollectionName(project)
@@ -633,14 +621,13 @@ public final class ScriptResourceRouteHandler {
             // The first save of an override starts from the inherited copy: its settings (a
             // library script's hint scope, a timer's delay and enabled flag, ...), its files (a
             // Web Dev endpoint's config.json, with require-auth and the roles, and its other
-            // verbs), its documentation and its restricted flag. Only the file being saved is the
-            // child's. A new script has none to keep. The Designer's own override (8.3.10,
-            // AbstractResourceNavTreeNode) copies the whole resource too, but clears restricted.
+            // verbs) and its documentation. Only the file being saved is the child's. A new script
+            // has none to keep. The restricted flag stays clear, as the Designer's own override
+            // (8.3.10, AbstractResourceNavTreeNode.override) leaves it.
             // Not the parent's modification stamp: who saved the parent, and when, is not
             // the child's history. A new script pushed here gets no stamp, so neither does this.
             inheritedOpt.ifPresent(inherited -> {
                 builder.setAttributes(inherited.getAttributes());
-                builder.setRestricted(inherited.isRestricted());
                 builder.setDocumentation(inherited.getDocumentation());
                 HandlerSupport.MODIFICATION_ATTRIBUTES.forEach(builder::removeAttribute);
                 inherited.getDataKeys().forEach(dataKey ->
@@ -1029,6 +1016,11 @@ public final class ScriptResourceRouteHandler {
         if (projectManager.getResource(project, to).isPresent()) {
             return HandlerSupport.error(resp, HttpServletResponse.SC_CONFLICT,
                 "'" + to + "' already exists in " + project);
+        }
+        Optional<String> locked = HandlerSupport.notOverridable(
+            projectManager.find(project).flatMap(c -> c.getResource(to)), to);
+        if (locked.isPresent()) {
+            return HandlerSupport.error(resp, HttpServletResponse.SC_CONFLICT, locked.get());
         }
 
         // Create-then-delete in ONE push. Two pushes would leave the project with
