@@ -24,12 +24,12 @@ on your machine, reading the API of the gateway that is actually running.
 *Editing a project library script. The left rail groups scripts by type and marks
 inherited resources; the status bar shows the gateway, project and user, whether the language server is connected and the problem count.*
 
-![Typing system.tag. brings up a completion list showing browse, configure, copy and more, each with its real parameter list, alongside a documentation panel describing the selected function](docs/images/completion.png)
+![Typing system.tag.read in a script lists readAsync and readBlocking, each with its real parameters, beside the selected function's documentation](docs/images/completion.png)
 *Completions come from **the gateway you are connected to** — real parameter names,
 defaults and documentation, including functions from whichever modules that gateway
 actually has installed.*
 
-![A deliberate syntax error: a marker on the right-hand ruler and a matching row in the Problems panel naming the error, the file and the line](docs/images/diagnostic.png)
+![A missing comma in a function definition: the line is marked in the gutter, underlined and marked on the ruler, and the Problems panel names the error, the script and the line](docs/images/diagnostic.png)
 *Errors are checked by the gateway's own Jython 2.7 parser, so Python-2 code —
 `print "x"`, `except E, e:`, `10L` — is never wrongly flagged.*
 
