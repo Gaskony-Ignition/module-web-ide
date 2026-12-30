@@ -17,6 +17,8 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.MockedStatic;
 
 import java.math.BigDecimal;
@@ -261,6 +263,27 @@ class TagRouteHandlerTest {
             assertThat(answer.get("warning").getAsString()).contains("Reading it back afterwards timed out");
             assertThat(answer.has("signature")).isFalse();
         }
+    }
+
+    @ParameterizedTest(name = "{0} stored as {1}")
+    @CsvSource(delimiter = '|', quoteCharacter = '`', value = {
+        "{\"value\":3000000000} | {\"value\":null} | 3000000000 was not kept: the gateway stored no value for 'v'",
+        "{\"value\":\"abc\"} | {\"value\":null} | \"abc\" was not kept: the gateway stored no value for 'v'",
+        "{\"value\":4.7,\"dataType\":{}} | {\"value\":5} | 4.7 was not kept: the gateway stored 5 for 'v'",
+        "{\"value\":\"1e3\",\"dataType\":{}} | {\"value\":1} | \"1e3\" was not kept: the gateway stored 1 for 'v'",
+        // A Float4's own rounding, a type that is no number, no value sent, and a value the stored one inherits.
+        "{\"value\":4.7,\"dataType\":{}} | {\"value\":4.699999809265137} | ``",
+        "{\"value\":3000000000,\"dataType\":{}} | {\"value\":\"3000000000\"} | ``",
+        "{\"value\":null} | {\"value\":null} | ``",
+        "{\"value\":5} | {} | ``",
+        "{\"tags\":[{\"name\":\"a\",\"value\":9}]} | {\"tags\":[{\"name\":\"A\",\"value\":null}]} "
+            + "| 9 was not kept: the gateway stored no value for 'v/a'"})
+    @DisplayName("what the gateway did not keep of a value is said")
+    void valuesNotKept(String sent, String stored, String said) {
+        List<String> found = TagRouteHandler.valuesNotKept(
+            TagRouteHandler.parseObject(sent), TagRouteHandler.parseObject(stored), "v");
+
+        assertThat(found).isEqualTo(said.isEmpty() ? List.of() : List.of(said));
     }
 
     /** Save `sent` over tag [default]a while the gateway then reads back `after`; the whole answer. */

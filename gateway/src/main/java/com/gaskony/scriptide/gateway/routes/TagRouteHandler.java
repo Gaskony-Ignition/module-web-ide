@@ -405,7 +405,9 @@ public final class TagRouteHandler {
             // thousands of tags.
             List<QualityCode> codes = provider.saveTagConfigsAsync(configs, policy)
                 .get(HandlerSupport.PUSH_TIMEOUT_SECONDS, TimeUnit.SECONDS);
-            return qualityResult(resp, codes);
+            JsonObject result = (JsonObject) qualityResult(resp, codes);
+            checkKept(result, provider, base, body.json, policy);
+            return result;
         } catch (TimeoutException e) {
             return outcomeUnknown(resp, "The create under '" + body.basePath + "'", NO_PUSH_ANSWER, e);
         } catch (Exception e) {
@@ -610,6 +612,7 @@ public final class TagRouteHandler {
                 if (written != null && stored != null && HandlerSupport.sameJson(written, stored)) {
                     result.addProperty("signature", signature(now));
                 }
+                sayNotKept(result, savedValuesNotKept(provider, path, edited, now));
             } catch (Exception e) {
                 logger.warn("Saved '{}', but reading it back failed", body.path, e);
                 result.addProperty("warning", "Reading it back afterwards "
@@ -922,6 +925,9 @@ public final class TagRouteHandler {
                     results.add("Aborted: '" + name + "' already exists");
                 }
             }
+            if ("json".equals(format)) {
+                checkKept((JsonObject) result, provider, base, content, policy);
+            }
             return result;
         } catch (TimeoutException e) {
             return outcomeUnknown(resp, "The import under '" + body.basePath + "'", NO_PUSH_ANSWER, e);
@@ -1168,15 +1174,184 @@ public final class TagRouteHandler {
     /**
      * What is wrong with a number in this configuration that a whole-number tag or parameter cannot hold: the
      * platform would keep some other number without a word. {@code null} when nothing is. The data type can be
-     * the UDT definition's, so what the tag inherits is read when there is a number not every type holds.
+     * the UDT definition's, so what the tag inherits is read when there is a number not every type holds. One
+     * bound to a UDT parameter is what the running gateway has resolved it to for this instance.
      */
     private static String rangeProblem(TagProvider provider, TagPath path, JsonObject config) throws Exception {
         String problem = propertyRangeProblem(config);
         if (problem != null) {
             return problem;
         }
-        return misfit(config.get("value"), INT1) != null || misfit(config.get("parameters"), INT1) != null
-            ? rangeProblem(merge(inheritedJson(path, fetch(provider, path, false, false)), config)) : null;
+        if (misfit(config.get("value"), INT1) == null && misfit(config.get("parameters"), INT1) == null) {
+            return null;
+        }
+        TagConfigurationModel effective = fetch(provider, path, false, false);
+        JsonObject inherited = inheritedJson(path, effective);
+        JsonObject merged = merge(inherited, config);
+        if (merged.get("dataType") instanceof JsonObject binding && effective != null) {
+            JsonObject current = parseObject(toJson(effective));
+            JsonElement running = current == null ? null : merge(inherited, current).get("dataType");
+            // A binding this very save changes is not the one the gateway has resolved.
+            String type = binding.equals(running) ? resolvedDataType(provider, path) : null;
+            if (type != null) {
+                merged.addProperty("dataType", type);
+            }
+        }
+        return rangeProblem(merged);
+    }
+
+    /**
+     * The data type the tag has now, from its own {@code DataType} property: the platform has filled in the
+     * instance's parameters, those of the instances around it included. {@code null} for a UDT definition's
+     * member, which has no instance, and for a parameter that names no data type.
+     */
+    private static String resolvedDataType(TagProvider provider, TagPath path) {
+        try {
+            TagPath property = parse(path.toStringFull() + ".DataType");
+            List<QualifiedValue> read = provider.readAsync(new ArrayList<>(List.of(property)),
+                SecurityContext.systemContext()).get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+            QualifiedValue type = read == null || read.isEmpty() ? null : read.get(0);
+            return type == null || !type.getQuality().isGood() || type.getValue() == null
+                ? null : type.getValue().toString();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return null;
+        } catch (Exception e) {
+            // Not a refusal: what is stored is compared with what was sent after the save.
+            logger.debug("Could not read the data type of '{}': {}", path, e.toString());
+            return null;
+        }
+    }
+
+    /**
+     * What the gateway did not keep of the values sent, one sentence each: it answers Good and stores no value, or
+     * another number, where it cannot hold the one it was given. {@code typed} and {@code stored} are the same
+     * tag's configuration, children included. A value the stored one leaves out is not judged: the tag inherits it.
+     */
+    static List<String> valuesNotKept(JsonObject typed, JsonObject stored, String at) {
+        List<String> out = new ArrayList<>();
+        JsonObject sent = named(typed);
+        JsonElement mine = sent.get("value");
+        JsonElement theirs = stored.get("value");
+        if (mine != null && !mine.isJsonNull() && !mine.isJsonObject() && theirs != null) {
+            if (theirs.isJsonNull()) {
+                out.add(mine + " was not kept: the gateway stored no value for '" + at + "'");
+            } else if (sent.get("dataType") instanceof JsonObject && isOtherNumber(mine, theirs)) {
+                out.add(mine + " was not kept: the gateway stored " + theirs + " for '" + at + "'");
+            }
+        }
+        if (sent.get("tags") instanceof JsonArray children && stored.get("tags") instanceof JsonArray now) {
+            for (JsonElement child : children) {
+                String name = nameIn(child);
+                for (JsonElement each : now) {
+                    if (name != null && name.equalsIgnoreCase(nameIn(each))) {
+                        out.addAll(valuesNotKept(child.getAsJsonObject(), each.getAsJsonObject(), at + "/" + name));
+                    }
+                }
+            }
+        }
+        return out;
+    }
+
+    /**
+     * The same for a tag just saved. A changed parameter of an instance can change its members' data types, and with
+     * them the overrides they hold, so those are compared too.
+     */
+    private static List<String> savedValuesNotKept(TagProvider provider, TagPath path, JsonObject edited, String now)
+            throws Exception {
+        JsonObject sent = edited.deepCopy();
+        if (!sent.has("dataType") && misfit(sent.get("value"), INT1) != null) {
+            JsonElement type = inheritedJson(path, fetch(provider, path, false, false)).get("dataType");
+            if (type != null) {
+                sent.add("dataType", type);
+            }
+        }
+        boolean instance = now != null && "UdtInstance".equals(tagTypeOf(now)) && holdsUnjudgedValue(sent);
+        JsonObject stored = now == null ? null
+            : instance ? parseObject(toJson(fetch(provider, path, true, true))) : parseObject(now);
+        return stored == null ? List.of() : valuesNotKept(sent, stored, path.getItemName());
+    }
+
+    private static String nameIn(JsonElement tag) {
+        return tag instanceof JsonObject object && object.get("name") instanceof JsonPrimitive name
+            ? name.getAsString() : null;
+    }
+
+    /** A number, or text that is one, kept as another number; not one that only lost the digits a Float4 has no room for. */
+    private static boolean isOtherNumber(JsonElement mine, JsonElement theirs) {
+        if (!(mine instanceof JsonPrimitive a) || !(theirs instanceof JsonPrimitive b) || a.isBoolean() || !b.isNumber()) {
+            return false;
+        }
+        try {
+            double sent = a.getAsDouble();
+            return Math.abs(sent - b.getAsDouble()) > Math.abs(sent) * 1e-6;
+        } catch (NumberFormatException e) {
+            return false;
+        }
+    }
+
+    /**
+     * The same for tags just created or imported under {@code base}. Read back only when the document gives a tag a
+     * value that not every type holds and names no data type for it: it was sent unjudged.
+     */
+    private static List<String> newValuesNotKept(TagProvider provider, TagPath base, String document) throws Exception {
+        JsonObject root = named(parseObject(document));
+        if (root == null || !holdsUnjudgedValue(root)) {
+            return List.of();
+        }
+        List<String> out = new ArrayList<>();
+        List<JsonElement> tags = new ArrayList<>();
+        if (!root.has("name") && root.get("tags") instanceof JsonArray several) {
+            several.forEach(tags::add);
+        } else {
+            tags.add(root);
+        }
+        for (JsonElement tag : tags) {
+            String name = nameIn(tag);
+            TagPath path = name == null ? null
+                : parse(base.toStringFull() + (base.toStringPartial().isEmpty() ? "" : "/") + name);
+            TagConfigurationModel stored = path == null ? null : fetch(provider, path, true, true);
+            if (stored != null) {
+                out.addAll(valuesNotKept(tag.getAsJsonObject(), parseObject(toJson(stored)), name));
+            }
+        }
+        return out;
+    }
+
+    private static boolean holdsUnjudgedValue(JsonObject typed) {
+        JsonObject tag = named(typed);
+        return !(tag.get("dataType") instanceof JsonPrimitive) && misfit(tag.get("value"), INT1) != null
+            || tag.get("tags") instanceof JsonArray children && StreamSupport.stream(children.spliterator(), false)
+                .anyMatch(each -> each instanceof JsonObject child && holdsUnjudgedValue(child));
+    }
+
+    /** Whether tags with a colliding name are written over: with any other policy what is there need not be what was sent. */
+    private static boolean overwrites(CollisionPolicy policy) {
+        return policy == CollisionPolicy.Overwrite || policy == CollisionPolicy.MergeOverwrite;
+    }
+
+    /** Add what the gateway did not keep to a create's or an import's answer; the write itself has happened. */
+    private static void checkKept(JsonObject result, TagProvider provider, TagPath base, String document,
+                                  CollisionPolicy policy) {
+        if (!overwrites(policy)) {
+            return;
+        }
+        try {
+            sayNotKept(result, newValuesNotKept(provider, base, document));
+        } catch (Exception e) {
+            logger.warn("Wrote tags under '{}', but reading them back failed", base, e);
+            result.addProperty("warning", "Reading them back afterwards failed: " + rootMessage(e));
+        }
+    }
+
+    /** Answer {@code ok: false} with these sentences among the results, for a write the platform called Good. */
+    private static void sayNotKept(JsonObject result, List<String> lost) {
+        if (lost.isEmpty()) {
+            return;
+        }
+        result.addProperty("ok", false);
+        result.addProperty("notKept", true);
+        lost.forEach(result.getAsJsonArray("results")::add);
     }
 
     static String rangeProblem(JsonObject config) {
@@ -1289,7 +1464,7 @@ public final class TagRouteHandler {
 
     private static String valueRangeProblem(JsonElement dataType, JsonElement value, boolean inherited) {
         String type = isUnnamed(dataType) ? inherited ? "Int4" : null
-            // One bound to a UDT parameter is an object, and what it comes to is not known here.
+            // One bound to a UDT parameter is an object, and here nothing could say what it comes to.
             : dataType instanceof JsonPrimitive named ? named.getAsString() : null;
         // Text for an array as a whole is no number to judge; the text in one is.
         if (type == null || type.endsWith("Array") && value instanceof JsonPrimitive text && text.isString()) {

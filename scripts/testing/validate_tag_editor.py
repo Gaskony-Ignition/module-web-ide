@@ -44,6 +44,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 from gateway_session import CONFIG, GATEWAY_URL, assert_authenticated, login  # noqa: E402
+from scroll_audit import JS_SCROLL_AUDIT, at_each_size, in_view  # noqa: E402
 from playwright.sync_api import sync_playwright  # noqa: E402
 
 SPA = CONFIG.get("spa_path", "/data/scriptide/").rstrip("/")
@@ -71,31 +72,6 @@ JS_FETCH = """async ([method, url, body, csrf]) => {
   let j = null, t = null;
   try { t = await r.text(); j = JSON.parse(t); } catch (e) {}
   return {status: r.status, json: j, text: t};
-}"""
-
-# Every element whose computed overflow is auto/scroll and whose content really
-# overflows, or that reserves room for a scroll bar. The caller whitelists.
-JS_SCROLL_AUDIT = """() => {
-  const out = [];
-  const name = (el) => el.tagName.toLowerCase() + (el.id ? '#' + el.id : '')
-    + (typeof el.className === 'string' && el.className.trim() ? '.' + el.className.trim().split(/\\s+/).join('.') : '');
-  for (const el of document.querySelectorAll('*')) {
-    const cs = getComputedStyle(el);
-    if (cs.display === 'none' || el.clientWidth === 0 && el.clientHeight === 0) continue;
-    const ys = cs.overflowY === 'auto' || cs.overflowY === 'scroll';
-    const xs = cs.overflowX === 'auto' || cs.overflowX === 'scroll';
-    const barY = ys && el.offsetWidth - el.clientWidth - parseFloat(cs.borderLeftWidth) - parseFloat(cs.borderRightWidth) > 1;
-    const barX = xs && el.offsetHeight - el.clientHeight - parseFloat(cs.borderTopWidth) - parseFloat(cs.borderBottomWidth) > 1;
-    const overY = ys && el.scrollHeight > el.clientHeight;
-    const overX = xs && el.scrollWidth > el.clientWidth;
-    if (overY || overX || barY || barX) {
-      out.push({el: name(el), overY, overX, barY, barX, sh: el.scrollHeight, ch: el.clientHeight,
-                sw: el.scrollWidth, cw: el.clientWidth});
-    }
-  }
-  const d = document.documentElement;
-  return {items: out, page: {y: d.scrollHeight - d.clientHeight, x: d.scrollWidth - d.clientWidth,
-                             by: document.body.scrollHeight - document.body.clientHeight}};
 }"""
 
 # The scroll surfaces that are meant to scroll: the tag tree's rows, the
@@ -638,6 +614,7 @@ def api_checks():
     print(f"  [INFO] 4.7 as text in an instance where the bound type is Int4: value {shown['value']!r}, quality {shown['quality']}")
     delete(FP + "/bound1")
     delete(f"{TYPES}/{UDT}_bound")
+    bound_member_checks()
 
     # ---- export / import round trip
     ex = call("GET", "/api/tags/export?path=" + q(FP + "/sub"))
@@ -734,6 +711,88 @@ def api_checks():
                 time.sleep(1)
                 who = pg_query(sql)
             record(f"a {kind} reached ExecAudit with its target and the admin user", who == "admin", f"{marker}: actor={who!r}")
+
+
+def make_bound(**instances):
+    """A UDT with a member bound to {kind}, inside another that hands its own {outer} on, and an instance per keyword
+    given its data type. A tag named `keep` in each is a plain Int4."""
+    text = lambda value: {"dataType": "String", "value": value}  # noqa: E731
+    bind = lambda name: {"bindType": "parameter", "binding": "{" + name + "}"}  # noqa: E731
+    made = [create(TYPES, {"name": UDT + "_kind", "tagType": "UdtType", "parameters": {"kind": text("Int4"), "kind2": text("Int2")},
+                           "tags": [{**atomic("v", value=5), "dataType": bind("kind")}, atomic("keep", value=5)]}),
+            create(TYPES, {"name": UDT + "_nest", "tagType": "UdtType", "parameters": {"outer": text("Int4")},
+                           "tags": [{"name": "in", "tagType": "UdtInstance", "typeId": UDT + "_kind",
+                                     "parameters": {"kind": text(bind("outer"))}}]}),
+            create(FP, {"name": "nested", "tagType": "UdtInstance", "typeId": UDT + "_nest", "parameters": {"outer": text("Int1")}})]
+    made += [create(FP, {"name": name, "tagType": "UdtInstance", "typeId": UDT + "_kind", "parameters": {"kind": text(kind)}})
+             for name, kind in instances.items()]
+    assert all(ok(r) for r in made), [r["text"] for r in made]
+    paths = [f"{FP}/{name}/v" for name in instances] + [FP + "/nested/in/v"]
+    assert until(lambda: all(r["good"] for r in read_values(*paths)), 10), read_values(*paths)
+
+
+def drop_bound(*names):
+    delete(*[f"{FP}/{name}" for name in (*names, "nested")])
+    delete(f"{TYPES}/{UDT}_nest")
+    delete(f"{TYPES}/{UDT}_kind")
+
+
+def bound_member_checks():
+    """An instance's member whose data type is bound to a parameter: judged by what the parameter says there."""
+    make_bound(four="Int4", two="Int2", eight="Int8", real="Float8")
+
+    def sent(path, value, **more):
+        """[status, body, the member's own configuration afterwards] of a save"""
+        now = edit(path)
+        r = save(path, {**now["local_obj"], "value": value, **more}, now["signature"])
+        return [r["status"], r["json"] or {}, edit(path)["local_obj"]]
+
+    plain = {"name": "v", "tagType": "AtomicTag"}
+    ranges = {"four": "-2147483648 to 2147483647", "two": "-32768 to 32767", "nested/in": "-128 to 127"}
+    seen = []
+    for name, value in (("four", 3000000000), ("four", "3000000000"), ("four", 4.7), ("two", 40000), ("nested/in", 300)):
+        seen.append([ranges[name], *sent(f"{FP}/{name}/v", value)])
+    record("a save of a number an instance's member cannot hold, its data type bound to a UDT parameter, is a 400 naming the range of the type the parameter gives, and leaves the member",  # noqa: E501 - one literal, read by check_inventory.py
+           all(status == 400 and body.get("error", "").endswith("the range is " + held) and after == plain
+               for held, status, body, after in seen), seen)
+    written = [call("POST", "/api/tags/write", {"path": f"{FP}/{name}/v", "value": value})
+               for name, value in (("four", 3000000000), ("two", 40000), ("nested/in", 300), ("four", 4.7))]
+    values = read_values(f"{FP}/four/v", f"{FP}/two/v", f"{FP}/nested/in/v")
+    record("a write of one to such a member is refused in the same way, and leaves its value",
+           all(r["status"] == 400 and "the range is" in r["text"] for r in written) and [v["value"] for v in values] == [5, 5, 5],
+           [[r["text"] for r in written], values])
+    held = [sent(f"{FP}/{name}/v", value) for name, value in
+            (("four", 2147483647), ("two", 32767), ("nested/in", 127), ("eight", 3000000000), ("real", 4.7))]
+    record("...and one that fits what the parameter gives, 3000000000 in an Int8 and 4.7 in a Float8 included, is saved as it is",
+           all(status == 200 and body.get("ok") is True and "signature" in body for status, body, _ in held)
+           and [after.get("value") for *_, after in held] == [2147483647, 32767, 127, 3000000000, 4.7], held)
+
+    # The type of these is not known before the write: a binding the same save changes, and tags created over members.
+    other = {"bindType": "parameter", "binding": "{kind2}"}
+    status, body, after = sent(f"{FP}/four/v", 3000000000, dataType=other)
+    said = " ".join(body.get("results", []))
+    record("a save that changes the binding as well, so the type is not known before it, is not called a success when the gateway keeps another value: it says which",  # noqa: E501 - one literal, read by check_inventory.py
+           status == 200 and body.get("ok") is False and after.get("value") != 3000000000
+           and "3000000000 was not kept" in said and ("no value" if after.get("value") is None else f"stored {after['value']}") in said,
+           [body, after])
+    made = create(f"{FP}/two", {"name": "v", "tagType": "AtomicTag", "value": 3000000000}, "MergeOverwrite")
+    brought = call("POST", "/api/tags/import", {"basePath": f"{FP}/two", "format": "json", "collision": "Overwrite",
+                                                "content": json.dumps({"tags": [{"name": "keep", "tagType": "AtomicTag", "value": 3000000000}]})})
+    stored = [edit(f"{FP}/two/{name}")["local_obj"].get("value") for name in ("v", "keep")]
+    record("a create and an import over an instance's members answer ok: false when the gateway stored no value, and say so",
+           stored == [None, None] and [ok(made), ok(brought)] == [False, False]
+           and all("3000000000 was not kept: the gateway stored no value" in r["text"] for r in (made, brought)),
+           [made["text"], brought["text"], stored])
+
+    # A changed parameter: the override in the member is what no longer fits.
+    now = edit(FP + "/eight")
+    now["local_obj"]["parameters"]["kind"]["value"] = "Int2"
+    r = save(FP + "/eight", now["local_obj"], now["signature"])
+    after = edit(FP + "/eight/v")["local_obj"]
+    record("a save of an instance whose changed parameter makes the gateway drop a member's value says so, and is not called a success",
+           after.get("value", "absent") is None and ok(r) is False
+           and "was not kept: the gateway stored no value for 'eight/v'" in r["text"], [r["text"], after])
+    drop_bound("four", "two", "eight", "real")
 
 
 def xml_roundtrip():
@@ -2195,6 +2254,41 @@ def editor_checks():
            and not dirty_tab(), [said, notice(), edit(member)["local_obj"]])
     close_all_tabs()
     delete(f"{TYPES}/{UDT}_bound")
+
+    # the same on an instance's member, where the parameter gives the type
+    make_bound(two="Int2")
+    page.get_by_role("button", name="Refresh", exact=True).click()
+    until(lambda: row(FP + "/two").count() == 1, 6)
+    expand(FP + "/two")
+    member = FP + "/two/v"
+    open_tag(member)
+    field("Value", "Value").fill("40000")
+    page.locator(".workspace-save").click()
+    until(lambda: notice(), 8)
+    said = notice()
+    refused = [edit(member)["local_obj"], field("Value", "Value").input_value()]
+    record("40000 typed in the Value box of an instance's member, its data type bound to a parameter that says Int2, is refused with Int2's range, and the box keeps it",  # noqa: E501 - one literal, read by check_inventory.py
+           "the range is -32768 to 32767" in said and refused == [{"name": "v", "tagType": "AtomicTag"}, "40000"], [said, refused])
+    json_tab()
+    set_json(json.dumps({**json.loads(json_buffer()), "value": 3000000000,
+                         "dataType": {"bindType": "parameter", "binding": "{kind2}"}}, indent=2))
+    page.locator(".workspace-save").click()
+    until(lambda: "was not kept" in notice(), 8)
+    said, typed = notice(), json.loads(json_buffer())
+    on_gateway = edit(member)["local_obj"].get("value")
+    record("a value the gateway did not keep is said on the page, not called saved, and what was typed stays in the tab",
+           "3000000000 was not kept" in said and "Saved" not in said and typed.get("value") == 3000000000 and dirty_tab()
+           and on_gateway != 3000000000, [said, typed, on_gateway])
+    seen = at_each_size(page, lambda: in_view(page.locator(".workspace-notice").first), SCROLL_WHITELIST)
+    record("...and that message is shown whole at 1366x640 and 1920x1080 with no page scroll or stray scroll bar",
+           all(not faults and shown for faults, shown in seen.values()), seen)
+    set_json(json.dumps({**typed, "value": 12}, indent=2))
+    page.locator(".workspace-save").click()
+    ok = wait_saved(member, lambda e: e["local_obj"].get("value") == 12)
+    record("...and the corrected value then saves with no conflict",
+           bool(ok) and page.locator("[role=dialog]").count() == 0 and not dirty_tab(), [notice(), edit(member)["local_obj"]])
+    close_all_tabs()
+    drop_bound("two")
 
 
 def save_ctrl_s_in_form():

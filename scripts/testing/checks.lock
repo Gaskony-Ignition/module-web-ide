@@ -176,6 +176,11 @@ validate_editor_library.py	history: loading writes nothing to the gateway until 
 validate_editor_library.py	history: saving the restored text puts the old version on the gateway
 validate_editor_library.py	history: the dialog opens
 validate_editor_library.py	history: the preview shows the selected version
+validate_editor_library.py	import route: a script over an inherited one nobody confirmed says failed, names the parent and writes nothing
+validate_editor_library.py	import: Override in <project> writes the ticked scripts, and leaves the parent's copies alone
+validate_editor_library.py	import: a script the parent has is asked about before anything is sent, and Cancel writes nothing
+validate_editor_library.py	import: the list marks the script that overrides, and one the parent locks cannot be ticked and says why
+validate_editor_library.py	import: the list with an override and a locked script fits at 1366x640 and 1920x1080 with no stray scroll bar
 validate_editor_library.py	inherit web dev: saving doGet keeps the parent's config.json and doPost in the child's copy, read from the gateway
 validate_editor_library.py	inherit web dev: the child serves the new text with the parent's content type, the parent its own,
 validate_editor_library.py	inherit web dev: the child's config.json is the parent's with only the text changed, and the parent's
@@ -206,17 +211,29 @@ validate_editor_library.py	inherit: the tree now marks it override
 validate_editor_library.py	inherit: the tree shows it inherited again
 validate_editor_library.py	inherit: the tree's tooltip for an override names the parent
 validate_editor_library.py	inherit: typing into an inherited script changes nothing
+validate_editor_library.py	locked: Override is not offered on a script the parent locks, and the tab says why
+validate_editor_library.py	locked: saving a tab on the project's own copy, locked by the parent since, is refused, says the gateway uses
+validate_editor_library.py	locked: that note is shown whole at 1366x640 and 1920x1080 with no page scroll or stray scroll bar
+validate_editor_library.py	locked: the note above that tab then says it cannot be saved, and why
+validate_editor_library.py	locked: the refusal and that note are shown whole at 1366x640 and 1920x1080 with no stray scroll bar
+validate_editor_library.py	locked: the settings and import routes refuse the project's own copy for the same reason, and write nothing
+validate_editor_library.py	locked: the tree's menu greys Rename and gives the same reason, not to override it
 validate_editor_library.py	picker: switching back drops the other project's script from the tree
 validate_editor_library.py	picker: switching project loads that project's listing
 validate_editor_library.py	picker: the opened script belongs to the picked project
 validate_editor_library.py	picker: the tree shows the other project's script
+validate_editor_library.py	rename route: a script onto an inherited name nobody confirmed is a 409 naming it and its project, and moves nothing
+validate_editor_library.py	rename: Cancel on that question changes nothing on the gateway, and the rename dialog is still there
+validate_editor_library.py	rename: Override in <project> moves the script there, and leaves the parent's copy alone
 validate_editor_library.py	rename: POST /api/scripts/rename moves the script
+validate_editor_library.py	rename: a name the parent has is asked about first, naming the script, this project and the parent
 validate_editor_library.py	rename: nothing is left at the old path
 validate_editor_library.py	rename: saving the renamed tab writes its text and settings to the new path and recreates nothing
 validate_editor_library.py	rename: the dialog opens named for the script
 validate_editor_library.py	rename: the file is at the new path on the gateway, with the same source
 validate_editor_library.py	rename: the offered call-site search runs for the old module name
 validate_editor_library.py	rename: the open tab follows the script to its new path
+validate_editor_library.py	rename: the override question fits at 1366x640 and 1920x1080 with no page scroll or stray scroll bar
 validate_editor_library.py	rename: the renamed script opens with its source
 validate_editor_library.py	rename: the toolbar says Renamed
 validate_editor_library.py	rename: the tree lists the new name and not the old
@@ -264,6 +281,11 @@ validate_editor_library.py	tree: the opened script is the selected row
 validate_editor_library.py	tree: the package menu is New, Rename (greyed: a package moves a script at a time), Delete (greyed), Export, Import
 validate_editor_library.py	tree: the package row is listed once the library is open
 validate_editor_library.py	tree: the script about to be deleted has a setting unsaved
+validate_editor_library.py	web dev: Create it again, when the parent has gained the endpoint without that method, says to add it from the
+validate_editor_library.py	web dev: adding the method from the tree and saving the kept tab writes its text, beside the parent's doGet
+validate_editor_library.py	web dev: no method can be added to an endpoint the parent locks, and its row says why
+validate_editor_library.py	web dev: that message is shown whole at 1366x640 and 1920x1080 with no page scroll or stray scroll bar
+validate_editor_library.py	web dev: the settings route refuses a project's own copy of an endpoint the parent locks, says why and writes nothing
 validate_editor_library.py	{fn.__name__} ran to the end
 validate_flows.py	Find References on a library function lists its caller once the project index is ready
 validate_flows.py	Keep mine on a script conflict writes the text and the unsaved setting
@@ -342,6 +364,11 @@ validate_named_queries.py	GET /api/named-queries/content/:path: opening a query 
 validate_named_queries.py	GET /api/named-queries/settings/:path: opening returns the parameters and description on disk
 validate_named_queries.py	GET /api/named-queries: the listing carries the new query and its folders,
 validate_named_queries.py	Inheritance fixture: Template lists the parent's query as inherited
+validate_named_queries.py	Locked query: Override is not offered, and the tab and the tree's menu say why
+validate_named_queries.py	Locked query: saving its SQL is refused in the same way, and the typed SQL stays in the tab
+validate_named_queries.py	Locked query: saving the settings of Template's own copy, locked by the parent since, is refused, says the gateway uses the parent's copy, and keeps them
+validate_named_queries.py	Locked query: the content and settings routes refuse it with the project's own signature too, and write nothing
+validate_named_queries.py	Locked query: the refusal, and the note that it cannot be saved, are shown whole at 1366x640 and 1920x1080 with no stray scroll bar
 validate_named_queries.py	Named query editor: Run shows a whole number beyond 2^53 digit for digit
 validate_named_queries.py	Named query editor: Run with parameter values returns the rows the database computes
 validate_named_queries.py	New named query: Create writes an empty query.sql and a resource.json of type Query
@@ -359,13 +386,19 @@ validate_named_queries.py	POST /api/named-queries/test: the response carries col
 validate_named_queries.py	Parameters: Add parameter appends three rows
 validate_named_queries.py	Parameters: Move up swaps rows 1 and 2 in the table
 validate_named_queries.py	Parameters: Remove drops the third row
+validate_named_queries.py	Rename dialog: Override in <project> moves the query there, and leaves the parent's copy alone
 validate_named_queries.py	Rename dialog: Rename moves the files on the gateway (old path gone, SQL and parameters carried)
 validate_named_queries.py	Rename dialog: a name the parent does not let be overridden is refused, and the query stays where it was
+validate_named_queries.py	Rename dialog: a name the parent has is asked about first, naming the query, this project and the parent, and Cancel moves nothing
 validate_named_queries.py	Rename dialog: a query renamed with settings unsaved keeps them in its tab and saves them to the new path
 validate_named_queries.py	Rename dialog: an illegal name is refused
 validate_named_queries.py	Rename dialog: opens on the current path and Rename is disabled until it changes
 validate_named_queries.py	Rename dialog: the listing has the new path and not the old one
+validate_named_queries.py	Rename folder: Override in <project> moves the whole folder, and leaves the parent's copies alone
 validate_named_queries.py	Rename folder: every open query in it moves with its unsaved settings, and none is recreated at the old path
+validate_named_queries.py	Rename folder: every query it would override is listed first, and only those, and Cancel moves nothing
+validate_named_queries.py	Rename folder: the override question with its list fits at 1366x640 and 1920x1080 with no page scroll or stray scroll bar
+validate_named_queries.py	Rename route: a query, or a folder with one in it, onto an inherited name nobody confirmed is a 409 naming it, and nothing moves
 validate_named_queries.py	Save query: a row limit beyond 2^53 is written digit for digit, and stays so when only the description is edited
 validate_named_queries.py	Save query: a settings write refused after the SQL landed says so and leaves only the SQL saved
 validate_named_queries.py	Save query: clearing the description of the project's own query clears it on the gateway
@@ -635,10 +668,13 @@ validate_tag_editor.py	...and no OPC fields
 validate_tag_editor.py	...and nothing of mine was written yet
 validate_tag_editor.py	...and nothing was changed
 validate_tag_editor.py	...and nothing was written
+validate_tag_editor.py	...and one that fits what the parameter gives, 3000000000 in an Int8 and 4.7 in a Float8 included, is saved as it is
 validate_tag_editor.py	...and removes them all
 validate_tag_editor.py	...and saving makes the gateway agree
 validate_tag_editor.py	...and saving reverts the override on the gateway (deadband gone from local, resolved 0.5)
+validate_tag_editor.py	...and that message is shown whole at 1366x640 and 1920x1080 with no page scroll or stray scroll bar
 validate_tag_editor.py	...and the console component itself fills that body
+validate_tag_editor.py	...and the corrected value then saves with no conflict
 validate_tag_editor.py	...and the cut is used up by its paste
 validate_tag_editor.py	...and the definition's members survived the save
 validate_tag_editor.py	...and the instance inherits the new parameter
@@ -659,6 +695,7 @@ validate_tag_editor.py	...while every read route (incl. edit, export, model) sti
 validate_tag_editor.py	3000000000 and 4.7 typed as an Int4's value are refused, saying what fits, and saving leaves the value it had
 validate_tag_editor.py	3000000000 typed on the JSON tab for a whole-number property is refused on saving, naming the property and the range, and the tag on the gateway is unchanged
 validate_tag_editor.py	4.7 typed in the Value box of a tag whose data type is bound to a UDT parameter is saved as typed, with no error
+validate_tag_editor.py	40000 typed in the Value box of an instance's member, its data type bound to a parameter that says Int2, is refused with Int2's range, and the box keeps it
 validate_tag_editor.py	Add alarm adds one and selects it
 validate_tag_editor.py	ArrowDown moves the selection down the rows
 validate_tag_editor.py	ArrowLeft on a child moves back to the parent
@@ -738,6 +775,7 @@ validate_tag_editor.py	a UDT definition (parameter, member, alarm) survives XML 
 validate_tag_editor.py	a UDT definition shows a Parameters section with its existing parameter
 validate_tag_editor.py	a UDT parameter of type Double is shown as Double with a note that the gateway treats it as Integer, only the gateway's types are offered, and one picked from them is saved
 validate_tag_editor.py	a child folder row is level 2
+validate_tag_editor.py	a create and an import over an instance's members answer ok: false when the gateway stored no value, and say so
 validate_tag_editor.py	a delete whose outcome is unknown says so in the gateway's words and re-reads the tree
 validate_tag_editor.py	a folder cannot be dropped into itself or its children
 validate_tag_editor.py	a folder expands to its tags, an instance to its members, Data Types to the definitions
@@ -756,7 +794,10 @@ validate_tag_editor.py	a save of 4.7 as text to a tag whose data type is bound t
 validate_tag_editor.py	a save of a UDT definition nobody else touched answers with the tag's signature
 validate_tag_editor.py	a save of a UDT instance nobody else touched answers with the tag's signature
 validate_tag_editor.py	a save of a folder nobody else touched answers with the tag's signature
+validate_tag_editor.py	a save of a number an instance's member cannot hold, its data type bound to a UDT parameter, is a 400 naming the range of the type the parameter gives, and leaves the member
+validate_tag_editor.py	a save of an instance whose changed parameter makes the gateway drop a member's value says so, and is not called a success
 validate_tag_editor.py	a save of an instance's member nobody else touched answers with the tag's signature
+validate_tag_editor.py	a save that changes the binding as well, so the type is not known before it, is not called a success when the gateway keeps another value: it says which
 validate_tag_editor.py	a save the gateway could not read back says it was saved and why it could not
 validate_tag_editor.py	a save whose outcome is unknown says so in the gateway's words
 validate_tag_editor.py	a save, a write, a create and an import of 4.7 and 3000000000 sent as text to an Int4 are a 400 saying what fits, and leave its value
@@ -766,8 +807,10 @@ validate_tag_editor.py	a second tag opens in the left pane
 validate_tag_editor.py	a tag rename asked for while a save is under way waits for it: the edit is on the renamed tag and the old one does not come back
 validate_tag_editor.py	a tag rename that lands only after the page reported no answer is followed by the next save, which writes the new path and brings nothing back
 validate_tag_editor.py	a tag with no alarms says so
+validate_tag_editor.py	a value the gateway did not keep is said on the page, not called saved, and what was typed stays in the tab
 validate_tag_editor.py	a write and a save of 3000000000 and of 4.7 to an Int4 are a 400 saying what fits, and leave its value
 validate_tag_editor.py	a write and a save of a number longer than 64 bits to an Int8 are a 400 saying so, and leave its value
+validate_tag_editor.py	a write of one to such a member is refused in the same way, and leaves its value
 validate_tag_editor.py	a write to a missing tag reports not ok
 validate_tag_editor.py	a write with no value is a 400
 validate_tag_editor.py	a {kind} reached ExecAudit with its target and the admin user

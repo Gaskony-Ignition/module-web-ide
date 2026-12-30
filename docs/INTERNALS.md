@@ -217,8 +217,16 @@ then spins; the repeat is what makes a Stop reliable. It stops being sent when t
 - **A write that names a signature never creates.** With `If-Match` and nothing at the path the gateway answers 404
   (`HandlerSupport.refuseUnlessCreating`): the script or query was renamed or deleted, and writing it would bring it
   back. A create sends no signature. An inherited resource counts as being there, so a first override still works.
-  An unsigned create over one is a 409: the page had not seen it. So is any write over one the parent marks
-  `overridable: false`, because the platform takes the copy and goes on using the parent's (`notOverridable`).
+  An unsigned create over one is a 409: the page had not seen it.
+- **Nothing overrides an inherited resource unasked.** A rename or an import onto its name is refused until the request
+  names that path in `override` (`HandlerSupport.unconfirmedOverride`); the page asks and sends it again
+  (`OverrideDialog`). Every write over one the parent marks `overridable: false` is a 409 with `locked: true`, because the
+  platform takes the copy and goes on using the parent's (`refuseIfLocked`). That holds for a copy the project already
+  had, and comes before the signature check: the page has read the parent's signature, so a conflict would be the wrong
+  reason. The page shows a `locked` refusal as it is and does not merge.
+- **A tag's bound data type is read from the running tag** (its `DataType` property), which has every parameter filled in,
+  also through nested instances. Where that cannot answer, the write is compared with what was stored
+  (`TagRouteHandler.valuesNotKept`), since the platform answers Good and stores null.
 - **Each browser window keeps its own drafts and clears only those** (`workspace/drafts.ts`). A page load is a new window
   with a new id, which is part of the key. The drafts of a window that is gone wait in the Restore bar until a tab holds
   their text or the user discards them. Which windows are open is asked on a BroadcastChannel (it works over plain HTTP,

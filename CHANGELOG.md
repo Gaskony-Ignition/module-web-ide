@@ -4,7 +4,7 @@ All notable changes to this module (Script IDE until 1.28.0). Format follows [Ke
 
 ## [2.1.2] — 2026-12-30
 
-Numbers a tag cannot hold (GAS-650).
+Numbers a tag cannot hold, and overriding what a project inherits (GAS-650).
 
 - A number too large for a whole-number tag property, or a fraction, was stored as another number without a word when it
   came from the JSON tab or over REST: 3000000000 for `historyMaxAge` was kept as -1294967296. The gateway now refuses it
@@ -27,9 +27,29 @@ Numbers a tag cannot hold (GAS-650).
 - Reset kept the text a field had refused when the override held the same value as what it overrides, such as an instance's
   5 over the definition's 5. The field now shows the value it goes back to. This covers a tag's properties, its alarms
   and its UDT parameters (GAS-650).
-- Not changed: a value for a data type bound to a UDT parameter is not checked, because the type is not known on a save.
-  The definition keeps text as typed, and each instance reads it in its own way: "4.7" is 5 in an Int4 instance, and
-  "3000000000" is 0. On an instance's member the gateway stores 4.7 as 5, and 3000000000 as no value (GAS-650).
+- On a UDT instance's member whose data type is bound to a parameter, a number the type cannot hold was answered with a
+  success and stored as no value: 3000000000 for an Int4. The gateway now reads what the parameter gives that instance
+  and refuses the number, naming the range, on a save and on a write. So a fraction such as 4.7 is refused there too,
+  where it was stored as 5. On the UDT definition's own member the value is still kept as typed, because each instance
+  reads it in its own way (GAS-650).
+- Where the type cannot be known before the write, the gateway now compares what was stored with what was sent. A save, a
+  create or a JSON import that left no value, or a save that left another number, is not called a success any more: the
+  message says what was not kept. The same goes for a changed UDT parameter that makes a member's value no longer fit
+  (GAS-650).
+
+Overriding what a project inherits (GAS-650).
+
+- Renaming a script, renaming or moving a named query or its folder, or importing a script, onto a name inherited from a
+  parent project overrode the inherited one without a word. The page now asks first and names what would be overridden;
+  Cancel changes nothing. The gateway itself refuses such a rename or import unless the request confirms each name.
+- A tab holding the project's own copy, left open while the parent set `overridable: false`, said "Saved" while the gateway
+  went on using the parent's copy. The save is now refused and says so, for a script, a named query, their settings and a
+  Web Dev endpoint's settings, and for an import over such a copy. What was typed stays in the tab.
+- **Override** is no longer offered on a script or named query whose parent does not allow it: the tab and the tree say why.
+  The same goes for adding a method to such a Web Dev endpoint, and for ticking such a script in the Import dialog.
+- **Create it again** on a Web Dev method, when the parent had since gained that endpoint without the method, ended in
+  "Re-reading it also failed: No such data key". It now says to add the method from the Web Dev tree and then save, and
+  that save writes the kept text without asking.
 
 ## [2.1.1] — 2026-12-29
 
