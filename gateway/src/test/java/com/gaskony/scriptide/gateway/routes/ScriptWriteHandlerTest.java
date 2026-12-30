@@ -147,15 +147,15 @@ class ScriptWriteHandlerTest {
             .contains("'" + HandlerSupport.decodePath(path).getPath() + "'", "inherited", "Refresh");
     }
 
-    /** An inherited event script the page did not know of: it sends the key and an empty signature. */
-    private Object keyedCreateOver(String type, String key, String parentKey, String parentSource)
+    /** An inherited script the page did not know of: it sends the key and an empty signature. */
+    private Object keyedCreateOver(String path, String key, String parentKey, String parentSource)
             throws IOException {
         Resource parent = Mockito.spy(Resource.newBuilder()
-            .setResourceCollectionName("Parent").setResourcePath(HandlerSupport.decodePath("ignition/" + type))
+            .setResourceCollectionName("Parent").setResourcePath(HandlerSupport.decodePath(path))
             .putData(parentKey, parentSource).build());
         Mockito.doReturn(signature("parent")).when(parent).getResourceSignature();
         when(collection.getResource(any(ResourcePath.class))).thenReturn(Optional.of(parent));
-        when(req.getParameter("path")).thenReturn("ignition/" + type);
+        when(req.getParameter("path")).thenReturn(path);
         when(req.readBody()).thenReturn("{\"source\":\"x = 1\\n\",\"key\":\"" + key + "\"}");
         return write("");
     }
@@ -164,7 +164,7 @@ class ScriptWriteHandlerTest {
     @CsvSource({"startup, onStartup.py", "shutdown, onShutdown.py", "update, onUpdate.py"})
     @DisplayName("a keyed create is refused when the inherited resource already holds that script")
     void keyedCreateOverAnInheritedScriptIs409(String type, String key) throws IOException, PushException {
-        Object body = keyedCreateOver(type, key, key, "x = 0\n");
+        Object body = keyedCreateOver("ignition/" + type, key, key, "x = 0\n");
 
         verify(resp).setStatus(HttpServletResponse.SC_CONFLICT);
         verify(projectManager, never()).push(any(PushOperation.class));
@@ -176,9 +176,20 @@ class ScriptWriteHandlerTest {
     @DisplayName("a keyed first script for an inherited Startup that holds none is still a create")
     void keyedCreateOverAnInheritedStartupWithNoScriptCreates(String parentKey, String parentSource)
             throws IOException, PushException {
-        keyedCreateOver("startup", "onStartup.py", parentKey, parentSource);
+        keyedCreateOver("ignition/startup", "onStartup.py", parentKey, parentSource);
 
         verify(projectManager).push(any(PushOperation.class));
+    }
+
+    @Test
+    @DisplayName("Create it again on doPost.py is refused when the parent has since gained that endpoint with only doGet.py")
+    void keyedCreateOverAnInheritedEndpointWithoutThatMethodIs409() throws IOException, PushException {
+        Object body = keyedCreateOver("com.inductiveautomation.webdev/resources/page", "doPost.py", "doGet.py",
+            "def doGet(request, session):\n\tpass");
+
+        verify(resp).setStatus(HttpServletResponse.SC_CONFLICT);
+        verify(projectManager, never()).push(any(PushOperation.class));
+        assertThat(((JsonObject) body).get("error").getAsString()).contains("'page'", "inherited", "Refresh");
     }
 
     @Test

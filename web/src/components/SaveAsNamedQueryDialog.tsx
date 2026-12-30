@@ -9,14 +9,13 @@
  * land in the SAME write as the SQL, not a follow-up settings write against
  * the signature the create returned.
  *
- * `POST …/content/:path` with no `If-Match` would silently OVERRIDE an
- * inherited query rather than refuse, which is why this dialog checks the
- * listing itself first, rather than leaning on the 428 the server would
- * otherwise answer for a query this project already owns. The same listing
- * also catches a FOLDER/query overlap a bare "does this exact path already
- * exist" check would miss: saving over an existing folder's own path, or
- * under/over a path an existing query already occupies (a query cannot also
- * be a folder, in either direction).
+ * The server refuses a `POST …/content/:path` with no `If-Match` over a name
+ * that is taken: 428 for a query this project owns, 409 for an inherited one.
+ * This dialog checks the listing first, so the name is refused before anything
+ * is sent. The same listing also catches a FOLDER/query overlap a bare "does
+ * this exact path already exist" check would miss: saving over an existing
+ * folder's own path, or under/over a path an existing query already occupies
+ * (a query cannot also be a folder, in either direction).
  *
  * Reuses `NewScriptDialog.css` exactly as `NamedQueryDialog` does — a second
  * dialog shell a few pixels different reads as a second application.

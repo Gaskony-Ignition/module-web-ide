@@ -605,9 +605,11 @@ public final class ScriptResourceRouteHandler {
         if (existingOpt.isEmpty()) {
             Optional<Resource> inheritedOpt =
                 projectManager.find(project).flatMap(c -> c.getResource(resourcePath));
-            // The New dialog sends neither a signature nor a key. A Startup, Shutdown or Update draft
-            // sends its key: the inherited resource may be there and hold no script, and then it is a create.
-            boolean taken = inheritedOpt.isPresent() && (body.key == null || body.key.isBlank()
+            // With no signature, an inherited resource means the name is taken. Not for a Startup, Shutdown
+            // or Update draft, which sends its key: the inherited resource may be there and hold no script,
+            // and then it is a create.
+            boolean taken = inheritedOpt.isPresent() && (!resourcePath.isResourceTypeFolder()
+                || body.key == null || body.key.isBlank()
                 || !java.util.Objects.requireNonNullElse(
                     bodyTextOf(inheritedOpt.get(), resourcePath, body.key), "").isEmpty());
             Object refused = HandlerSupport.refuseUnlessCreating(resp, expected, inheritedOpt, taken,

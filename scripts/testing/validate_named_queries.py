@@ -385,8 +385,8 @@ def run(page, csrf):
 def over_inherited(page, csrf):
     """Writes over a query Template inherits from Other: what an override keeps of the parent's, one the parent does
     not let be overridden, and a name inherited since the page read its list. Needs the inheritance on."""
-    fields = {"Kept": {"documentation": "the parent's notes"}, "Locked": {"overridable": False},
-              "LockedToo": {"overridable": False}}
+    fields = {"Kept": {"documentation": "the parent's notes"}, "Cleared": {"documentation": "the parent's notes"},
+              "Locked": {"overridable": False}, "LockedToo": {"overridable": False}}
     settings = {"database": DATASOURCE, "cacheEnabled": True, "cacheAmount": 7, "cacheUnit": "MIN",
                 "parameters": [{"type": "Parameter", "identifier": "a", "sqlType": "Int4"}]}
 
@@ -439,6 +439,20 @@ def over_inherited(page, csrf):
     record("Override: saving the SQL keeps the parent's description and settings in Template's copy",
            held.get("documentation") == "the parent's notes" and held.get("attributes") == parents["attributes"],
            [held.get("documentation"), held.get("attributes") == parents["attributes"]])
+
+    # One Ctrl+S, two writes: the SQL creates the copy with the parent's description, the settings clear it.
+    override("Cleared")
+    set_sql(page, "SELECT 'child' AS who")
+    page.get_by_role("tab", name="Settings").click()
+    page.get_by_label("Description").fill("")
+    with page.expect_response(lambda r: r.request.method == "POST" and "/api/named-queries/settings/" in r.url) as sent:
+        page.keyboard.press("Control+s")
+    page.locator(".workspace-notice", has_text="Saved Cleared.").wait_for()
+    texts = [(disk_json(f"{base}/{ROOT}/Cleared/resource.json") or {}).get("documentation") or ""
+             for base in (NQ_DIR, OTHER_NQ_DIR)]
+    record("Override: editing the SQL and clearing the description in one Ctrl+S clears it in Template's copy, not the parent's",  # noqa: E501 - one literal, read by check_inventory.py
+           sent.value.status == 200 and disk_read(f"{NQ_DIR}/{ROOT}/Cleared/query.sql") == "SELECT 'child' AS who"
+           and texts == ["", "the parent's notes"], [sent.value.status, texts])
 
     override("Locked")
     set_sql(page, "SELECT 'child' AS who")
@@ -737,6 +751,9 @@ def big_row_limit(page, csrf):
     kept = edit(lambda: page.get_by_label("Description").fill("beside it"))
     record("Save query: a row limit beyond 2^53 is written digit for digit, and stays so when only the description is edited",
            typed[0] == 9007199254740993 and kept == (9007199254740993, "beside it"), [typed, kept])
+    cleared = edit(lambda: page.get_by_label("Description").fill(""))
+    record("Save query: clearing the description of the project's own query clears it on the gateway",
+           kept[1] == "beside it" and not cleared[1], [kept[1], cleared[1]])
 
 
 if __name__ == "__main__":
