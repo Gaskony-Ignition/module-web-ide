@@ -262,3 +262,14 @@ describe('WebDevTree keyboard and menu', () => {
     expect(screen.getByRole('menuitem', { name: 'Rename…' }).getAttribute('title')).toMatch(/cannot be renamed/);
   });
 });
+
+it('offers no new method on an endpoint its parent does not let be overridden, and says why', () => {
+  const onAddMethod = vi.fn();
+  show([{ ...LIB, origin: 'inherited', owner: 'Base', overridable: false }], { onAddMethod });
+  if (!screen.queryByText('doPost')) fireEvent.click(screen.getByText('lib'));
+
+  const add = screen.getByTitle('doPost cannot be added to lib: Base does not allow it to be overridden');
+  expect(add).toBeDisabled();
+  fireEvent.click(add);
+  expect(onAddMethod).not.toHaveBeenCalled();
+});

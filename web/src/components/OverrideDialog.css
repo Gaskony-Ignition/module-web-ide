@@ -1,0 +1,14 @@
+/* The names a folder move or an import would override. The list scrolls, so the two answers stay in view. */
+.override-list {
+  max-height: 180px;
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  overflow-y: auto;
+  list-style: none;
+  border: var(--rule-width) solid var(--border-light);
+  border-radius: var(--radius);
+  background: var(--bg-primary);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}

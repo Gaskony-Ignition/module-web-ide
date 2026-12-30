@@ -18,7 +18,9 @@ import org.slf4j.LoggerFactory;
 
 import java.math.BigDecimal;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
@@ -148,19 +150,84 @@ final class HandlerSupport {
             return error(resp, HttpServletResponse.SC_CONFLICT, "This " + noun
                 + " changed on the gateway since you opened it (concurrent edit)");
         }
-        return notOverridable(merged, path)
-            .map(why -> error(resp, HttpServletResponse.SC_CONFLICT, why)).orElse(null);
+        return null;
     }
 
     /**
-     * Why this project cannot have its own copy of an inherited resource, or empty when it can.
+     * Why this project cannot have its own copy of a resource, or empty when it can.
      *
-     * <p>The platform takes the push of such a copy and then goes on using the parent's.</p>
+     * <p>The platform takes the push of such a copy and then goes on using the parent's. It does so for a copy
+     * the project already has, too, once the parent sets {@code overridable: false}: {@code merged} is then the
+     * parent's. A project's own resource can carry the flag as well, for its children; that one it may write.</p>
+     *
+     * @param merged what the gateway uses in {@code project}
      */
-    static Optional<String> notOverridable(Optional<Resource> inherited, ResourcePath path) {
-        return inherited.filter(resource -> !resource.isOverridable())
+    static Optional<String> notOverridable(Optional<Resource> merged, ResourcePath path, String project) {
+        return merged.filter(resource -> isLocked(resource, project))
             .map(resource -> "The parent project does not allow '" + nameOf(path)
                 + "' to be overridden, so nothing was written");
+    }
+
+    /** Whether what the gateway uses in {@code project} is a parent's copy that the project may not override. */
+    static boolean isLocked(Resource merged, String project) {
+        return !merged.isOverridable() && !project.equals(merged.getDefiningCollectionName());
+    }
+
+    /**
+     * A 409 when the parent does not let the resource be overridden, or null. For every write, and before the
+     * signature is judged: the one a page read is the parent's, so a conflict would be the wrong reason.
+     *
+     * @param held the project has a copy of its own, which the gateway does not use
+     */
+    static JsonObject refuseIfLocked(HttpServletResponse resp, Optional<Resource> merged, ResourcePath path,
+                                     String project, boolean held) {
+        return notOverridable(merged, path, project).map(why -> {
+            JsonObject body = error(resp, HttpServletResponse.SC_CONFLICT, held
+                ? why + ". The gateway uses the parent's copy, not the one in " + project : why);
+            body.addProperty("locked", true);
+            return body;
+        }).orElse(null);
+    }
+
+    /**
+     * The inherited resource that a rename or an import to a name this project does not hold would override, if
+     * nobody has confirmed it. One with no files is a folder: there is nothing in it to replace.
+     *
+     * @param confirmed the paths the caller has said may be overridden, as {@code wirePath} is written; may be null
+     */
+    static Optional<Resource> unconfirmedOverride(Optional<Resource> merged, String wirePath,
+                                                  Collection<String> confirmed) {
+        return merged.filter(resource -> !resource.getDataKeys().isEmpty()
+            && (confirmed == null || !confirmed.contains(wirePath)));
+    }
+
+    /** Why such a rename or import is refused. */
+    static String overrideQuestion(ResourcePath path, Resource inherited, String project) {
+        return "'" + nameOf(path) + "' already exists in " + project + ", inherited from "
+            + inherited.getDefiningCollectionName() + ", so nothing was written. Confirm the override to replace it "
+            + "in " + project;
+    }
+
+    /**
+     * The 409 for a rename nobody has confirmed: {@code overrides} lists each inherited resource it would override
+     * and its project. The same request with those paths in {@code override} goes through.
+     *
+     * @param unconfirmed by wire path; not empty
+     */
+    static JsonObject askToOverride(HttpServletResponse resp, Map<String, Resource> unconfirmed, String project) {
+        JsonArray overrides = new JsonArray();
+        unconfirmed.forEach((path, inherited) -> {
+            JsonObject row = new JsonObject();
+            row.addProperty("path", path);
+            row.addProperty("owner", inherited.getDefiningCollectionName());
+            overrides.add(row);
+        });
+        Resource first = unconfirmed.values().iterator().next();
+        JsonObject body = error(resp, HttpServletResponse.SC_CONFLICT,
+            overrideQuestion(first.getResourcePath(), first, project)
+                + (unconfirmed.size() > 1 ? " (" + (unconfirmed.size() - 1) + " more like it)" : ""));
+        body.add("overrides", overrides);
+        return body;
     }
 
     /** The path under the type, or the type itself for a Startup, Shutdown or Update script. */

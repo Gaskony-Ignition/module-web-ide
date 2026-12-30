@@ -19,6 +19,10 @@ export interface ImportEntry {
   importable: boolean;
   /** True when this project already has it, so the client can say "replace". */
   exists: boolean;
+  /** The parent project whose copy it would override, when this project has none of its own. */
+  inheritedFrom?: string;
+  /** The parent project that does not allow this one its own copy, so it cannot be imported. */
+  lockedBy?: string;
   /** Data files beside the resource.json, e.g. `code.py`. */
   files: string[];
   bytes: number;
@@ -120,14 +124,16 @@ export async function inspectImport(
   return (await response.json()) as ImportInspection;
 }
 
-/** Write the selected resources from the archive. */
+/** Write the selected resources from the archive. `overrides`: those the user has said may override an inherited one. */
 export async function applyImport(
   project: string,
   paths: string[],
   file: Blob,
-  csrfToken?: string
+  csrfToken?: string,
+  overrides: string[] = []
 ): Promise<ImportOutcome> {
-  const response = await fetch(withPaths('/api/scripts/import', project, paths), {
+  const confirmed = overrides.map((path) => `&override=${encodeURIComponent(path)}`).join('');
+  const response = await fetch(withPaths('/api/scripts/import', project, paths) + confirmed, {
     method: 'POST',
     credentials: 'include',
     headers: {

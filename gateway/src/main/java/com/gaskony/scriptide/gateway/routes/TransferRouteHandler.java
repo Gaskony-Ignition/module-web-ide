@@ -331,8 +331,9 @@ public final class TransferRouteHandler {
      *
      * <p>Every entry comes back with what the client needs to render the choice
      * the Designer does not offer: whether this project already has it
-     * ({@code exists}), and whether this module will write it at all
-     * ({@code importable}).</p>
+     * ({@code exists}), the parent project whose copy it would override
+     * ({@code inheritedFrom}) or that does not allow it ({@code lockedBy}), and
+     * whether this module will write it at all ({@code importable}).</p>
      */
     public Object inspect(RequestContext req, HttpServletResponse resp) throws IOException {
         String project = req.getParameter("project");
@@ -375,8 +376,17 @@ public final class TransferRouteHandler {
             JsonObject row = new JsonObject();
             row.addProperty("path", path);
             row.addProperty("importable", isImportable(path));
-            row.addProperty("exists", projectManager
-                .getResource(project, HandlerSupport.decodePath(path)).isPresent());
+            ResourcePath resourcePath = HandlerSupport.decodePath(path);
+            boolean exists = projectManager.getResource(project, resourcePath).isPresent();
+            row.addProperty("exists", exists);
+            // What an import of it would override, and whether the parent lets it.
+            projectManager.find(project).flatMap(c -> c.getResource(resourcePath)).ifPresent(merged -> {
+                if (HandlerSupport.isLocked(merged, project)) {
+                    row.addProperty("lockedBy", merged.getDefiningCollectionName());
+                } else if (!exists && !merged.getDataKeys().isEmpty()) {
+                    row.addProperty("inheritedFrom", merged.getDefiningCollectionName());
+                }
+            });
             JsonArray files = new JsonArray();
             int bytes = 0;
             for (Map.Entry<String, byte[]> file : item.getValue().entrySet()) {
@@ -405,6 +415,10 @@ public final class TransferRouteHandler {
      * good writes, and the user has no way to tell which one was bad. Each
      * resource is reported individually and the response says what happened to
      * every one.</p>
+     *
+     * <p>{@code override=<path>}, repeated like {@code path}, confirms that a
+     * resource may override the one the project inherits. Without it that
+     * resource is not written, and its row says why.</p>
      */
     public Object apply(RequestContext req, HttpServletResponse resp) throws IOException {
         String project = req.getParameter("project");
@@ -430,6 +444,8 @@ public final class TransferRouteHandler {
                 "Select at least one resource to import");
         }
         Set<String> wanted = new LinkedHashSet<>(List.of(selected));
+        String[] override = req.getRequest().getParameterValues("override");
+        Set<String> confirmed = override == null ? Set.of() : new LinkedHashSet<>(List.of(override));
 
         Archive archive;
         try {
@@ -457,7 +473,7 @@ public final class TransferRouteHandler {
                 continue;
             }
             try {
-                boolean replaced = writeResource(project, path, files, req);
+                boolean replaced = writeResource(project, path, files, confirmed, req);
                 row.addProperty("status", replaced ? "replaced" : "created");
                 written++;
             } catch (TransferFailed e) {
@@ -476,16 +492,21 @@ public final class TransferRouteHandler {
 
     /** @return true when an existing resource was replaced rather than created. */
     private boolean writeResource(String project, String path, Map<String, byte[]> files,
-                                  RequestContext req) throws TransferFailed {
+                                  Set<String> confirmed, RequestContext req) throws TransferFailed {
         ResourcePath resourcePath = HandlerSupport.decodePath(path);
         JsonObject manifest = manifestOf(files);
 
         Optional<Resource> existingOpt = projectManager.getResource(project, resourcePath);
+        Optional<Resource> merged = projectManager.find(project).flatMap(c -> c.getResource(resourcePath));
+        Optional<String> locked = HandlerSupport.notOverridable(merged, resourcePath, project);
+        if (locked.isPresent()) {
+            throw new TransferFailed(locked.get());
+        }
         if (existingOpt.isEmpty()) {
-            Optional<String> locked = HandlerSupport.notOverridable(
-                projectManager.find(project).flatMap(c -> c.getResource(resourcePath)), resourcePath);
-            if (locked.isPresent()) {
-                throw new TransferFailed(locked.get());
+            Optional<Resource> unconfirmed = HandlerSupport.unconfirmedOverride(merged, path, confirmed);
+            if (unconfirmed.isPresent()) {
+                throw new TransferFailed(
+                    HandlerSupport.overrideQuestion(resourcePath, unconfirmed.get(), project));
             }
         }
         ResourceBuilder builder = existingOpt.isPresent()

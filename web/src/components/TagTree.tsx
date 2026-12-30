@@ -395,12 +395,14 @@ export default function TagTree({
 
   /** Run a write, report it, and re-read. A refused result is an error, not a success. */
   const mutate = useCallback(async (
-    label: string, write: () => Promise<{ ok: boolean; results: string[] }>, done?: string
+    label: string, write: () => Promise<TagMutationResult>, done?: string
   ): Promise<boolean> => {
     try {
       const result = await write();
       if (!result.ok) {
-        noticeRef.current('error', `${label} refused: ${result.results.map(qualityCode).join(', ')}`);
+        noticeRef.current('error', result.notKept
+          ? `${label}: ${result.results.filter((each) => each !== 'Good').join('. ')}`
+          : `${label} refused: ${result.results.map(qualityCode).join(', ')}`);
         await refreshAll();
         return false;
       }

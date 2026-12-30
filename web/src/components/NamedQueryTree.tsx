@@ -23,6 +23,7 @@ import { useTreeModel, type TreeRowActions } from './treeModel';
 import { useStickySet } from '../workspace/viewState';
 import type { NamedQueryEntry } from '../api/namedQueries';
 import { QUERY_TYPE_LABELS } from '../api/namedQueries';
+import { overrideRefused } from '../api/scripts';
 import { IconDatabase, IconFolder, IconPlus, IconRevert, IconTrash } from './Icons';
 import { Chevron } from './Chevron';
 import './FileTree.css';
@@ -188,7 +189,8 @@ export default function NamedQueryTree({
       heading: entry.name,
       create: onCreate,
       rename: mutable && onRename ? () => onRename(entry) : undefined,
-      renameWhy: mutable ? 'Needs the Administrator role' : 'Inherited from a parent project: override it to change it',
+      renameWhy: mutable ? 'Needs the Administrator role'
+        : `Inherited from a parent project: ${overrideRefused(entry) ?? 'override it to change it'}`,
       remove: mutable && onDelete ? () => onDelete(entry) : undefined,
       removeLabel: entry.origin === 'override' ? 'Discard override' : 'Delete',
       removeWhy: mutable ? 'Needs the Administrator role' : 'Inherited from a parent project: nothing here to delete',
@@ -418,7 +420,7 @@ function QueryRow({
 
 function originTitle(entry: NamedQueryEntry): string {
   return entry.origin === 'inherited'
-    ? `Inherited from ${entry.owner}. Read-only until you override it.`
+    ? `Inherited from ${entry.owner}. ${overrideRefused(entry) ?? 'Read-only until you override it'}.`
     : `Overrides the copy inherited from ${entry.inheritedFrom ?? entry.owner}. Discarding the override returns to it.`;
 }
 

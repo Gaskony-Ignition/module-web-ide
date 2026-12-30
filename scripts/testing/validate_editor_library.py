@@ -9,6 +9,7 @@ and a script, a timer and a Web Dev endpoint in EdParent/EdChild, a scratch pare
 gateway's projects folder when they are missing).
 """
 import json
+import os
 import re
 import sys
 import time
@@ -19,6 +20,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 from editor_common import *  # noqa: E402,F401,F403
+from scroll_audit import at_each_size, in_view  # noqa: E402
 from playwright.sync_api import sync_playwright  # noqa: E402
 
 PKG = f"edlib{int(time.time()) % 100000}"   # fresh per run: save history outlives the files
@@ -31,6 +33,8 @@ INH_TIMER = "ignition/timer/EdInhTick"   # a parent timer, overridden in EdChild
 WD = "com.inductiveautomation.webdev/resources"
 INH_WD = "edinh_guarded"   # a parent Web Dev endpoint (sign-in required, two verbs), overridden in EdChild
 INH_PAGE = "edinh_page"    # a parent Web Dev text resource, overridden in EdChild
+INH_AGAIN = "edinh_again"  # a Web Dev endpoint deleted from EdChild that EdParent then gains
+INH_FIXED = "edinh_fixed"  # a parent Web Dev endpoint that says overridable: false
 TREE = "nav[aria-label='Scripting']"
 
 
@@ -39,7 +43,7 @@ def cleanup(page):
         sh(f"rm -rf {PROJECTS_DIR}/{project}/{LIB}edlib* {PROJECTS_DIR}/{project}/{LIB}edinh "
            f"{PROJECTS_DIR}/{project}/ignition/startup {PROJECTS_DIR}/{project}/ignition/timer "
            f"{PROJECTS_DIR}/{project}/{LIB}edx {PROJECTS_DIR}/{project}/{LIB}edtree {PROJECTS_DIR}/{project}/{LIB}edpick "
-           f"{PROJECTS_DIR}/{project}/{WD}/{INH_WD} {PROJECTS_DIR}/{project}/{WD}/{INH_PAGE}")
+           + " ".join(f"{PROJECTS_DIR}/{project}/{WD}/{name}" for name in (INH_WD, INH_PAGE, INH_AGAIN, INH_FIXED)))
     run_jython(page, "system.project.requestScan()\n")
     page.wait_for_timeout(1500)
 
@@ -452,24 +456,10 @@ def t_inherit(page):
            disk_attributes(CHILD, INH_TIMER), settings)
 
     # A script whose parent says overridable: false. The gateway would take the child's copy and go on
-    # running the parent's, so the save is refused.
+    # running the parent's, so every write is refused; t_locked_by_the_parent has the saves.
     write_script(page, PARENT, LIB + "edinh/locked", "x = 'parent'")
     stamp_on_disk(page, PARENT, LIB + "edinh/locked", overridable=False)
-    open_ide(page, CHILD)
-    group_header(page, "Project Library").click()
-    page.locator(f"{TREE} button.file-tree-package", has_text="edinh").click()
-    row(page, "locked").click()
-    page.wait_for_selector(".cm-content")
-    page.get_by_role("button", name=f"Override in {CHILD}").click()
-    type_into_editor(page, "x = 'child'")
-    refused = clicked_response(page, "/api/scripts/content/", "POST",
-                               page.get_by_role("button", name="Save script").click)
-    wait_for(lambda: page.locator(".workspace-notice").count(), "the page to say how the save went")
-    expect("inherit: saving over a script the parent does not let be overridden is refused, says so and writes nothing",
-           [refused.status, "does not allow 'edinh/locked' to be overridden" in toolbar_notice(page),
-            disk_exists(CHILD, "edinh/locked")], [409, True, False])
-
-    # The two other writes that can put a copy over it. A rename that went through would also delete the script.
+    # The two writes that can put a copy over it without opening it. A rename that went through would also delete the script.
     mover, locked = LIB + "edinh/mover", LIB + "edinh/locked"
     write_script(page, CHILD, mover, "x = 'moved'")
     moved = api(page, "POST", f"api/scripts/rename?project={CHILD}", {"path": mover, "newPath": locked},
@@ -532,6 +522,325 @@ def t_inherit(page):
             "print 'parent'" in shown, sh(f"test -e {PROJECTS_DIR}/{CHILD}/ignition/startup")[0] != 0],
            [409, True, True, True])
     page.unroute(listing_url)
+
+
+def open_library(page, project=CHILD, package="edinh"):
+    open_ide(page, project)
+    if group_header(page, "Project Library").get_attribute("aria-expanded") != "true":
+        group_header(page, "Project Library").click()
+    pkg = page.locator(f"{TREE} button.file-tree-package", has_text=package)
+    if pkg.get_attribute("aria-expanded") != "true":
+        pkg.click()
+
+
+def open_script(page, leaf, path):
+    row(page, leaf).click()
+    page.wait_for_selector(f".cm-content[aria-label='Code editor: {path}']")
+
+
+def lock_in_parent(page, path):
+    """The parent says overridable: false, in its resource.json, scanned in."""
+    stamp_on_disk(page, PARENT, path, overridable=False)
+
+
+def child_source(page, path):
+    """What the gateway uses in the child project, read through its content route."""
+    return api(page, "GET", script_route(path, CHILD))["text"]
+
+
+def script_zip(page, project, *paths):
+    """The module's own export of these scripts, as bytes."""
+    query = "".join(f"&path={enc(p)}" for p in paths)
+    return bytes(page.evaluate(
+        "async (url) => Array.from(new Uint8Array(await (await fetch(url, {credentials: 'include'})).arrayBuffer()))",
+        f"{SPA}api/scripts/export?project={project}{query}"))
+
+
+def import_route(page, project, archive, paths, override=()):
+    """POST /api/scripts/import, and the row it answers for each path."""
+    query = "".join(f"&path={enc(p)}" for p in paths) + "".join(f"&override={enc(p)}" for p in override)
+    answer = page.evaluate(
+        """async ([session, url, bytes]) => {
+          const csrf = (await (await fetch(session, {credentials: 'include'})).json()).csrfToken;
+          const r = await fetch(url, {method: 'POST', credentials: 'include', headers: {'X-CSRF-Token': csrf},
+                                      body: new Uint8Array(bytes)});
+          return await r.json();
+        }""", [f"{SPA}api/auth/session", f"{SPA}api/scripts/import?project={project}{query}", list(archive)])
+    return {r["path"]: r for r in answer["results"]}
+
+
+def fits(page, dialog, buttons, allowed=()):
+    """At each size: no scroll fault, and every one of the dialog's buttons whole and on screen."""
+    seen = at_each_size(page, lambda: [in_view(dialog)] + [
+        in_view(dialog.get_by_role("button", name=name, exact=True)) for name in buttons], allowed)
+    return [seen, all(not faults and all(shown) for faults, shown in seen.values())]
+
+
+def t_take_an_inherited_name(page):
+    """A rename or an import onto a name the parent has: the route refuses until it is confirmed, and the page asks."""
+    taken, other, mover = LIB + "edinh/taken", LIB + "edinh/other", LIB + "edinh/mover"
+    for path in (taken, other):
+        write_script(page, PARENT, path, "x = 'parent'")
+    write_script(page, CHILD, mover, "x = 'moved'")
+
+    def held():
+        """[the mover's file, the child's own copy at the name, the parent's, what the child uses there]"""
+        return [read_disk(CHILD, "edinh/mover"), read_disk(CHILD, "edinh/taken"), read_disk(PARENT, "edinh/taken"),
+                child_source(page, taken)]
+
+    untouched = ["x = 'moved'", None, "x = 'parent'", "x = 'parent'"]
+    refused = api(page, "POST", f"api/scripts/rename?project={CHILD}", {"path": mover, "newPath": taken},
+                  {"If-Match": signature_of(page, CHILD, mover)})
+    elsewhere = api(page, "POST", f"api/scripts/rename?project={CHILD}",
+                    {"path": mover, "newPath": taken, "override": [other]}, {"If-Match": signature_of(page, CHILD, mover)})
+    expect("rename route: a script onto an inherited name nobody confirmed is a 409 naming it and its project, and moves nothing",
+           [refused["status"], (refused["json"] or {}).get("overrides"), elsewhere["status"], held()],
+           [409, [{"path": taken, "owner": PARENT}], 409, untouched])
+
+    open_library(page)
+    open_script(page, "mover", mover)
+    doc_menu(page, "Rename")
+    rename = page.get_by_role("dialog", name="Rename mover")
+    rename.get_by_role("textbox").fill("taken")
+    clicked_response(page, "/api/scripts/rename", "POST", rename.get_by_role("button", name="Rename", exact=True).click)
+    ask = page.get_by_role("alertdialog")
+    wait_for(lambda: ask.count() or page.locator(".workspace-notice").count(), "the page to ask or say how it went")
+    said = ask.inner_text() if ask.count() else ""
+    expect("rename: a name the parent has is asked about first, naming the script, this project and the parent",
+           [f"Override edinh.taken in {CHILD}?" in said, f"inherited from {PARENT}" in said.replace("\n", " "), held()],
+           [True, True, untouched])
+    seen, ok = fits(page, ask, ["Cancel", f"Override in {CHILD}"])
+    expect("rename: the override question fits at 1366x640 and 1920x1080 with no page scroll or stray scroll bar",
+           ok, True, "" if ok else str(seen))
+    ask.get_by_role("button", name="Cancel").click()
+    page.wait_for_timeout(700)
+    expect("rename: Cancel on that question changes nothing on the gateway, and the rename dialog is still there",
+           [ask.count(), rename.count(), held()], [0, 1, untouched])
+    rename.get_by_role("button", name="Rename", exact=True).click()
+    ask.get_by_role("button", name=f"Override in {CHILD}").click()
+    wait_for(lambda: page.locator(".workspace-notice", has_text="Renamed to taken").count(), "the page to say Renamed")
+    expect("rename: Override in <project> moves the script there, and leaves the parent's copy alone",
+           held(), [None, "x = 'moved'", "x = 'parent'", "x = 'moved'"])
+
+    # The same for an import. The zip is the module's own export of the parent's three scripts.
+    third = LIB + "edinh/nolock"
+    write_script(page, PARENT, third, "x = 'parent'")
+    lock_in_parent(page, third)
+    fresh = LIB + "edinh/fresh"
+    write_script(page, "Other", other, "x = 'imported'")
+    write_script(page, "Other", third, "x = 'imported'")
+    write_script(page, "Other", fresh, "x = 'imported'")
+    archive = script_zip(page, "Other", other, third, fresh)
+    answer = import_route(page, CHILD, archive, [other])[other]
+    expect("import route: a script over an inherited one nobody confirmed says failed, names the parent and writes nothing",
+           [answer["status"], f"inherited from {PARENT}" in answer.get("detail", ""), disk_exists(CHILD, "edinh/other"),
+            child_source(page, other)], ["failed", True, False, "x = 'parent'"])
+
+    open_library(page)
+    page.locator("input[aria-label='Choose a resource zip to import']").set_input_files(
+        files=[{"name": "inherited.zip", "mimeType": "application/zip", "buffer": archive}])
+    dialog = page.get_by_role("dialog", name="Import project resources")
+    dialog.wait_for(timeout=15000)
+
+    def listed(name):
+        line = dialog.locator(".import-row").filter(has=page.locator(".import-name", has_text=name))
+        box = line.get_by_role("checkbox")
+        return [" ".join(line.inner_text().lower().split()), box.is_checked(), box.is_enabled()]
+
+    expect("import: the list marks the script that overrides, and one the parent locks cannot be ticked and says why",
+           [listed("edinh.other"), listed("edinh.nolock"), listed("edinh.fresh")],
+           [["edinh.other overrides", True, True],
+            [f"edinh.nolock {PARENT.lower()} does not allow it to be overridden", False, False],
+            ["edinh.fresh new", True, True]])
+    seen, ok = fits(page, dialog, ["Cancel", "Import 2"])
+    expect("import: the list with an override and a locked script fits at 1366x640 and 1920x1080 with no stray scroll bar",
+           ok, True, "" if ok else str(seen))
+    posts = []
+    page.on("request", lambda r: posts.append(r.url) if r.method == "POST" and "/api/scripts/import?" in r.url else None)
+    dialog.get_by_role("button", name="Import 2").click()
+    wait_for(lambda: ask.count() or posts, "the page to ask or send the import")
+    said = ask.inner_text() if ask.count() else ""
+    asked = [f"Override edinh.other in {CHILD}?" in said, posts[:]]
+    if ask.count():
+        ask.get_by_role("button", name="Cancel").click()
+        page.wait_for_timeout(700)
+    expect("import: a script the parent has is asked about before anything is sent, and Cancel writes nothing",
+           [asked, posts, disk_exists(CHILD, "edinh/other"), disk_exists(CHILD, "edinh/fresh")],
+           [[True, []], [], False, False])
+    dialog.get_by_role("button", name="Import 2").click()
+    ask.get_by_role("button", name=f"Override in {CHILD}").click()
+    dialog.locator(".import-report").wait_for(timeout=15000)
+    expect("import: Override in <project> writes the ticked scripts, and leaves the parent's copies alone",
+           [read_disk(CHILD, "edinh/other"), read_disk(CHILD, "edinh/fresh"), read_disk(PARENT, "edinh/other"),
+            disk_exists(CHILD, "edinh/nolock"), child_source(page, other)],
+           ["x = 'imported'", "x = 'imported'", "x = 'parent'", False, "x = 'imported'"])
+
+
+def t_locked_by_the_parent(page):
+    """overridable: false in the parent: Override is not offered, and a tab on the project's own copy cannot save."""
+    own, locked = LIB + "edinh/own", LIB + "edinh/locked"
+    write_script(page, PARENT, own, "x = 'parent'")
+    write_script(page, PARENT, locked, "x = 'parent'")
+    lock_in_parent(page, locked)
+    r = api(page, "GET", script_route(own, CHILD))
+    made = api(page, "POST", script_route(own, CHILD), {"source": "x = 'child'"}, {"If-Match": r["etag"]})
+    assert made["status"] == 200, made
+
+    open_library(page)
+    open_script(page, "locked", locked)
+    note = page.locator(".inherited-note")
+    expect("locked: Override is not offered on a script the parent locks, and the tab says why",
+           [page.get_by_role("button", name=f"Override in {CHILD}").count(), note.inner_text()],
+           [0, f"Read-only \u2014 inherited from {PARENT}, which does not allow it to be overridden"])
+    seen = at_each_size(page, lambda: in_view(note.locator(".inherited-note-text")))
+    ok = all(not faults and shown for faults, shown in seen.values())
+    expect("locked: that note is shown whole at 1366x640 and 1920x1080 with no page scroll or stray scroll bar",
+           ok, True, "" if ok else str(seen))
+    row(page, "locked").click(button="right")
+    rename = page.get_by_role("menuitem", name="Rename…")
+    expect("locked: the tree's menu greys Rename and gives the same reason, not to override it",
+           [rename.is_disabled(), rename.get_attribute("title"), row(page, "locked").locator(".badge-inherited").get_attribute("title")],
+           [True, f"Inherited from a parent project: {PARENT} does not allow it to be overridden",
+            f"Inherited from {PARENT}. {PARENT} does not allow it to be overridden."])
+    page.keyboard.press("Escape")
+
+    # The project's own copy, open while the parent stops allowing one.
+    open_script(page, "own", own)
+    signature = signature_of(page, CHILD, own)
+    lock_in_parent(page, own)
+    wait_for(lambda: child_source(page, own) == "x = 'parent'", "the gateway to use the parent's copy in the child")
+    code = page.locator(f".cm-content[aria-label='Code editor: {own}']")   # the first tab's is hidden behind it
+    code.click()
+    page.keyboard.press("Control+a")
+    page.keyboard.insert_text("x = 'typed'")
+    first = clicked_response(page, "/api/scripts/content/", "POST", page.get_by_role("button", name="Save script").click)
+    wait_for(lambda: page.locator(".workspace-notice.is-error").count() or page.locator("[role=dialog]").count(),
+             "the page to say how the save went")
+    why = f"The parent project does not allow 'edinh/own' to be overridden, so nothing was written. The gateway uses the parent's copy, not the one in {CHILD}"  # noqa: E501
+    expect("locked: saving a tab on the project's own copy, locked by the parent since, is refused, says the gateway uses "
+           "the parent's copy, and keeps the text",
+           [first.status, toolbar_notice(page), page.locator("[role=dialog]").count(), code.inner_text(),
+            read_disk(CHILD, "edinh/own"), child_source(page, own)],
+           [409, f"Could not save edinh/own: {why}", 0, "x = 'typed'", "x = 'child'", "x = 'parent'"])
+    note.wait_for(timeout=15000)
+    expect("locked: the note above that tab then says it cannot be saved, and why",
+           note.inner_text(), f"Cannot be saved \u2014 the gateway uses the copy from {PARENT}, which does not allow it to be overridden")
+    seen = at_each_size(page, lambda: [in_view(note.locator(".inherited-note-text")),
+                                       in_view(page.locator(".workspace-notice").first)])
+    ok = all(not faults and all(shown) for faults, shown in seen.values())
+    expect("locked: the refusal and that note are shown whole at 1366x640 and 1920x1080 with no stray scroll bar",
+           ok, True, "" if ok else str(seen))
+    settings = api(page, "POST", f"api/scripts/attributes/{enc(own)}?project={CHILD}", {"attributes": {"hintScope": 1}},
+                   {"If-Match": signature})
+    archive = script_zip(page, CHILD, own)
+    imported = import_route(page, CHILD, archive, [own])[own]
+    expect("locked: the settings and import routes refuse the project's own copy for the same reason, and write nothing",
+           [settings["status"], settings["json"].get("error"), imported["status"],
+            "does not allow 'edinh/own' to be overridden" in imported.get("detail", ""),
+            (disk_attributes(CHILD, own) or {}).get("hintScope")], [409, why, "failed", True, 2])
+
+    # Staged before the parent locked it: the save is what finds out.
+    staged = LIB + "edinh/staged"
+    write_script(page, PARENT, staged, "x = 'parent'")
+    open_library(page)
+    open_script(page, "staged", staged)
+    page.get_by_role("button", name=f"Override in {CHILD}").click()
+    lock_in_parent(page, staged)
+    type_into_editor(page, "x = 'child'")
+    refused = clicked_response(page, "/api/scripts/content/", "POST",
+                               page.get_by_role("button", name="Save script").click)
+    wait_for(lambda: page.locator(".workspace-notice.is-error").count() or page.locator("[role=dialog]").count(),
+             "the page to say how the save went")
+    expect("inherit: saving over a script the parent does not let be overridden is refused, says so and writes nothing",
+           [refused.status, "does not allow 'edinh/staged' to be overridden" in toolbar_notice(page),
+            disk_exists(CHILD, "edinh/staged"), editor(page).inner_text()], [409, True, False, "x = 'child'"])
+
+
+def endpoint_on_disk(page, project, name, files, **flags):
+    """A Python Web Dev endpoint written to the project's folder and scanned in, once the gateway lists it."""
+    base = f"{PROJECTS_DIR}/{project}/{WD}/{name}"
+    config = json.dumps({"resource-type": "python-resource",
+                         **{key[:-3]: {"enabled": True, "require-auth": False} for key in files}})
+    meta = {"scope": "A", "version": 1, "restricted": False, "overridable": True,
+            "files": ["config.json", *files], "attributes": {}, **flags}
+    sh(f"mkdir -p {base} && cat > {base}/resource.json <<'EOF'\n{json.dumps(meta)}\nEOF\n"
+       f"cat > {base}/config.json <<'EOF'\n{config}\nEOF", check=True)
+    for key, source in files.items():
+        sh(f"cat > {base}/{key} <<'EOF'\n{source}\nEOF", check=True)
+    run_jython(page, "system.project.requestScan()\n")
+    wait_for(lambda: signature_of(page, project, f"{WD}/{name}"), f"the gateway to list {name}")
+
+
+def t_web_dev_again(page):
+    """'Create it again' on a method whose endpoint has come back from the parent without it, and a locked endpoint."""
+    path = f"{WD}/{INH_AGAIN}"
+    get_py = "def doGet(request, session):\n\treturn {'json': {'who': 'parent'}}"
+    post_py = "def doPost(request, session):\n\treturn {'json': {'who': 'mine'}}"
+    endpoint_on_disk(page, CHILD, INH_AGAIN, {"doPost.py": post_py})
+    nav = page.locator("nav[aria-label='Web Dev']")
+
+    def reveal(name):
+        if not nav.is_visible():   # the button of the view already open closes it
+            page.get_by_role("button", name="Web Dev", exact=True).click()
+        endpoint = nav.locator(".file-tree-package", has_text=name).first
+        endpoint.wait_for(timeout=10000)
+        if endpoint.get_attribute("aria-expanded") != "true":
+            endpoint.click()
+
+    open_ide(page, CHILD)
+    reveal(INH_AGAIN)
+    nav.locator(".file-tree-item", has_text="doPost").first.click()
+    page.wait_for_selector(".cm-content", timeout=15000)
+    api(page, "DELETE", script_route(path, CHILD), None, {"If-Match": signature_of(page, CHILD, path)})
+    typed = post_py.replace("mine", "typed")
+    type_into_editor(page, typed)
+    page.get_by_role("button", name="Save script").click()
+    gone = page.locator(".workspace-savewarn", has_text="no longer on the gateway")
+    gone.wait_for(timeout=20000)
+    endpoint_on_disk(page, PARENT, INH_AGAIN, {"doGet.py": get_py})
+    wait_for(lambda: signature_of(page, CHILD, path), "the child to inherit the endpoint")
+    refused = clicked_response(page, "/api/scripts/content/", "POST",
+                               gone.get_by_role("button", name="Create it again").click)
+    page.locator(".workspace-notice.is-error").wait_for(timeout=15000)
+    said = toolbar_notice(page)
+    expect("web dev: Create it again, when the parent has gained the endpoint without that method, says to add it from the "
+           "tree and then save, and keeps the text",
+           [refused.status, f"Press doPost under {INH_AGAIN} in the Web Dev tree to add it, then save this tab." in said,
+            f"inherited from {PARENT}" in said, "No such data key" in said, editor(page).inner_text(),
+            sh(f"test -e {PROJECTS_DIR}/{CHILD}/{path}")[0] != 0], [409, True, True, False, typed, True])
+    seen = at_each_size(page, lambda: in_view(page.locator(".workspace-notice").first))
+    ok = all(not faults and shown for faults, shown in seen.values())
+    expect("web dev: that message is shown whole at 1366x640 and 1920x1080 with no page scroll or stray scroll bar",
+           ok, True, "" if ok else str(seen))
+    # Doing what it says.
+    reveal(INH_AGAIN)
+    clicked_response(page, "/api/scripts/content/", "POST", nav.get_by_title(f"Add doPost to {INH_AGAIN}").click)
+    wait_for(lambda: not nav.get_by_title(f"Add doPost to {INH_AGAIN}").count(), "the tree to list doPost")
+    kept = editor(page).inner_text()
+    page.get_by_role("button", name="Save script").click()
+    wait_for(lambda: page.locator(".workspace-notice", has_text="Saved").count() or page.locator("[role=dialog]").count(),
+             "the page to say how the save went")
+    _, files = endpoint_files(CHILD, INH_AGAIN)
+    expect("web dev: adding the method from the tree and saving the kept tab writes its text, beside the parent's doGet",
+           [kept, page.locator("[role=dialog]").count(), files.get("doPost.py"), files.get("doGet.py", "").strip()],
+           [typed, 0, typed, get_py])
+
+    # An endpoint the parent locks: no method can be added, and its settings cannot be written.
+    endpoint_on_disk(page, PARENT, INH_FIXED, {"doGet.py": get_py}, overridable=False)
+    wait_for(lambda: signature_of(page, CHILD, f"{WD}/{INH_FIXED}"), "the child to inherit the locked endpoint")
+    open_ide(page, CHILD)
+    reveal(INH_FIXED)
+    add = nav.get_by_title(f"doPost cannot be added to {INH_FIXED}: {PARENT} does not allow it to be overridden")
+    expect("web dev: no method can be added to an endpoint the parent locks, and its row says why",
+           [add.count(), add.is_disabled() if add.count() else None,
+            nav.get_by_title(f"Add doPost to {INH_FIXED}").count()], [1, True, 0])
+    endpoint_on_disk(page, CHILD, INH_FIXED, {"doGet.py": get_py})
+    before = endpoint_files(CHILD, INH_FIXED)
+    config = api(page, "POST", f"api/webdev/config/{enc(f'{WD}/{INH_FIXED}')}?project={CHILD}",
+                 {"method": "doGet", "settings": {"enabled": False}, "baseSignature": "any"})
+    expect("web dev: the settings route refuses a project's own copy of an endpoint the parent locks, says why and writes nothing",
+           [config["status"], f"does not allow '{INH_FIXED}' to be overridden" in config["text"],
+            endpoint_files(CHILD, INH_FIXED) == before], [409, True, True])
 
 
 def served(project, endpoint, method):
@@ -772,7 +1081,10 @@ def main():
         ensure_scratch_projects(page)
         cleanup(page)
         try:
-            for fn in (t_tree, t_edit, t_inherit, t_inherit_web_dev, t_events, t_project_and_chrome):
+            sections = (t_tree, t_edit, t_inherit, t_take_an_inherited_name, t_locked_by_the_parent, t_inherit_web_dev,
+                        t_web_dev_again, t_events, t_project_and_chrome)
+            only = set(filter(None, os.environ.get("SI_ONLY", "").split(",")))   # SI_ONLY=t_inherit,... for a break
+            for fn in [each for each in sections if not only or each.__name__ in only]:
                 try:
                     cleanup(page)
                     fn(page)

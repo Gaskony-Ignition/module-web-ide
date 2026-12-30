@@ -46,7 +46,11 @@ export default function ImportDialog({
   project, fileName, inspection, busy, outcome, error, onImport, onClose,
 }: ImportDialogProps) {
   const importable = useMemo(
-    () => inspection.entries.filter((e) => e.importable),
+    () => inspection.entries.filter((e) => e.importable && !e.lockedBy),
+    [inspection.entries]
+  );
+  const locked = useMemo(
+    () => inspection.entries.filter((e) => e.importable && e.lockedBy),
     [inspection.entries]
   );
   const rejected = useMemo(
@@ -100,10 +104,25 @@ export default function ImportDialog({
                   <span className="import-name">{displayName(entry.path)}</span>
                   {/* The word the Designer never says. */}
                   {entry.exists && <span className="import-badge is-replaces">replaces</span>}
-                  {!entry.exists && <span className="import-badge is-new">new</span>}
+                  {entry.inheritedFrom && (
+                    <span className="import-badge is-overrides"
+                          title={`Inherited from ${entry.inheritedFrom}: you are asked before it is overridden`}>
+                      overrides
+                    </span>
+                  )}
+                  {!entry.exists && !entry.inheritedFrom && <span className="import-badge is-new">new</span>}
                 </label>
               ))}
-              {importable.length === 0 && (
+              {locked.map((entry) => (
+                <label key={entry.path} className="import-row is-locked">
+                  <input type="checkbox" checked={false} disabled readOnly />
+                  <span className="import-name">{displayName(entry.path)}</span>
+                  <span className="muted import-detail">
+                    {entry.lockedBy} does not allow it to be overridden
+                  </span>
+                </label>
+              ))}
+              {importable.length === 0 && locked.length === 0 && (
                 <p className="muted import-empty">
                   Nothing in this file can be imported here.
                 </p>

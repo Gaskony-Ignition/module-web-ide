@@ -47,7 +47,7 @@ export interface ReplaceTarget {
   /** A human label for the report — the dotted module name where known. */
   label: string;
   /** Why this one cannot be written, or undefined when it can. */
-  skip?: 'read-only' | 'unsaved-changes' | 'named-query';
+  skip?: 'read-only' | 'locked' | 'unsaved-changes' | 'named-query';
 }
 
 /** What happened to one script. */
@@ -133,6 +133,8 @@ export async function runReplaceAll(
         reason:
           target.skip === 'read-only'
             ? 'inherited, and read-only until you override it'
+            : target.skip === 'locked'
+              ? 'inherited, and the parent project does not allow it to be overridden'
             : target.skip === 'named-query'
               ? 'a named query — searched, but SQL is edited through its own tab'
               : 'has unsaved changes in an open tab',

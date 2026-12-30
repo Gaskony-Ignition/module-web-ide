@@ -41,7 +41,7 @@ import { useCallback, useMemo } from 'react';
 import { useTreeModel, type TreeRowActions } from './treeModel';
 import type { ContextMenuItem } from './ContextMenu';
 import { useStickySet } from '../workspace/viewState';
-import type { ScriptEntry, ScriptTypeId } from '../api/scripts';
+import { overrideRefused, type ScriptEntry, type ScriptTypeId } from '../api/scripts';
 import { IconFolder, IconPlus, IconRevert, IconTrash, iconForType } from './Icons';
 import { Chevron } from './Chevron';
 import './FileTree.css';
@@ -321,7 +321,7 @@ export default function FileTree({
         create: onCreate && !entry.singleton ? () => onCreate(entry.typeId) : undefined,
         createWhy: entry.singleton ? 'There is only ever one of these' : 'Needs the Administrator role',
         rename: onRename && !inherited && !entry.singleton ? () => onRename(entry) : undefined,
-        renameWhy: inherited ? 'Inherited from a parent project: override it to change it'
+        renameWhy: inherited ? `Inherited from a parent project: ${overrideRefused(entry) ?? 'override it to change it'}`
           : entry.singleton ? 'This script has no name to change' : 'Needs the Administrator role',
         remove: onDelete && !inherited && !entry.singleton ? () => onDelete(entry) : undefined,
         removeLabel: entry.origin === 'override' ? 'Discard override' : 'Delete',
@@ -804,7 +804,7 @@ function ScriptRow({
 
 function originTitle(entry: ScriptEntry): string {
   return entry.origin === 'inherited'
-    ? `Inherited from ${entry.owner}. Read-only until you override it.`
+    ? `Inherited from ${entry.owner}. ${overrideRefused(entry) ?? 'Read-only until you override it'}.`
     : `Overrides the copy inherited from ${entry.inheritedFrom ?? entry.owner}. Discarding the override returns to it.`;
 }
 

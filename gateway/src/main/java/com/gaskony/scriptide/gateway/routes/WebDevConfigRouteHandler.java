@@ -169,6 +169,11 @@ public final class WebDevConfigRouteHandler {
                 "No such Web Dev endpoint in " + project);
         }
         Resource existing = existingOpt.get();
+        Object locked = HandlerSupport.refuseIfLocked(resp,
+            projectManager.find(project).flatMap(c -> c.getResource(path)), path, project, true);
+        if (locked != null) {
+            return locked;
+        }
 
         // A text resource has no handlers, so it has no per-method settings.
         // Writing them would leave a doGet block on a resource the platform

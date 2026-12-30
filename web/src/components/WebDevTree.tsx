@@ -27,7 +27,7 @@
 import { useCallback, useMemo } from 'react';
 import { useTreeModel, type TreeRowActions } from './treeModel';
 import { useStickySet } from '../workspace/viewState';
-import type { ScriptEntry, WebDevFile } from '../api/scripts';
+import { overrideRefused, type ScriptEntry, type WebDevFile } from '../api/scripts';
 import { WEBDEV_TEXT_KEY } from '../workspace/documents';
 import { IconGlobe, IconPlus, IconTrash } from './Icons';
 import { Chevron } from './Chevron';
@@ -154,6 +154,8 @@ export default function WebDevTree({
             // be before 1.9.0, and an older gateway sends no discriminant.
             const isText = entry.webdevKind === 'text';
             const files = entry.files ?? [];
+            // Adding a method to an inherited endpoint overrides it.
+            const refused = overrideRefused(entry);
             return (
               <li key={entry.path}>
                 <div className="file-tree-row">
@@ -168,7 +170,10 @@ export default function WebDevTree({
                     <IconGlobe size={14} className="file-tree-icon" />
                     <span className="file-tree-name">{entry.name}</span>
                     {entry.origin !== 'local' && (
-                      <span className={`badge badge-${entry.origin}`}>{entry.origin}</span>
+                      <span className={`badge badge-${entry.origin}`}
+                            title={refused ? `Inherited from ${entry.owner}. ${refused}.` : undefined}>
+                        {entry.origin}
+                      </span>
                     )}
                   </button>
                   {onEditConfig && !isText && (
@@ -237,8 +242,10 @@ export default function WebDevTree({
                               <button
                                 type="button"
                                 className="file-tree-item is-absent"
+                                disabled={refused !== null}
                                 onClick={() => onAddMethod(entry, method)}
-                                title={`Add ${method} to ${entry.name}`}
+                                title={refused ? `${method} cannot be added to ${entry.name}: ${refused}`
+                                  : `Add ${method} to ${entry.name}`}
                               >
                                 <IconPlus size={12} className="file-tree-icon" />
                                 <span className="file-tree-name">{method}</span>

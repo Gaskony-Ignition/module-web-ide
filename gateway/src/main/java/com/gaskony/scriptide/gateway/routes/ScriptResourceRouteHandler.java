@@ -313,6 +313,10 @@ public final class ScriptResourceRouteHandler {
             ? (alsoAbove ? ORIGIN_OVERRIDE : ORIGIN_LOCAL)
             : ORIGIN_INHERITED);
         out.addProperty("owner", owner == null ? project : owner);
+        // Said only where it matters: the page offers no override of a copy the project may not have.
+        if (HandlerSupport.isLocked(resource, project)) {
+            out.addProperty("overridable", false);
+        }
         // For an override `owner` is this project (it defines the winning copy), so the
         // project a discard returns to is said separately.
         if (ownedHere && alsoAbove) {
@@ -600,11 +604,17 @@ public final class ScriptResourceRouteHandler {
         Optional<Resource> existingOpt = projectManager.getResource(project, resourcePath);
         String expected = HandlerSupport.expectedSignature(req, body.baseSignature);
         byte[] newBytes = decodeBody(body.source);
+        Optional<Resource> mergedOpt =
+            projectManager.find(project).flatMap(c -> c.getResource(resourcePath));
+        Object locked = HandlerSupport.refuseIfLocked(resp, mergedOpt, resourcePath, project,
+            existingOpt.isPresent());
+        if (locked != null) {
+            return locked;
+        }
 
         ChangeOperation op;
         if (existingOpt.isEmpty()) {
-            Optional<Resource> inheritedOpt =
-                projectManager.find(project).flatMap(c -> c.getResource(resourcePath));
+            Optional<Resource> inheritedOpt = mergedOpt;
             // With no signature, an inherited resource means the name is taken. Not for a Startup, Shutdown
             // or Update draft, which sends its key: the inherited resource may be there and hold no script,
             // and then it is a create.
@@ -1019,10 +1029,15 @@ public final class ScriptResourceRouteHandler {
             return HandlerSupport.error(resp, HttpServletResponse.SC_CONFLICT,
                 "'" + to + "' already exists in " + project);
         }
-        Optional<String> locked = HandlerSupport.notOverridable(
-            projectManager.find(project).flatMap(c -> c.getResource(to)), to);
-        if (locked.isPresent()) {
-            return HandlerSupport.error(resp, HttpServletResponse.SC_CONFLICT, locked.get());
+        Optional<Resource> inherited = projectManager.find(project).flatMap(c -> c.getResource(to));
+        Object locked = HandlerSupport.refuseIfLocked(resp, inherited, to, project, false);
+        if (locked != null) {
+            return locked;
+        }
+        String wirePath = HandlerSupport.encodePath(to);
+        Optional<Resource> unconfirmed = HandlerSupport.unconfirmedOverride(inherited, wirePath, body.override);
+        if (unconfirmed.isPresent()) {
+            return HandlerSupport.askToOverride(resp, Map.of(wirePath, unconfirmed.get()), project);
         }
 
         // Create-then-delete in ONE push. Two pushes would leave the project with
@@ -1078,6 +1093,8 @@ public final class ScriptResourceRouteHandler {
         String path;
         String newPath;
         String baseSignature;
+        /** The destination, when the caller has confirmed that it overrides an inherited script. */
+        List<String> override;
     }
 
     /** Run a push, mapping every failure onto a status. Returns null on success. */

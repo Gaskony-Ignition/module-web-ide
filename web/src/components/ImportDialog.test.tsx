@@ -129,3 +129,27 @@ describe('ImportDialog', () => {
     expect(screen.queryByRole('button', { name: /^Import/ })).toBeNull();
   });
 });
+
+describe('names the project inherits', () => {
+  const inherited = inspection({
+    entries: [
+      { path: 'ignition/script-python/util/shared', importable: true, exists: false, inheritedFrom: 'Base',
+        files: ['code.py'], bytes: 10 },
+      { path: 'ignition/script-python/util/fixed', importable: true, exists: false, lockedBy: 'Base',
+        files: ['code.py'], bytes: 10 },
+    ],
+  });
+
+  it('marks one that would be overridden, and never offers one the parent locks', () => {
+    const { onImport } = open({ inspection: inherited });
+
+    expect(screen.getByText('overrides')).toBeInTheDocument();
+    expect(screen.getByText('Base does not allow it to be overridden')).toBeInTheDocument();
+    const [shared, fixed] = screen.getAllByRole('checkbox');
+    expect(shared).toBeChecked();
+    expect(fixed).toBeDisabled();
+    expect(fixed).not.toBeChecked();
+    fireEvent.click(screen.getByRole('button', { name: 'Import 1' }));
+    expect(onImport).toHaveBeenCalledWith(['ignition/script-python/util/shared']);
+  });
+});

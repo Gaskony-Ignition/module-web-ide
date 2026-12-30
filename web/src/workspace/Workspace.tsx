@@ -16,12 +16,14 @@ import {
   deleteScript,
   fetchProjects,
   fetchScriptTree,
+  overrideRefused,
   renameScript,
   readScriptAttributes,
   readScriptContent,
   saveScriptAttributes,
   saveScriptContent,
   type AttributeValue,
+  type InheritedName,
   type ProjectSummary,
   type ScriptEntry,
   type ScriptTree,
@@ -57,7 +59,7 @@ import LayoutControls, { type LayoutState } from '../components/LayoutControls';
 import Panel from '../components/Panel';
 import Resizer from '../components/Resizer';
 import ContextMenu, { type ContextMenuItem } from '../components/ContextMenu';
-import ImportDialog from '../components/ImportDialog';
+import ImportDialog, { displayName } from '../components/ImportDialog';
 import {
   applyImport,
   exportScripts,
@@ -80,6 +82,7 @@ import ProblemsPanel from '../components/ProblemsPanel';
 import QuickOpen from '../components/QuickOpen';
 import HistoryDialog from '../components/HistoryDialog';
 import ParentDiffDialog from '../components/ParentDiffDialog';
+import OverrideDialog from '../components/OverrideDialog';
 import RenameDialog from '../components/RenameDialog';
 import SearchPanel from '../components/SearchPanel';
 import ScriptConsole from '../components/ScriptConsole';
@@ -1376,12 +1379,12 @@ export default function Workspace({ session }: WorkspaceProps) {
   ], [doExport, readOnly]);
 
   const doImport = useCallback(
-    async (paths: string[]) => {
+    async (paths: string[], overrides: string[] = []) => {
       if (!importing) return;
       setImportBusy(true);
       setImportError(undefined);
       try {
-        const outcome = await applyImport(project, paths, importing.file, session.csrfToken);
+        const outcome = await applyImport(project, paths, importing.file, session.csrfToken, overrides);
         setImportOutcome(outcome);
         // The tree has new rows in it now, and an import that left the tree
         // showing the state from before would read as having done nothing.
@@ -1980,12 +1983,30 @@ export default function Workspace({ session }: WorkspaceProps) {
           saveRefused(doc);
           return NOT_SAVED;
         }
+        if (e.isLocked && doc.kind !== 'tag') {
+          // Not a conflict, whatever the parent's copy holds: nothing here can be saved over it. The listing is
+          // read again for the note above the editor, which then says so as well.
+          setNotice({ kind: 'error', text: failed });
+          await readListing(doc.kind === 'named-query' ? doc.kind : 'script', doc.project).catch(() => []);
+          return NOT_SAVED;
+        }
         const followed = e.isConflict || e.isGone ? await followLateMove(doc) : null;
         // A followed tab is read again too: a signature names the path it was given for, so the one it
         // holds is refused at the new one.
         // 428 is a create raced by somebody else's: the gateway reads it as a modify with no signature.
         if (followed || e.isConflict || e.isMissingBaseSignature) {
-          const current = await readCurrent(followed ?? doc);
+          let current: Current;
+          try {
+            current = await readCurrent(followed ?? doc);
+          } catch (unread: unknown) {
+            if (!(unread instanceof ApiError && unread.isGone && doc.kind === 'script')) throw unread;
+            const listing = await fetchScriptTree(doc.project);
+            if (doc.project === project) setTree(listing);
+            const missing = missingMethod(doc, listing.scripts);
+            if (!missing) throw unread;
+            setNotice({ kind: 'error', text: `${saved}Could not save ${what}: ${missing}` });
+            return NOT_SAVED;
+          }
           const now = docInTab(tabId(doc)) ?? followed ?? doc;
           // With the signature we already hold, the refusal was about something else: say what it said.
           if (!sameSignature(current.etag, now.etag)) {
@@ -2010,7 +2031,7 @@ export default function Workspace({ session }: WorkspaceProps) {
       setNotice({ kind: 'error', text: `${failed}. Re-reading it also failed: ${describe(again)}` });
     }
     return NOT_SAVED;
-  }, [askAbout, compareTab, docInTab, followLateMove, readCurrent, readListing, saveRefused, takeCopy]);
+  }, [askAbout, compareTab, docInTab, followLateMove, project, readCurrent, readListing, saveRefused, takeCopy]);
 
   /**
    * A signature that moved without the CONTENT moving is not a change.
@@ -2140,6 +2161,18 @@ export default function Workspace({ session }: WorkspaceProps) {
       let outcome = NOT_SAVED;
       try {
         const result = await saveTagConfig(doc.path, source, doc.etag, session.csrfToken);
+        if (result.notKept) {
+          // Written, but not as typed. The tab goes on from what the gateway holds now, with the typed text kept
+          // as an unsaved change, so the next save is of the corrected value and not a conflict with this one.
+          setNotice({
+            kind: 'error',
+            text: `${doc.label}: ${result.results.filter((each) => each !== 'Good').join('. ')}. `
+              + 'What you typed is still in this tab.',
+          });
+          setTagTreeNonce((n) => n + 1);
+          takeCopy(doc.uri, await readCurrent(doc));
+          return NOT_SAVED;
+        }
         if (!result.ok) {
           setNotice({ kind: 'error', text: `The gateway refused ${doc.label}: ${result.results.join(', ')}` });
           return NOT_SAVED;
@@ -2172,7 +2205,7 @@ export default function Workspace({ session }: WorkspaceProps) {
       }
       return outcome;
     },
-    [beginSaving, commitSaved, endSaving, session.csrfToken, settleRefusal, tagsWritable]
+    [beginSaving, commitSaved, endSaving, readCurrent, session.csrfToken, settleRefusal, tagsWritable, takeCopy]
   );
 
   /**
@@ -2615,12 +2648,13 @@ export default function Workspace({ session }: WorkspaceProps) {
   /** Create one more handler script on an existing endpoint. */
   const addWebDevMethod = useCallback(
     async (entry: ScriptEntry, method: string) => {
+      const stub = WEBDEV_STUBS[method] ?? 'def ' + method + '(request, session):\n\t';
       try {
         await saveScriptContent({
           project,
           path: entry.path,
           key: `${method}.py`,
-          source: WEBDEV_STUBS[method] ?? 'def ' + method + '(request, session):\n\t',
+          source: stub,
           baseSignature: entry.signature,
           csrfToken: session.csrfToken,
         });
@@ -2628,13 +2662,18 @@ export default function Workspace({ session }: WorkspaceProps) {
         setTree(refreshed);
         const updated = refreshed.scripts.find((e) => e.path === entry.path);
         if (updated) {
+          // A tab still holding this method's text from before the endpoint was there is based on the stub now,
+          // so its next save goes over that and nothing else.
+          const kept = docUri(project, entry.path, `${method}.py`);
+          updateDocs((all) => all.map((d) => (d.uri === kept && d.origin === 'new'
+            ? { ...d, origin: updated.origin, etag: updated.signature, baseText: stub } : d)));
           await openScript({ ...updated, scriptKey: `${method}.py` });
         }
       } catch (e) {
         setNotice({ kind: 'error', text: describe(e) });
       }
     },
-    [openScript, project, session.csrfToken]
+    [openScript, project, session.csrfToken, updateDocs]
   );
 
   const activeEntry = useMemo(
@@ -2659,12 +2698,24 @@ export default function Workspace({ session }: WorkspaceProps) {
    * instead: the state, where the script actually comes from, and the one
    * button that changes it — but on a row that already exists, not a new one.
    */
-  const inheritanceNotice = activeDoc && activeLocked ? (
+  const activeListed = activeDoc?.kind === 'named-query'
+    ? queries?.queries.find((entry) => entry.path === activeDoc.path) : activeEntry;
+  const activeRefused = overrideRefused(activeListed);
+  const inheritanceNotice = activeDoc && activeRefused && !activeLocked ? (
+    // Overridden here, before the parent stopped allowing it: the gateway goes on using the parent's copy.
     <span className="inherited-note" role="status">
-      <span className="inherited-note-text">
-        Read-only — inherited from <strong>{activeOwner ?? 'a parent project'}</strong>
+      <span className="inherited-note-text" title={activeRefused}>
+        Cannot be saved — the gateway uses the copy from <strong>{activeOwner}</strong>, which does not allow it to
+        be overridden
       </span>
-      {!readOnly && (
+    </span>
+  ) : activeDoc && activeLocked ? (
+    <span className="inherited-note" role="status">
+      <span className="inherited-note-text" title={activeRefused ?? undefined}>
+        Read-only — inherited from <strong>{activeOwner ?? 'a parent project'}</strong>
+        {activeRefused && ', which does not allow it to be overridden'}
+      </span>
+      {!readOnly && !activeRefused && (
         <button
           type="button"
           className="inherited-note-action"
@@ -2886,6 +2937,24 @@ export default function Workspace({ session }: WorkspaceProps) {
     [openQuery, project, session.csrfToken]
   );
 
+  /** The question whether an inherited resource may be overridden, with what to do on a yes. */
+  const [overriding, setOverriding] = useState<{ items: InheritedName[]; go: () => void } | null>(null);
+  /**
+   * Put a rename's refusal to the user when it is that question: true if it was. `again` sends the same rename
+   * with the paths they confirmed. A cancel sends nothing, and the rename dialog is still there underneath.
+   */
+  const askToOverride = useCallback((
+    e: unknown, again: (paths: string[]) => void, named: (path: string) => string = (path) => path
+  ): boolean => {
+    const items = e instanceof ApiError ? e.refusal.overrides ?? [] : [];
+    if (items.length === 0) return false;
+    setOverriding({
+      items: items.map((item) => ({ ...item, name: named(item.path) })),
+      go: () => again(items.map((item) => item.path)),
+    });
+    return true;
+  }, []);
+
   /** Finish a rename that landed. Failing to re-read the list afterwards does not make it "could not". */
   const sayMoved = useCallback(async (done: string, left: string, refresh: () => Promise<void>) => {
     try {
@@ -2897,7 +2966,7 @@ export default function Workspace({ session }: WorkspaceProps) {
   }, []);
 
   const doRenameQuery = useCallback(
-    async (name: string) => {
+    async (name: string, override?: string[]) => {
       const entry = renamingQuery;
       if (!entry) return;
       setQueryDialogBusy(true);
@@ -2913,7 +2982,7 @@ export default function Workspace({ session }: WorkspaceProps) {
           // underneath them.
           listed.signature,
           (baseSignature) => renameNamedQuery({
-            project, path: entry.path, newPath, baseSignature, csrfToken: session.csrfToken,
+            project, path: entry.path, newPath, baseSignature, override, csrfToken: session.csrfToken,
           })
         );
         setRenamingQuery(null);
@@ -2924,13 +2993,15 @@ export default function Workspace({ session }: WorkspaceProps) {
           if (moved) await openQuery(moved);
         });
       } catch (e) {
-        setQueryDialogError(describe(e));
+        if (!askToOverride(e, (paths) => void doRenameQueryRef.current(name, paths))) setQueryDialogError(describe(e));
       } finally {
         setQueryDialogBusy(false);
       }
     },
-    [openQuery, project, queries, renamingQuery, runMove, sayMoved, session.csrfToken]
+    [askToOverride, openQuery, project, queries, renamingQuery, runMove, sayMoved, session.csrfToken]
   );
+  const doRenameQueryRef = useRef(doRenameQuery);
+  doRenameQueryRef.current = doRenameQuery;
 
   /**
    * Move a folder, and every query the project owns under it.
@@ -2941,7 +3012,7 @@ export default function Workspace({ session }: WorkspaceProps) {
    * with it, so this re-lists rather than trying to track where each one went.
    */
   const doRenameFolder = useCallback(
-    async (name: string) => {
+    async (name: string, override?: string[]) => {
       const target = renamingFolder;
       if (!target) return;
       setQueryDialogBusy(true);
@@ -2953,20 +3024,22 @@ export default function Workspace({ session }: WorkspaceProps) {
           { kind: 'named-query', project, from: target.folder, to: name, folder: true },
           target.entry?.signature,
           (baseSignature) => renameNamedQuery({
-            project, path: target.folder, newPath: name, baseSignature, csrfToken: session.csrfToken,
+            project, path: target.folder, newPath: name, baseSignature, override, csrfToken: session.csrfToken,
           })
         );
         setRenamingFolder(null);
         await sayMoved(`Moved ${target.folder} to ${name}`, left,
           async () => setQueries(await fetchNamedQueries(project)));
       } catch (e) {
-        setQueryDialogError(describe(e));
+        if (!askToOverride(e, (paths) => void doRenameFolderRef.current(name, paths))) setQueryDialogError(describe(e));
       } finally {
         setQueryDialogBusy(false);
       }
     },
-    [project, renamingFolder, runMove, sayMoved, session.csrfToken]
+    [askToOverride, project, renamingFolder, runMove, sayMoved, session.csrfToken]
   );
+  const doRenameFolderRef = useRef(doRenameFolder);
+  doRenameFolderRef.current = doRenameFolder;
 
   const doDeleteQuery = useCallback(async () => {
     const entry = pendingQueryDelete;
@@ -3147,7 +3220,7 @@ export default function Workspace({ session }: WorkspaceProps) {
           label,
           skip:
             entry?.origin === 'inherited'
-              ? 'read-only'
+              ? overrideRefused(entry) ? 'locked' : 'read-only'
               : open && open.text !== open.baseText
                 ? 'unsaved-changes'
                 : undefined,
@@ -3188,7 +3261,7 @@ export default function Workspace({ session }: WorkspaceProps) {
    * write with none of those guards behind a button that says "Rename".
    */
   const doRename = useCallback(
-    async (entry: ScriptEntry, newName: string, updateCallSites: boolean) => {
+    async (entry: ScriptEntry, newName: string, updateCallSites: boolean, override?: string[]) => {
       const parts = entry.path.split('/');
       parts[parts.length - 1] = newName;
       const newPath = parts.join('/');
@@ -3202,7 +3275,8 @@ export default function Workspace({ session }: WorkspaceProps) {
           { kind: 'script', project, from: entry.path, to: newPath },
           listed.signature,
           (baseSignature) => renameScript({
-            project, path: entry.path, newPath, baseSignature: baseSignature ?? '', csrfToken: session.csrfToken,
+            project, path: entry.path, newPath, baseSignature: baseSignature ?? '', override,
+            csrfToken: session.csrfToken,
           })
         );
         setRenaming(null);
@@ -3220,13 +3294,18 @@ export default function Workspace({ session }: WorkspaceProps) {
           setPendingReplace({ from: oldModule, to: newModule });
         }
       } catch (e: unknown) {
-        setNotice({ kind: 'error', text: `Could not rename: ${describe(e)}` });
+        if (!askToOverride(e, (paths) => void doRenameRef.current(entry, newName, updateCallSites, paths),
+          displayName)) {
+          setNotice({ kind: 'error', text: `Could not rename: ${describe(e)}` });
+        }
       } finally {
         setRenameBusy(false);
       }
     },
-    [project, runMove, sayMoved, session.csrfToken, tree]
+    [askToOverride, project, runMove, sayMoved, session.csrfToken, tree]
   );
+  const doRenameRef = useRef(doRename);
+  doRenameRef.current = doRename;
 
   /**
    * A references request, raised from the editor's Shift+F12.
@@ -4624,7 +4703,12 @@ export default function Workspace({ session }: WorkspaceProps) {
           busy={importBusy}
           outcome={importOutcome}
           error={importError}
-          onImport={(paths) => void doImport(paths)}
+          onImport={(paths) => {
+            const items = importing.inspection.entries.filter((e) => e.inheritedFrom && paths.includes(e.path))
+              .map((e) => ({ path: e.path, owner: e.inheritedFrom ?? '', name: displayName(e.path) }));
+            if (items.length === 0) void doImport(paths);
+            else setOverriding({ items, go: () => void doImport(paths, items.map((item) => item.path)) });
+          }}
           onClose={() => {
             setImporting(null);
             setImportOutcome(undefined);
@@ -4759,7 +4843,9 @@ export default function Workspace({ session }: WorkspaceProps) {
           existingNames={
             renamingFolder
               ? []
-              : queries?.queries.filter((entry) => !entry.isFolder).map((entry) => entry.path) ?? []
+              // A rename to an inherited name can go ahead, once it is confirmed: the gateway says when to ask.
+              : queries?.queries.filter((entry) => !entry.isFolder && !(renamingQuery && entry.origin === 'inherited'))
+                .map((entry) => entry.path) ?? []
           }
           busy={queryDialogBusy}
           error={queryDialogError}
@@ -4825,6 +4911,19 @@ export default function Workspace({ session }: WorkspaceProps) {
               </button>
             </div>
           </Dialog>
+      )}
+
+      {overriding && (
+        /* After the dialog that led to it, which stays open underneath. */
+        <OverrideDialog
+          project={project}
+          items={overriding.items}
+          onCancel={() => setOverriding(null)}
+          onOverride={() => {
+            setOverriding(null);
+            overriding.go();
+          }}
+        />
       )}
 
       {conflict && conflictDoc && conflictFound && (
@@ -4928,6 +5027,21 @@ const TYPE_LABELS: Record<string, string> = {
   update: 'Update',
   resources: 'Web Dev',
 };
+
+/**
+ * Why a Web Dev handler could not be created again where its endpoint has come back without that method, and what
+ * to do instead; null for anything else. Read off a listing, since the content route only says there is no such file.
+ */
+function missingMethod(doc: OpenDoc, scripts: ScriptEntry[]): string | null {
+  const entry = scripts.find((each) => each.path === doc.path && each.typeId === 'resources');
+  if (!entry || entry.dataKeys.includes(doc.scriptKey)) return null;
+  const method = doc.scriptKey.replace(/\.py$/, '');
+  const from = entry.origin === 'inherited' ? `, inherited from ${entry.owner}` : '';
+  const said = `${entry.name} is in ${doc.project} again${from}, without ${method}. Nothing was written, and your `
+    + 'text is still in this tab.';
+  return entry.webdevKind === 'text' || !WEBDEV_STUBS[method] ? said
+    : `${said} Press ${method} under ${entry.name} in the Web Dev tree to add it, then save this tab.`;
+}
 
 function handlerStub(typeId: string): string {
   // The project library starts EMPTY, matching the zero-byte code.py the

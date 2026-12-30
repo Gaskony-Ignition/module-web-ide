@@ -2078,4 +2078,32 @@ describe('a tag save the gateway could not report', () => {
 
     expect(document.body.textContent).toContain('Saved a. Reading it back afterwards timed out.');
   });
+
+  it('says what was not kept, keeps the typed text and does not call it saved', async () => {
+    await saveTag(json({ ok: false, notKept: true, results: ['Good', "2 was not kept: the gateway stored no value for 'a'"] }));
+
+    expect(document.body.textContent)
+      .toContain("a: 2 was not kept: the gateway stored no value for 'a'. What you typed is still in this tab.");
+    expect(document.body.textContent).not.toContain('Saved a');
+    expect(document.querySelector('.tab-dirty')).not.toBeNull();
+  });
+});
+
+describe('a save the parent project does not allow', () => {
+  it('is said as it is, with no conflict dialog and the text kept', async () => {
+    await openScript();
+    type('x = 2\n');
+    // The parent's copy is what the gateway answers with now, under its own signature.
+    gateway.scriptSignature = 'parent';
+    gateway.body = 'x = 0\n';
+    ctrlS();
+    await waitFor(() => expect(writes).toHaveLength(1));
+    await act(async () => { writes[0].answer(json({ error: 'The parent project does not allow it', locked: true }, 409)); });
+    await settle();
+
+    expect(document.body.textContent).toContain('Could not save m: The parent project does not allow it');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(writes).toHaveLength(1);
+    expect(buffer()).toHaveValue('x = 2\n');
+  });
 });

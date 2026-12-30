@@ -73,6 +73,8 @@ export interface ScriptEntry {
   owner: string;
   /** For an override: the ancestor project whose copy it overrides (`owner` is then the open project). */
   inheritedFrom?: string;
+  /** False when `owner` is a parent that does not let this project have its own copy; absent otherwise. */
+  overridable?: boolean;
   /**
    * True for a project-library PACKAGE with nothing in it — a directory the
    * gateway reports as a resource in its own right (`dataKeys: []`) alongside
@@ -126,6 +128,20 @@ export interface ScriptEntry {
    * and renders the label bold once one does. Absent for every other type.
    */
   defined?: boolean;
+}
+
+/** Why an inherited resource cannot be overridden, naming the project that says so, or null when it can. */
+export function overrideRefused(entry: { owner: string; overridable?: boolean } | undefined): string | null {
+  return entry?.overridable === false ? `${entry.owner} does not allow it to be overridden` : null;
+}
+
+/** An inherited resource that a rename or an import would override. */
+export interface InheritedName {
+  path: string;
+  /** The project it is inherited from. */
+  owner: string;
+  /** The name to show; the path when nothing better is known. */
+  name: string;
 }
 
 export interface ScriptTree {
@@ -185,7 +201,9 @@ export class ApiError extends Error {
      * The gateway sent the change and never learnt how it went, so it may have landed. The message says
      * so itself (`TagRouteHandler.outcomeUnknown`): show it as it is, and re-read.
      */
-    readonly isOutcomeUnknown = false
+    readonly isOutcomeUnknown = false,
+    /** What else the refusal said, for the ones a page acts on. */
+    readonly refusal: { locked?: boolean; overrides?: Array<{ path: string; owner: string }> } = {}
   ) {
     super(message);
     this.name = 'ApiError';
@@ -194,6 +212,14 @@ export class ApiError extends Error {
   /** Concurrent edit — another Designer, or the web-designer module. */
   get isConflict(): boolean {
     return this.status === 409;
+  }
+
+  /**
+   * The parent project does not allow this one its own copy. A 409 too, but nobody else edited anything:
+   * reading the parent's copy and merging it in would be the wrong answer.
+   */
+  get isLocked(): boolean {
+    return this.refusal.locked === true;
   }
 
   /** The write arrived with no base signature; re-read and retry. */
@@ -257,6 +283,7 @@ export function scriptRouteUrl(base: '/api/scripts/content' | '/api/scripts/attr
 export async function toApiError(response: Response): Promise<ApiError> {
   let message = `HTTP ${response.status}`;
   let outcomeUnknown = false;
+  let refusal: ApiError['refusal'] = {};
   try {
     const text = await response.text();
     if (text) {
@@ -268,9 +295,12 @@ export async function toApiError(response: Response): Promise<ApiError> {
         // `{"message":"Unauthorized","url":"...","status":"401"}`, and taking
         // the whole object put that JSON on screen verbatim under "Could not
         // save api:" (04/09/2026). Read the field, never the envelope.
-        const parsed = JSON.parse(text) as { error?: string; message?: string; outcomeUnknown?: boolean };
+        const parsed = JSON.parse(text) as {
+          error?: string; message?: string; outcomeUnknown?: boolean;
+        } & ApiError['refusal'];
         message = parsed.error ?? parsed.message ?? `HTTP ${response.status}`;
         outcomeUnknown = parsed.outcomeUnknown === true;
+        refusal = { locked: parsed.locked, overrides: parsed.overrides };
       } catch {
         // Not JSON at all: a proxy's HTML error page, most often. Its markup is
         // not a message either, so only short plain text is used.
@@ -283,7 +313,7 @@ export async function toApiError(response: Response): Promise<ApiError> {
   } catch {
     /* body unreadable — the status alone is the message */
   }
-  return new ApiError(response.status, message, outcomeUnknown);
+  return new ApiError(response.status, message, outcomeUnknown, refusal);
 }
 
 async function getJson<T>(url: string): Promise<T> {
@@ -725,6 +755,8 @@ export async function renameScript(request: {
   path: string;
   newPath: string;
   baseSignature: string;
+  /** The new path, once the user has said it may override the script inherited there. */
+  override?: string[];
   csrfToken?: string;
 }): Promise<RenameResult> {
   const query = new URLSearchParams({ project: request.project });
@@ -742,6 +774,7 @@ export async function renameScript(request: {
       path: request.path,
       newPath: request.newPath,
       baseSignature: request.baseSignature,
+      override: request.override,
     }),
   });
   if (!response.ok) {

@@ -158,6 +158,11 @@ public final class ScriptAttributesRouteHandler {
                     + "inherited resource without first overriding it): " + path);
         }
         Resource existing = existingOpt.get();
+        Object locked = HandlerSupport.refuseIfLocked(resp,
+            projectManager.find(project).flatMap(c -> c.getResource(path)), path, project, true);
+        if (locked != null) {
+            return locked;
+        }
 
         String expected = HandlerSupport.expectedSignature(req, body.baseSignature);
         String current = existing.getResourceSignature().toString();

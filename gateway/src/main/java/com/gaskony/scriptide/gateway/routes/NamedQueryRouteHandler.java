@@ -26,7 +26,9 @@ import org.slf4j.LoggerFactory;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
@@ -207,6 +209,10 @@ public final class NamedQueryRouteHandler {
                 : ScriptResourceRouteHandler.ORIGIN_LOCAL)
             : ScriptResourceRouteHandler.ORIGIN_INHERITED);
         out.addProperty("owner", owner == null ? project : owner);
+        // Said only where it matters: the page offers no override of a copy the project may not have.
+        if (HandlerSupport.isLocked(resource, project)) {
+            out.addProperty("overridable", false);
+        }
         // For an override, `owner` is this project (it defines the winning copy),
         // so the project a discard returns to has to be said separately.
         if (ownedHere && definedIn.size() > 1) {
@@ -304,11 +310,17 @@ public final class NamedQueryRouteHandler {
         Optional<Resource> existingOpt = projectManager.getResource(project, path);
         String expected = HandlerSupport.expectedSignature(req, body.baseSignature);
 
+        Optional<Resource> merged = findMerged(project, path);
+        Object locked = HandlerSupport.refuseIfLocked(resp, merged, path, project, existingOpt.isPresent());
+        if (locked != null) {
+            return locked;
+        }
+
         ChangeOperation op;
         NamedQuery q;
         Resource existing = existingOpt.orElse(null);
         if (existing == null) {
-            Optional<Resource> inherited = findMerged(project, path);
+            Optional<Resource> inherited = merged;
             Object gone = HandlerSupport.refuseUnlessCreating(resp, expected, inherited,
                 inherited.isPresent(), "query", path, project);
             if (gone != null) {
@@ -515,10 +527,16 @@ public final class NamedQueryRouteHandler {
         Optional<Resource> existingOpt = projectManager.getResource(project, path);
         String expected = HandlerSupport.expectedSignature(req, body.baseSignature);
 
+        Optional<Resource> merged = findMerged(project, path);
+        Object locked = HandlerSupport.refuseIfLocked(resp, merged, path, project, existingOpt.isPresent());
+        if (locked != null) {
+            return locked;
+        }
+
         NamedQuery q;
         Resource existing = null;
         if (existingOpt.isEmpty()) {
-            Optional<Resource> inherited = findMerged(project, path);
+            Optional<Resource> inherited = merged;
             if (inherited.isEmpty()) {
                 // Settings alone never create a query. A create goes through the
                 // content route, which is the one that knows what SQL to store,
@@ -769,16 +787,24 @@ public final class NamedQueryRouteHandler {
             moves.add(new Move(child, new ResourcePath(NamedQuery.RESOURCE_TYPE,
                 toPrefix + childPath.substring(fromPrefix.length()))));
         }
+        Map<String, Resource> unconfirmed = new LinkedHashMap<>();
         for (Move move : moves) {
             if (projectManager.getResource(project, move.destination()).isPresent()) {
                 return HandlerSupport.error(resp, HttpServletResponse.SC_CONFLICT,
                     "'" + move.destination().getPath() + "' already exists in " + project);
             }
-            Optional<String> locked = HandlerSupport.notOverridable(
-                findMerged(project, move.destination()), move.destination());
-            if (locked.isPresent()) {
-                return HandlerSupport.error(resp, HttpServletResponse.SC_CONFLICT, locked.get());
+            Optional<Resource> inherited = findMerged(project, move.destination());
+            Object locked = HandlerSupport.refuseIfLocked(resp, inherited, move.destination(), project, false);
+            if (locked != null) {
+                return locked;
             }
+            String wirePath = move.destination().getPath().toString();
+            HandlerSupport.unconfirmedOverride(inherited, wirePath, body.override)
+                .ifPresent(resource -> unconfirmed.put(wirePath, resource));
+        }
+        // All of them in one question, and after every refusal: a yes to it then moves the whole folder.
+        if (!unconfirmed.isEmpty()) {
+            return HandlerSupport.askToOverride(resp, unconfirmed, project);
         }
 
         List<ChangeOperation> ops = new ArrayList<>();
@@ -1071,10 +1097,12 @@ public final class NamedQueryRouteHandler {
         String baseSignature;
     }
 
-    /** Body of a rename: {@code {path, newPath, baseSignature?}}. */
+    /** Body of a rename: {@code {path, newPath, baseSignature?, override?}}. */
     static final class RenameRequest {
         String path;
         String newPath;
         String baseSignature;
+        /** The destinations the caller has confirmed may override an inherited query. */
+        List<String> override;
     }
 }

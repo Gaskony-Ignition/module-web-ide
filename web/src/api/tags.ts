@@ -36,6 +36,8 @@ export interface TagValue {
 export interface TagMutationResult {
   ok: boolean;
   results: string[];
+  /** The write happened, but the gateway holds another value, or none, for one it was given; `results` says which. */
+  notKept?: boolean;
 }
 
 async function getJson<T>(url: string): Promise<T> {

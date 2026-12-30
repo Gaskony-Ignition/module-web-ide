@@ -229,6 +229,8 @@ export interface NamedQueryEntry {
    * built from it would say a project inherits from itself.
    */
   inheritedFrom?: string;
+  /** False when `owner` is a parent that does not let this project have its own copy; absent otherwise. */
+  overridable?: boolean;
   /** Resource version. 2 is current; 1 is the dead legacy format — see `legacy`. */
   version?: number;
   /**
@@ -631,11 +633,13 @@ export function renameNamedQuery(request: {
   newPath: string;
   /** Omitted for a folder rename. */
   baseSignature?: string;
+  /** The destinations the user has said may override the query inherited there. */
+  override?: string[];
   csrfToken?: string;
 }): Promise<RenameResult> {
   const query = new URLSearchParams({ project: request.project });
   const url = `${apiUrl('/api/named-queries/rename')}?${query.toString()}`;
-  const body = { path: request.path, newPath: request.newPath };
+  const body = { path: request.path, newPath: request.newPath, override: request.override };
   if (request.baseSignature) {
     return postJson(url, body, request.csrfToken, request.baseSignature) as Promise<RenameResult>;
   }

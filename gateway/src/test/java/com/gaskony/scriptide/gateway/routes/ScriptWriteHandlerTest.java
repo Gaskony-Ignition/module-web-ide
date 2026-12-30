@@ -195,6 +195,49 @@ class ScriptWriteHandlerTest {
     @Test
     @DisplayName("a rename onto a script the parent does not let be overridden is refused, and deletes nothing")
     void renameOntoANonOverridableScriptIs409() throws IOException, PushException {
+        Object body = renameOnto(false, "");
+
+        verify(resp).setStatus(HttpServletResponse.SC_CONFLICT);
+        verify(projectManager, never()).push(any(PushOperation.class));
+        assertThat(((JsonObject) body).get("error").getAsString()).contains("util/locked", "overridden");
+    }
+
+    @Test
+    @DisplayName("a rename onto an inherited script is refused until that path is confirmed")
+    void renameOntoAnInheritedScriptAsks() throws IOException, PushException {
+        JsonObject body = (JsonObject) renameOnto(true, "");
+
+        verify(resp).setStatus(HttpServletResponse.SC_CONFLICT);
+        verify(projectManager, never()).push(any(PushOperation.class));
+        assertThat(body.getAsJsonArray("overrides").toString())
+            .isEqualTo("[{\"path\":\"ignition/script-python/util/locked\",\"owner\":\"Parent\"}]");
+
+        renameOnto(true, ",\"override\":[\"ignition/script-python/util/locked\"]");
+
+        verify(projectManager).push(any(PushOperation.class));
+    }
+
+    @Test
+    @DisplayName("a save of the project's own script, locked by the parent since, is refused before its signature is judged")
+    void saveOfAnOwnScriptTheParentLockedIs409() throws IOException, PushException {
+        ResourcePath path = HandlerSupport.decodePath(PATH);
+        Resource held = Mockito.spy(Resource.newBuilder().setResourceCollectionName(PROJECT).setResourcePath(path)
+            .putData("code.py", "x = 0\n").build());
+        Mockito.doReturn(signature("read")).when(held).getResourceSignature();
+        when(projectManager.getResource(PROJECT, path)).thenReturn(Optional.of(held));
+        when(collection.getResource(path)).thenReturn(Optional.of(Resource.newBuilder()
+            .setResourceCollectionName("Parent").setResourcePath(path)
+            .putData("code.py", "x = 0\n").setOverridable(false).build()));
+
+        JsonObject body = (JsonObject) write(signature("anything").toString());
+
+        verify(resp).setStatus(HttpServletResponse.SC_CONFLICT);
+        verify(projectManager, never()).push(any(PushOperation.class));
+        assertThat(body.get("locked").getAsBoolean()).isTrue();
+        assertThat(body.get("error").getAsString()).contains("overridden", "The gateway uses the parent's copy");
+    }
+
+    private Object renameOnto(boolean overridable, String override) throws IOException {
         ResourcePath to = HandlerSupport.decodePath("ignition/script-python/util/locked");
         Resource source = Mockito.spy(Resource.newBuilder().setResourceCollectionName(PROJECT)
             .setResourcePath(HandlerSupport.decodePath(PATH)).putData("code.py", "x = 1\n").build());
@@ -202,17 +245,13 @@ class ScriptWriteHandlerTest {
         when(projectManager.getResource(PROJECT, HandlerSupport.decodePath(PATH))).thenReturn(Optional.of(source));
         when(collection.getResource(to)).thenReturn(Optional.of(Resource.newBuilder()
             .setResourceCollectionName("Parent").setResourcePath(to)
-            .putData("code.py", "x = 0\n").setOverridable(false).build()));
+            .putData("code.py", "x = 0\n").setOverridable(overridable).build()));
         when(req.readBody()).thenReturn("{\"path\":\"" + PATH + "\",\"newPath\":\"" + HandlerSupport.encodePath(to)
-            + "\",\"baseSignature\":" + new com.google.gson.JsonPrimitive(signature("read").toString()) + "}");
+            + "\",\"baseSignature\":" + new com.google.gson.JsonPrimitive(signature("read").toString()) + override + "}");
         HttpServletRequest raw = Mockito.mock(HttpServletRequest.class);
         when(req.getRequest()).thenReturn(raw);
 
-        Object body = new ScriptResourceRouteHandler(projectManager).rename(req, resp);
-
-        verify(resp).setStatus(HttpServletResponse.SC_CONFLICT);
-        verify(projectManager, never()).push(any(PushOperation.class));
-        assertThat(((JsonObject) body).get("error").getAsString()).contains("util/locked", "overridden");
+        return new ScriptResourceRouteHandler(projectManager).rename(req, resp);
     }
 
     @Test

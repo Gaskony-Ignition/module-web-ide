@@ -230,13 +230,39 @@ class TransferRouteHandlerTest {
     @Test
     @DisplayName("an import over a script the parent does not let be overridden says failed, and writes nothing")
     void importOverANonOverridableScriptFails() throws Exception {
+        ProjectManager projectManager = Mockito.mock(ProjectManager.class);
+        JsonObject row = importOver(projectManager, false);
+
+        assertThat(row.get("status").getAsString()).isEqualTo("failed");
+        assertThat(row.get("detail").getAsString()).contains("util/helpers", "overridden");
+        verify(projectManager, never()).push(any(PushOperation.class));
+    }
+
+    @Test
+    @DisplayName("an import over an inherited script is refused until that path is confirmed")
+    void importOverAnInheritedScriptAsks() throws Exception {
+        ProjectManager projectManager = Mockito.mock(ProjectManager.class);
+        JsonObject row = importOver(projectManager, true, "ignition/script-python/util/other");
+
+        assertThat(row.get("status").getAsString()).isEqualTo("failed");
+        assertThat(row.get("detail").getAsString()).contains("util/helpers", "inherited from Parent");
+        verify(projectManager, never()).push(any(PushOperation.class));
+
+        row = importOver(projectManager, true, "ignition/script-python/util/helpers");
+
+        assertThat(row.get("status").getAsString()).isEqualTo("created");
+        verify(projectManager).push(any(PushOperation.class));
+    }
+
+    /** Import util/helpers into Child, which inherits one from Parent; the answer's row for it. */
+    private static JsonObject importOver(ProjectManager projectManager, boolean overridable, String... confirmed)
+            throws Exception {
         String path = "ignition/script-python/util/helpers";
         ResourcePath resourcePath = HandlerSupport.decodePath(path);
         RuntimeResourceCollection collection = Mockito.mock(RuntimeResourceCollection.class);
         when(collection.getResource(resourcePath)).thenReturn(Optional.of(Resource.newBuilder()
             .setResourceCollectionName("Parent").setResourcePath(resourcePath)
-            .putData("code.py", "x = 0\n").setOverridable(false).build()));
-        ProjectManager projectManager = Mockito.mock(ProjectManager.class);
+            .putData("code.py", "x = 0\n").setOverridable(overridable).build()));
         when(projectManager.find("Child")).thenReturn(Optional.of(collection));
         when(projectManager.isMutable("Child")).thenReturn(true);
         when(projectManager.getResource("Child", resourcePath)).thenReturn(Optional.empty());
@@ -267,16 +293,14 @@ class TransferRouteHandlerTest {
         when(req.getParameter("project")).thenReturn("Child");
         HttpServletRequest raw = Mockito.mock(HttpServletRequest.class);
         when(raw.getParameterValues("path")).thenReturn(new String[] {path});
+        when(raw.getParameterValues("override")).thenReturn(confirmed.length == 0 ? null : confirmed);
         when(raw.getInputStream()).thenReturn(upload);
         when(req.getRequest()).thenReturn(raw);
 
         JsonObject out = (JsonObject) new TransferRouteHandler(projectManager)
             .apply(req, Mockito.mock(HttpServletResponse.class));
 
-        JsonObject row = out.getAsJsonArray("results").get(0).getAsJsonObject();
-        assertThat(row.get("status").getAsString()).isEqualTo("failed");
-        assertThat(row.get("detail").getAsString()).contains("util/helpers", "overridden");
-        verify(projectManager, never()).push(any(PushOperation.class));
+        return out.getAsJsonArray("results").get(0).getAsJsonObject();
     }
 
     // ---- the manifest ----

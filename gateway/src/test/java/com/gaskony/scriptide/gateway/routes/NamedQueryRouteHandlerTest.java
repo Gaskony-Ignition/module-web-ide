@@ -265,6 +265,7 @@ class NamedQueryRouteHandlerTest {
         Resource parent = Mockito.spy(realResource(name, "SELECT 1", "parent").toBuilder()
             .setOverridable(overridable).setDocumentation(documentation).build());
         Mockito.doReturn(signature(name, "parent")).when(parent).getResourceSignature();
+        Mockito.doReturn("Parent").when(parent).getDefiningCollectionName();
         givenInheritedResource(parent);
     }
 
@@ -386,6 +387,72 @@ class NamedQueryRouteHandlerTest {
         verify(resp).setStatus(HttpServletResponse.SC_CONFLICT);
         verifyNothingPushed();
         assertThat(((JsonObject) body).get("error").getAsString()).contains("Orders/Locked", "overridden");
+    }
+
+    @ParameterizedTest(name = "override: {0}")
+    @ValueSource(strings = {"", ",\"override\":[]", ",\"override\":[\"Orders/Other\"]"})
+    @DisplayName("rename: onto an inherited query nobody confirmed is a 409 naming it, and nothing is pushed")
+    void renameOntoAnInheritedQueryAsks(String override) throws IOException, PushException {
+        givenOwnResource(realResource(PATH, "SELECT 1", "current"));
+        givenInheritedQuery("Orders/Taken", true, "");
+        givenRequest(PROJECT, null, signature(PATH, "current").toString());
+        givenBody("{\"path\":\"" + PATH + "\",\"newPath\":\"Orders/Taken\"" + override + "}");
+
+        JsonObject body = (JsonObject) handler.rename(req, resp);
+
+        verify(resp).setStatus(HttpServletResponse.SC_CONFLICT);
+        verifyNothingPushed();
+        assertThat(body.getAsJsonArray("overrides").toString())
+            .isEqualTo("[{\"path\":\"Orders/Taken\",\"owner\":\"Parent\"}]");
+    }
+
+    @Test
+    @DisplayName("rename: onto an inherited query goes through once it is confirmed")
+    void confirmedRenameOverridesAnInheritedQuery() throws IOException, PushException {
+        givenOwnResource(realResource(PATH, "SELECT 1", "current"));
+        givenInheritedQuery("Orders/Taken", true, "");
+        givenRequest(PROJECT, null, signature(PATH, "current").toString());
+        givenBody("{\"path\":\"" + PATH + "\",\"newPath\":\"Orders/Taken\",\"override\":[\"Orders/Taken\"]}");
+        givenPushSucceeds();
+
+        handler.rename(req, resp);
+
+        assertThat(capturePushedOps()).hasSize(2);
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {"content", "settings"})
+    @DisplayName("a save of the project's own query, locked by the parent since, is refused whatever signature it carries")
+    void saveOfAnOwnQueryTheParentLockedIs409(String half) throws IOException, PushException {
+        Resource own = realResource(PATH, "SELECT 1", "current");
+        when(projectManager.getResource(PROJECT, path(PATH))).thenReturn(Optional.of(own));
+        givenInheritedQuery(PATH, false, "");
+        givenRequest(PROJECT, PATH, signature(PATH, "current").toString());
+        givenBody("{\"sql\":\"SELECT 2\",\"settings\":{\"enabled\":false}}");
+
+        JsonObject body = (JsonObject) ("content".equals(half)
+            ? handler.writeContent(req, resp) : handler.writeSettings(req, resp));
+
+        verify(resp).setStatus(HttpServletResponse.SC_CONFLICT);
+        verifyNothingPushed();
+        assertThat(body.get("locked").getAsBoolean()).isTrue();
+        assertThat(body.get("error").getAsString()).contains("overridden", "The gateway uses the parent's copy");
+    }
+
+    @Test
+    @DisplayName("a project's own query that says it may not be overridden is still the project's to save")
+    void saveOfAnOwnQueryThatChildrenMayNotOverride() throws IOException, PushException {
+        Resource own = Mockito.spy(realResource(PATH, "SELECT 1", "current").toBuilder().setOverridable(false).build());
+        Mockito.doReturn(signature(PATH, "current")).when(own).getResourceSignature();
+        Mockito.doReturn(PROJECT).when(own).getDefiningCollectionName();
+        givenOwnResource(own);
+        givenRequest(PROJECT, PATH, signature(PATH, "current").toString());
+        givenBody("{\"sql\":\"SELECT 2\"}");
+        givenPushSucceeds();
+
+        handler.writeContent(req, resp);
+
+        assertThat(capturePushedOps()).hasSize(1);
     }
 
     @Test
