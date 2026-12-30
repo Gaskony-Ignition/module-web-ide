@@ -574,6 +574,12 @@ def take_inherited_names(page, csrf):
            one["status"] == 409 and one["json"].get("overrides") == [{"path": f"{ROOT}/Taken", "owner": PARENT}]
            and half["status"] == 409 and half["json"].get("overrides") == [{"path": f"{ROOT}/Dst/Two", "owner": PARENT}]
            and own() == before, [one["text"], half["text"], own()])
+    if own() != before:   # only when the check above failed: the ones below are of the page
+        for source, target, status in (("Goer", "Taken", one["status"]), ("Src", "Dst", half["status"])):
+            if status == 200:
+                moved = listing(page).get(f"{ROOT}/{target}", {}).get("signature")
+                call(page, url, "POST", {"path": f"{ROOT}/{target}", "newPath": f"{ROOT}/{source}"}, csrf,
+                     {"If-Match": moved} if source == "Goer" else None)
 
     view_of(page)
     dialog = page.get_by_role("dialog")
@@ -671,7 +677,7 @@ def locked_by_the_parent(page, csrf):
         with page.expect_response(lambda r: r.request.method == "POST" and f"/api/named-queries/{half}/" in r.url) as sent:
             page.locator("button.workspace-save").click()
         for _ in range(60):
-            if page.locator(".workspace-notice.is-error").count() or page.get_by_role("dialog").count():
+            if page.locator(".workspace-notice").count() or page.get_by_role("dialog").count():
                 break
             page.wait_for_timeout(250)
         return [sent.value.status, " ".join(page.locator(".workspace-notice").all_inner_texts()),

@@ -538,6 +538,12 @@ def open_script(page, leaf, path):
     page.wait_for_selector(f".cm-content[aria-label='Code editor: {path}']")
 
 
+def save_said(page):
+    """Whether a save has ended on screen, however it did: a notice other than the parse check's, or a dialog."""
+    return page.locator("[role=dialog]").count() or (
+        page.locator(".workspace-notice").count() and not toolbar_notice(page).startswith("Checking"))
+
+
 def lock_in_parent(page, path):
     """The parent says overridable: false, in its resource.json, scanned in."""
     stamp_on_disk(page, PARENT, path, overridable=False)
@@ -596,6 +602,9 @@ def t_take_an_inherited_name(page):
     expect("rename route: a script onto an inherited name nobody confirmed is a 409 naming it and its project, and moves nothing",
            [refused["status"], (refused["json"] or {}).get("overrides"), elsewhere["status"], held()],
            [409, [{"path": taken, "owner": PARENT}], 409, untouched])
+    if held() != untouched:   # only when the check above failed: the ones below are of the page
+        delete_script(page, CHILD, taken)
+        write_script(page, CHILD, mover, "x = 'moved'")
 
     open_library(page)
     open_script(page, "mover", mover)
@@ -635,6 +644,8 @@ def t_take_an_inherited_name(page):
     expect("import route: a script over an inherited one nobody confirmed says failed, names the parent and writes nothing",
            [answer["status"], f"inherited from {PARENT}" in answer.get("detail", ""), disk_exists(CHILD, "edinh/other"),
             child_source(page, other)], ["failed", True, False, "x = 'parent'"])
+    if disk_exists(CHILD, "edinh/other"):   # only when the check above failed
+        delete_script(page, CHILD, other)
 
     open_library(page)
     page.locator("input[aria-label='Choose a resource zip to import']").set_input_files(
@@ -714,8 +725,7 @@ def t_locked_by_the_parent(page):
     page.keyboard.press("Control+a")
     page.keyboard.insert_text("x = 'typed'")
     first = clicked_response(page, "/api/scripts/content/", "POST", page.get_by_role("button", name="Save script").click)
-    wait_for(lambda: page.locator(".workspace-notice.is-error").count() or page.locator("[role=dialog]").count(),
-             "the page to say how the save went")
+    wait_for(lambda: save_said(page), "the page to say how the save went")
     why = f"The parent project does not allow 'edinh/own' to be overridden, so nothing was written. The gateway uses the parent's copy, not the one in {CHILD}"  # noqa: E501
     expect("locked: saving a tab on the project's own copy, locked by the parent since, is refused, says the gateway uses "
            "the parent's copy, and keeps the text",
@@ -749,8 +759,7 @@ def t_locked_by_the_parent(page):
     type_into_editor(page, "x = 'child'")
     refused = clicked_response(page, "/api/scripts/content/", "POST",
                                page.get_by_role("button", name="Save script").click)
-    wait_for(lambda: page.locator(".workspace-notice.is-error").count() or page.locator("[role=dialog]").count(),
-             "the page to say how the save went")
+    wait_for(lambda: save_said(page), "the page to say how the save went")
     expect("inherit: saving over a script the parent does not let be overridden is refused, says so and writes nothing",
            [refused.status, "does not allow 'edinh/staged' to be overridden" in toolbar_notice(page),
             disk_exists(CHILD, "edinh/staged"), editor(page).inner_text()], [409, True, False, "x = 'child'"])
@@ -818,8 +827,7 @@ def t_web_dev_again(page):
     wait_for(lambda: not nav.get_by_title(f"Add doPost to {INH_AGAIN}").count(), "the tree to list doPost")
     kept = editor(page).inner_text()
     page.get_by_role("button", name="Save script").click()
-    wait_for(lambda: page.locator(".workspace-notice", has_text="Saved").count() or page.locator("[role=dialog]").count(),
-             "the page to say how the save went")
+    wait_for(lambda: save_said(page), "the page to say how the save went")
     _, files = endpoint_files(CHILD, INH_AGAIN)
     expect("web dev: adding the method from the tree and saving the kept tab writes its text, beside the parent's doGet",
            [kept, page.locator("[role=dialog]").count(), files.get("doPost.py"), files.get("doGet.py", "").strip()],
