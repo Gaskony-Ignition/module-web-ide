@@ -177,7 +177,10 @@ validate_editor_library.py	history: saving the restored text puts the old versio
 validate_editor_library.py	history: the dialog opens
 validate_editor_library.py	history: the preview shows the selected version
 validate_editor_library.py	inherit web dev: saving doGet keeps the parent's config.json and doPost in the child's copy, read from the gateway
+validate_editor_library.py	inherit web dev: the child serves the new text with the parent's content type, the parent its own,
+validate_editor_library.py	inherit web dev: the child's config.json is the parent's with only the text changed, and the parent's
 validate_editor_library.py	inherit web dev: the child's endpoint still refuses GET and POST without sign-in
+validate_editor_library.py	inherit web dev: the first save of an overridden text resource is accepted
 validate_editor_library.py	inherit: Compare with parent is not offered before overriding
 validate_editor_library.py	inherit: Override alone writes nothing to the child project
 validate_editor_library.py	inherit: Override in <project> unlocks the buffer and says the copy is created on save

@@ -114,6 +114,7 @@ Fixes from the independent review of 2.1.0 (GAS-636).
   `config.json` (with **Require authentication** and the roles) and the other verbs' scripts, and the gateway then
   answered that endpoint with an error (500 for GET, 405 for POST) instead of asking for a sign-in. This was so in 2.1.0
   too. The override now starts from all of the inherited copy's files; only the one being saved is the child's.
+- The first save of an override of an inherited Web Dev text resource was refused ("Invalid data key"), so the override could not be made from the page. It now writes the child's copy with the parent's settings and the new text.
 - A Project Library script's tab showed its last name when opened from the tree, but its full module path when opened by
   **Restore**, go to definition, the Problems panel, search or quick open. The tab now always shows the last name, as the
   tree does, with the full path in its tooltip. Messages, the session banner, the recovery bar, the Problems panel and the

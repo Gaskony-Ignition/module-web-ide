@@ -2,6 +2,7 @@ package com.gaskony.scriptide.gateway.routes;
 
 import com.google.common.collect.ImmutableSet;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import com.inductiveautomation.ignition.common.ImmutableBytes;
 import com.inductiveautomation.ignition.common.resourcecollection.ChangeOperation;
 import com.inductiveautomation.ignition.common.resourcecollection.PushException;
@@ -203,6 +204,34 @@ class ScriptWriteHandlerTest {
         assertThat(written.getData("doPost.py").map(b -> b.getBytesAsString()))
             .contains("def doPost(request, session):\n\tpass");
         assertThat(written.getData("doGet.py").map(b -> b.getBytesAsString())).contains("x = 1\n");
+    }
+
+    @Test
+    @DisplayName("the first save of an overridden Web Dev text resource changes only the text in its config.json")
+    void webDevTextOverrideChangesOnlyTheText() throws IOException, PushException {
+        String endpoint = "com.inductiveautomation.webdev/resources/page";
+        String config = "{\"resource-type\":\"text-resource\",\"content-type\":\"text/css\","
+            + "\"doGet\":{\"require-auth\":true,\"required-roles\":\"Administrator\"},\"text\":\"a {}\"}";
+        Resource written = pushedOverride(endpoint, "config.json#text", Resource.newBuilder()
+            .setResourceCollectionName("Parent").setResourcePath(HandlerSupport.decodePath(endpoint))
+            .putData("config.json", config).build());
+
+        assertThat(written.getDataKeys()).containsExactly("config.json");
+        assertThat(JsonParser.parseString(written.getData("config.json").orElseThrow().getBytesAsString()))
+            .isEqualTo(JsonParser.parseString(config.replace("a {}", "x = 1\\n")));
+    }
+
+    @Test
+    @DisplayName("a text save of a Web Dev resource that nothing holds is refused, and writes nothing")
+    void textSaveWithNothingToOverrideIsRefused() throws IOException, PushException {
+        when(req.getParameter("path")).thenReturn("com.inductiveautomation.webdev/resources/page");
+        when(req.readBody()).thenReturn("{\"source\":\"a {}\",\"key\":\"config.json#text\"}");
+
+        Object body = write(null);
+
+        verify(resp).setStatus(HttpServletResponse.SC_BAD_REQUEST);
+        verify(projectManager, never()).push(any(PushOperation.class));
+        assertThat(((JsonObject) body).get("error").getAsString()).contains("Invalid data key");
     }
 
     /**

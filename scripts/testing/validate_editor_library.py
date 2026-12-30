@@ -30,6 +30,7 @@ SHARED_PATH = LIB + SHARED
 INH_TIMER = "ignition/timer/EdInhTick"   # a parent timer, overridden in EdChild
 WD = "com.inductiveautomation.webdev/resources"
 INH_WD = "edinh_guarded"   # a parent Web Dev endpoint (sign-in required, two verbs), overridden in EdChild
+INH_PAGE = "edinh_page"    # a parent Web Dev text resource, overridden in EdChild
 TREE = "nav[aria-label='Scripting']"
 
 
@@ -38,7 +39,7 @@ def cleanup(page):
         sh(f"rm -rf {PROJECTS_DIR}/{project}/{LIB}edlib* {PROJECTS_DIR}/{project}/{LIB}edinh "
            f"{PROJECTS_DIR}/{project}/ignition/startup {PROJECTS_DIR}/{project}/ignition/timer "
            f"{PROJECTS_DIR}/{project}/{LIB}edx {PROJECTS_DIR}/{project}/{LIB}edtree {PROJECTS_DIR}/{project}/{LIB}edpick "
-           f"{PROJECTS_DIR}/{project}/{WD}/{INH_WD}")
+           f"{PROJECTS_DIR}/{project}/{WD}/{INH_WD} {PROJECTS_DIR}/{project}/{WD}/{INH_PAGE}")
     run_jython(page, "system.project.requestScan()\n")
     page.wait_for_timeout(1500)
 
@@ -452,9 +453,18 @@ def served(project, endpoint, method):
         return e.code
 
 
-def endpoint_files(project):
+def served_text(project, endpoint):
+    """What a client that has not signed in gets from a GET: [status, content type, body]."""
+    try:
+        with urllib.request.urlopen(f"{GATEWAY_URL}/system/webdev/{project}/{endpoint}", timeout=20) as r:
+            return [r.status, r.headers.get("Content-Type", "").split(";")[0], r.read().decode()]
+    except urllib.error.HTTPError as e:
+        return [e.code, "", ""]
+
+
+def endpoint_files(project, endpoint=INH_WD):
     """Each file of the endpoint as the gateway holds it on disk, resource.json's `files` and the rest by name."""
-    base = f"{PROJECTS_DIR}/{project}/{WD}/{INH_WD}"
+    base = f"{PROJECTS_DIR}/{project}/{WD}/{endpoint}"
     _, listing = sh(f"ls {base}")
     out = {}
     for name in listing.split():
@@ -500,6 +510,43 @@ def t_inherit_web_dev(page):
            [["config.json", "doGet.py", "doPost.py"], {"config.json": config, "doGet.py": child_get, "doPost.py": post_py}])
     expect("inherit web dev: the child's endpoint still refuses GET and POST without sign-in",
            [served(CHILD, INH_WD, "GET"), served(CHILD, INH_WD, "POST")], [401, 401])
+
+    # A text resource, overridden by saving the file it serves. Web Dev 8.3.10 reads only its
+    # content type and text, so it asks for no sign-in; the sign-in keys here must still be kept.
+    parent_page = {"resource-type": "text-resource", "content-type": "text/css", "doGet": verb,
+                   "text": "body { color: red; }"}
+    child_text = "body { color: blue; }"
+    base = f"{PROJECTS_DIR}/{PARENT}/{WD}/{INH_PAGE}"
+    sh(f"mkdir -p {base} && cat > {base}/resource.json <<'EOF'\n{json.dumps(dict(meta, files=['config.json']))}\nEOF\n"
+       f"printf '%s' '{json.dumps(parent_page)}' > {base}/config.json", check=True)
+    run_jython(page, "system.project.requestScan()\n")
+    parent_answer = [200, "text/css", parent_page["text"]]
+    wait_for(lambda: served_text(CHILD, INH_PAGE) == parent_answer, "the parent's text to be served in the child", 30)
+
+    open_ide(page, CHILD)
+    page.get_by_role("button", name="Web Dev", exact=True).click()
+    endpoint = page.locator("nav[aria-label='Web Dev'] .file-tree-package", has_text=INH_PAGE).first
+    endpoint.wait_for(timeout=10000)
+    if endpoint.get_attribute("aria-expanded") != "true":
+        endpoint.click()
+    page.locator("nav[aria-label='Web Dev'] .file-tree-item", has_text=f"{INH_PAGE}.css").click()
+    page.wait_for_selector(".cm-content", timeout=15000)
+    page.get_by_role("button", name=f"Override in {CHILD}").click()
+    type_into_editor(page, child_text)
+    saved = clicked_response(page, "/api/scripts/content/", "POST",
+                             page.get_by_role("button", name="Save script").click)
+    expect("inherit web dev: the first save of an overridden text resource is accepted",
+           saved.status, 200, f"{saved.status} {saved.text()[:120]}")
+    files, held = endpoint_files(CHILD, INH_PAGE)
+    expect("inherit web dev: the child's config.json is the parent's with only the text changed, and the parent's "
+           "is as it was, read from the gateway",
+           [files, {name: json.loads(body) for name, body in held.items()}, endpoint_files(PARENT, INH_PAGE)],
+           [["config.json"], {"config.json": dict(parent_page, text=child_text)},
+            [["config.json"], {"config.json": json.dumps(parent_page)}]])
+    expect("inherit web dev: the child serves the new text with the parent's content type, the parent its own, "
+           "neither asking for a sign-in",
+           [served_text(CHILD, INH_PAGE), served_text(PARENT, INH_PAGE)],
+           [[200, "text/css", child_text], parent_answer])
 
 
 def t_events(page):

@@ -627,8 +627,13 @@ public final class ScriptResourceRouteHandler {
                     inherited.getData(dataKey).ifPresent(data -> builder.putData(dataKey, data)));
             });
             try {
-                applyScriptBody(builder, resourcePath, body.key, body.source, newBytes,
-                    inheritedOpt.orElse(null));
+                if (inheritedOpt.isPresent() && WebDevResources.TEXT_DATA_KEY.equals(body.key)
+                        && isWebDevPath(resourcePath)) {
+                    applyWebDevText(builder, inheritedOpt.get(), body.source);
+                } else {
+                    applyScriptBody(builder, resourcePath, body.key, body.source, newBytes,
+                        inheritedOpt.orElse(null));
+                }
             } catch (IllegalArgumentException e) {
                 return HandlerSupport.error(resp, HttpServletResponse.SC_BAD_REQUEST,
                     e.getMessage());
