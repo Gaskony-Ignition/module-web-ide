@@ -572,6 +572,20 @@ def api_checks():
            all(status == 400 and "historyMaxAge" in error and "-2147483648 to 2147483647" in error for status, error in said)
            and after["local_obj"].get("historyMaxAge") == 7 and after["signature"] == before["signature"],
            [said, after["local_obj"]])
+    said = []
+    for number in ("3000000000", "4.7", "1e3", 4.7):
+        bad = {**before["local_obj"], "historyMaxAge": number}
+        for r in (save(FP + "/props", bad, before["signature"]),
+                  call("POST", "/api/tags/write", {"path": FP + "/props.historyMaxAge", "value": number}),
+                  create(FP, bad, "Overwrite"),
+                  call("POST", "/api/tags/import", {"basePath": FP, "content": json.dumps(bad), "format": "json",
+                                                    "collision": "Overwrite"})):
+            said.append([r["status"], (r["json"] or {}).get("error", "")])
+    after = edit(FP + "/props")
+    record("a save, a write, a create and an import of a tag property given 4.7, or 3000000000, 4.7 and 1e3 as text, are a 400 naming the property and the range, and leave the tag",  # noqa: E501 - one literal, read by check_inventory.py
+           all(status == 400 and "historyMaxAge" in error and "-2147483648 to 2147483647" in error for status, error in said)
+           and after["local_obj"].get("historyMaxAge") == 7 and after["signature"] == before["signature"],
+           [said, after["local_obj"]])
     # as text the platform would round the first to 5 and drop the second
     create(FP, atomic("text4", "Int4", 5), "Overwrite")
     before = edit(FP + "/text4")
@@ -1706,6 +1720,18 @@ def editor_checks():
     ok = wait_saved(FP + "/m1/Speed", lambda e: "deadband" not in e["local_obj"])
     record("...and saving reverts the override on the gateway (deadband gone from local, resolved 0.5)",
            bool(ok) and ok["resolved_obj"].get("deadband") == 0.5, ok and ok["resolved_obj"])
+    # An override equal to the definition's: Reset changes no value, so the box has to be told to drop the text.
+    field("Value", "Value").fill("4")
+    field("Value", "Value").fill("3.5")
+    said = [page.get_by_role("button", name="Reset Value to inherited/default", exact=True).count()]
+    field("Value", "Value").fill("abc")
+    said.append(field("Value", "Value").get_attribute("aria-invalid"))
+    page.get_by_role("button", name="Reset Value to inherited/default", exact=True).click()
+    record("Reset of a Value overridden with the definition's own 3.5 drops the text the box refused and shows 3.5",
+           said == [1, "true"] and until(lambda: field("Value", "Value").input_value() == "3.5", 6) is True
+           and field("Value", "Value").get_attribute("aria-invalid") is None
+           and page.locator(".tag-form-error").count() == 0,
+           [said, field("Value", "Value").input_value(), field("Value", "Value").get_attribute("aria-invalid")])
     close_all_tabs()
 
     # ---- alarms
@@ -2137,11 +2163,38 @@ def editor_checks():
     record("3000000000 typed on the JSON tab for a whole-number property is refused on saving, naming the property and the range, and the tag on the gateway is unchanged",  # noqa: E501 - one literal, read by check_inventory.py
            told is True and dirty_tab() and after["local_obj"].get("historyMaxAge") == 7
            and after["signature"] == before["signature"], [notice(), after["local_obj"]])
+    set_json(json.dumps({**json.loads(json_buffer()), "historyMaxAge": "1e3"}, indent=2))
+    page.locator(".workspace-save").click()
+    told = until(lambda: "historyMaxAge" in notice() and "1e3" in notice()
+                 and "-2147483648 to 2147483647" in notice(), 8)
+    after = edit(FP + "/json4")
+    record("text that is no plain whole number, typed on the JSON tab for one, is refused in the same way, and the tag on the gateway is unchanged",  # noqa: E501 - one literal, read by check_inventory.py
+           told is True and dirty_tab() and after["local_obj"].get("historyMaxAge") == 7
+           and after["signature"] == before["signature"], [notice(), after["local_obj"]])
     set_json(json.dumps({**json.loads(json_buffer()), "historyMaxAge": 2147483647}, indent=2))
     page.locator(".workspace-save").click()
     ok = wait_saved(FP + "/json4", lambda e: e["local_obj"].get("historyMaxAge") == 2147483647)
     record("...and the most it holds is saved from there", bool(ok), [notice(), edit(FP + "/json4")["local_obj"]])
     close_all_tabs()
+
+    # a value for a data type bound to a UDT parameter: the page cannot know the type, and sends what was typed
+    create(TYPES, {"name": UDT + "_bound", "tagType": "UdtType",
+                   "parameters": {"kind": {"dataType": "String", "value": "Int4"}},
+                   "tags": [{**atomic("v", value=5), "dataType": {"bindType": "parameter", "binding": "{kind}"}}]}, "Overwrite")
+    member = f"{TYPES}/{UDT}_bound/v"
+    page.get_by_role("button", name="Refresh", exact=True).click()
+    expand(TYPES)
+    until(lambda: row(f"{TYPES}/{UDT}_bound").count() == 1, 6)
+    open_tag(member)
+    field("Value", "Value").fill("4.7")
+    said = page.locator(".tag-form-error").count()
+    page.locator(".workspace-save").click()
+    ok = wait_saved(member, lambda e: e["local_obj"].get("value") == "4.7")
+    record("4.7 typed in the Value box of a tag whose data type is bound to a UDT parameter is saved as typed, with no error",
+           said == 0 and bool(ok) and ok["local_obj"].get("dataType") == {"bindType": "parameter", "binding": "{kind}"}
+           and not dirty_tab(), [said, notice(), edit(member)["local_obj"]])
+    close_all_tabs()
+    delete(f"{TYPES}/{UDT}_bound")
 
 
 def save_ctrl_s_in_form():
@@ -2236,6 +2289,38 @@ def layout_checks():
         page.wait_for_timeout(300)
         audit(f"{tag} JSON tab")
         props_tab()
+        # Every place a refused number is told: under its field, in an alarm, and in the gateway's own notice.
+        field("Value", "Value").fill("3000000000")
+        section("Alarms").get_by_label("Setpoint", exact=True).fill("abc")
+        page.wait_for_timeout(300)
+        said = [page.locator(".tag-form-error").count(), section("Alarms").get_by_label("Setpoint", exact=True).get_attribute("aria-invalid")]
+        audit(f"{tag} refused numbers in the form")
+        json_tab()
+        set_json(json.dumps({**json.loads(json_buffer()), "historyMaxAge": 3000000000}, indent=2))
+        page.locator(".workspace-save").click()
+        until(lambda: "historyMaxAge" in notice(), 8)
+        audit(f"{tag} the gateway's refusal of a property's number")
+        fits = page.locator(".workspace-notice").evaluate(
+            "e => { const b = e.getBoundingClientRect(); return b.height > 0 && b.top >= 0 && b.right <= innerWidth"
+            " && e.scrollHeight <= e.clientHeight && e.scrollWidth <= e.clientWidth; }") if notice() else None
+        record(f"{tag} both fields are marked as refused, and the gateway's refusal is shown whole",
+               said == [1, "true"] and "historyMaxAge" in notice() and fits is True, [said, fits, notice()])
+        if (w, h) == (1366, 640):
+            page.screenshot(path=str(SHOTS / "06-refused-property.png"))
+        close_all_tabs()
+        expand(TYPES)
+        open_tag(UDT_PATH)
+        json_tab()
+        typed = json.loads(json_buffer())
+        typed["parameters"]["count"] = {"dataType": "Double", "value": 1}
+        set_json(json.dumps(typed, indent=2))
+        props_tab()
+        section("Parameters").get_by_label("count value", exact=True).fill("4.7")
+        section("Parameters").scroll_into_view_if_needed()
+        page.wait_for_timeout(300)
+        audit(f"{tag} UDT parameters with a type the gateway lacks and a refused number")
+        if (w, h) == (1366, 640):
+            page.screenshot(path=str(SHOTS / "07-udt-parameters.png"))
         close_all_tabs()
 
     # Prove the check catches the tab-strip bug and that the shipped CSS fixes it.
@@ -2261,8 +2346,8 @@ def layout_checks():
 
 
 def screenshot_checks():
-    """Only the screenshots of sections that ran: D writes 01-02, C writes 03-05."""
-    expected = (["01-tree-and-memory-tag.png", "02-udt-member-form.png"] if want("D") else []) \
+    """Only the screenshots of sections that ran: D writes 01-02 and 06-07, C writes 03-05."""
+    expected = (["01-tree-and-memory-tag.png", "02-udt-member-form.png", "06-refused-property.png", "07-udt-parameters.png"] if want("D") else []) \
         + (["03-udt-member-inherited.png", "04-alarms.png", "05-json-tab.png"] if want("C") else [])
     if not expected:
         return
