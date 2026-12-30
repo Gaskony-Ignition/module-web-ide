@@ -44,7 +44,7 @@ attributes below. `NamedQuery.CURRENT_RESOURCE_VERSION` is **2**,
 top-level `documentation` field — verified both on the built resource
 (`getDocumentation()` returned the string) and on disk, where a real
 Designer-written query carries `"documentation": "…"` beside `"version": 2` and
-nothing named `description` inside `attributes`. See 1.5 for the asymmetry this
+nothing named `description` inside `attributes`. See 1.6 for the asymmetry this
 creates.
 
 The full attributes object `toResource` produced for a query with every field
@@ -165,9 +165,16 @@ writer does not come back through the platform's own reader — measured both wa
 `getDocumentation()` returned it, `fromResource(...).getDescription()` returned
 null, and adding a `description` attribute by hand made `fromResource` return it.
 
+`toResource` also leaves the documentation alone when the description is empty: it
+only removes a `description` attribute. A cleared description therefore kept its
+old text until 2.1.1.
+
 This module reads the description from `getDocumentation()`, falling back to the
-`description` attribute when one is present, and writes it only through
-`toResource`. Do not "fix" this by hanging a `description` attribute on the
+`description` attribute when there is no documentation. A save starts from that
+same text, for the project's own copy and for an inherited one it overrides. It
+writes through `toResource` and then sets the documentation itself, to the
+description or to nothing (`NamedQueryRouteHandler.build`), so an empty one clears
+it. Do not "fix" the asymmetry by hanging a `description` attribute on the
 resource: that is the hand-built-attribute failure mode this whole document
 exists to avoid.
 
@@ -192,7 +199,7 @@ runnable path anyway. Every route and every example below uses that form.
 | `DELETE /api/named-queries/content/Orders%2FInsert?project=P` | `If-Match` required; 428 without. A folder takes its children with it |
 | `GET /api/named-queries/settings/Orders%2FInsert?project=P` | `{path, signature, version, legacy, origin, owner, mutable, settings, databases, editable, vocabulary}` |
 | `POST /api/named-queries/settings/Orders%2FInsert?project=P` | body `{settings}` + `If-Match`; unknown keys are a 400, never dropped; `{ok, signature}` |
-| `POST /api/named-queries/rename?project=P` | body `{path, newPath, baseSignature?}` — see the rename rules |
+| `POST /api/named-queries/rename?project=P` | body `{path, newPath, baseSignature?, override?}` — see the rename rules |
 | `POST /api/named-queries/test?project=P` | body `{path, parameters, sql?, settings?}` |
 
 ### The listing
@@ -254,7 +261,8 @@ A settings write is a PARTIAL update: only the keys present are applied, onto th
 `toResource`. That is what preserves fields this release does not edit (the syntax
 provider, the named theme) instead of blanking them, and it makes the response
 object safe for a client to echo back unchanged. `description` is read from the
-resource documentation and written through `toResource` — see §1.6.
+resource documentation and written to it, through `toResource` and then directly,
+so an empty one clears it — see §1.6.
 
 ### Creating a query
 
@@ -301,6 +309,10 @@ collision before anything is pushed. What the path names decides the rest:
   can retarget every open tab in one pass.
 
 Moving a folder into itself is a 400; a destination that already exists is a 409.
+A destination the project inherits is a 409 too, with
+`overrides: [{path, owner}]` naming every such query, until the request lists
+those paths in `override`. One the parent marks `overridable: false` is refused
+whatever `override` says.
 
 ### Legacy (version-1) queries
 
@@ -398,6 +410,10 @@ inherited query creates the local override — starting from the parent's settin
 so the override keeps its parameters rather than reverting to defaults. A delete
 or a rename of a query this project does not own is a 404, not a silent edit of
 the parent.
+
+A query whose parent says `overridable: false` lists with `overridable: false`
+(the field is absent otherwise). Every write to it is a 409 with `locked: true`,
+also when this project has a copy of its own: the gateway uses the parent's.
 
 ## 3. The UI
 
