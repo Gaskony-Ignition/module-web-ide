@@ -319,7 +319,7 @@ public final class NamedQueryRouteHandler {
                 // so the override keeps its parameters and settings and changes
                 // only the SQL. Building a default here would silently drop them.
                 try {
-                    q = readInherited(inherited.get());
+                    q = readHeld(inherited.get());
                 } catch (Exception e) {
                     return HandlerSupport.error(resp, HttpServletResponse.SC_BAD_GATEWAY,
                         "Could not read the inherited query to override it: " + e.getMessage());
@@ -334,7 +334,7 @@ public final class NamedQueryRouteHandler {
                 return stale;
             }
             try {
-                q = NamedQueryCodec.read(existing);
+                q = readHeld(existing);
             } catch (Exception e) {
                 return HandlerSupport.error(resp, HttpServletResponse.SC_BAD_GATEWAY,
                     "Could not read the existing query: " + e.getMessage());
@@ -532,7 +532,7 @@ public final class NamedQueryRouteHandler {
                 return stale;
             }
             try {
-                q = readInherited(inherited.get());
+                q = readHeld(inherited.get());
             } catch (Exception e) {
                 return HandlerSupport.error(resp, HttpServletResponse.SC_BAD_GATEWAY,
                     "Could not read the inherited query to override it: " + e.getMessage());
@@ -545,7 +545,7 @@ public final class NamedQueryRouteHandler {
                 return stale;
             }
             try {
-                q = NamedQueryCodec.read(existing);
+                q = readHeld(existing);
             } catch (Exception e) {
                 return HandlerSupport.error(resp, HttpServletResponse.SC_BAD_GATEWAY,
                     "Could not read the existing query: " + e.getMessage());
@@ -939,14 +939,19 @@ public final class NamedQueryRouteHandler {
             : existing.toBuilder();
         builder.setResourceCollectionName(project).setResourcePath(path);
         NamedQuery.toResource(q).accept(builder);
+        // toResource writes the description only when there is one, so a cleared one would leave the old text.
+        builder.setDocumentation(q.getDescription());
         return builder.build();
     }
 
-    /** What an override starts from. The platform's reader leaves out the documentation, so it is put back. */
-    private static NamedQuery readInherited(Resource inherited) throws Exception {
-        NamedQuery q = NamedQueryCodec.read(inherited);
-        if (q.getDescription() == null || q.getDescription().isEmpty()) {
-            q.setDescription(inherited.getDocumentation());
+    /**
+     * What a save starts from: this project's copy, or the inherited one it overrides. The platform's reader
+     * leaves out the documentation, so it is put back, and it wins as it does in {@link NamedQueryCodec#toJson}.
+     */
+    private static NamedQuery readHeld(Resource held) throws Exception {
+        NamedQuery q = NamedQueryCodec.read(held);
+        if (held.getDocumentation() != null && !held.getDocumentation().isEmpty()) {
+            q.setDescription(held.getDocumentation());
         }
         return q;
     }

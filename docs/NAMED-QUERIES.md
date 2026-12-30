@@ -258,9 +258,11 @@ resource documentation and written through `toResource` — see §1.6.
 
 ### Creating a query
 
-`POST …/content/<path>` with no `If-Match` creates. The new query lands on the
-platform's defaults, PINNED by the server rather than inherited from the
-constructor (`NamedQueryCodecTest.createDefaultsArePinned` fails if one moves):
+`POST …/content/<path>` with no `If-Match` creates. It is refused, and nothing is
+written, when the name is taken: 428 if this project has the query, 409 if it is
+inherited from a parent project. The new query lands on the platform's defaults,
+PINNED by the server rather than inherited from the constructor
+(`NamedQueryCodecTest.createDefaultsArePinned` fails if one moves):
 
 | | |
 | --- | --- |

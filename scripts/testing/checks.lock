@@ -348,6 +348,7 @@ validate_named_queries.py	New named query: Create writes an empty query.sql and 
 validate_named_queries.py	New named query: a name with a space is refused, Create stays disabled
 validate_named_queries.py	New named query: on a stale list, a name inherited since is refused, named, and nothing is written
 validate_named_queries.py	New named query: the new query opens in the editor (Authoring tab selected)
+validate_named_queries.py	Override: editing the SQL and clearing the description in one Ctrl+S clears it in Template's copy, not the parent's
 validate_named_queries.py	Override: saving the SQL keeps the parent's description and settings in Template's copy
 validate_named_queries.py	Override: saving the SQL of a query the parent does not let be overridden is refused, says so and writes nothing
 validate_named_queries.py	Override: saving the settings of a query the parent does not let be overridden is refused, says so and writes nothing
@@ -367,6 +368,7 @@ validate_named_queries.py	Rename dialog: the listing has the new path and not th
 validate_named_queries.py	Rename folder: every open query in it moves with its unsaved settings, and none is recreated at the old path
 validate_named_queries.py	Save query: a row limit beyond 2^53 is written digit for digit, and stays so when only the description is edited
 validate_named_queries.py	Save query: a settings write refused after the SQL landed says so and leaves only the SQL saved
+validate_named_queries.py	Save query: clearing the description of the project's own query clears it on the gateway
 validate_named_queries.py	Save query: database, documentation and the one remaining security row are on disk
 validate_named_queries.py	Save query: parameters on disk are in the table's order, with the integer sqlType codes
 validate_named_queries.py	Save query: query.sql holds exactly the typed SQL

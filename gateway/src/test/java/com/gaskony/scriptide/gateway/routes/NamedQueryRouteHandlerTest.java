@@ -7,6 +7,7 @@ import com.inductiveautomation.ignition.common.db.namedquery.NamedQuery;
 import com.inductiveautomation.ignition.common.resourcecollection.ChangeOperation;
 import com.inductiveautomation.ignition.common.resourcecollection.PushException;
 import com.inductiveautomation.ignition.common.resourcecollection.Resource;
+import com.inductiveautomation.ignition.common.resourcecollection.ResourceBuilder;
 import com.inductiveautomation.ignition.common.resourcecollection.ResourceId;
 import com.inductiveautomation.ignition.common.resourcecollection.ResourcePath;
 import com.inductiveautomation.ignition.common.resourcecollection.ResourceSignature;
@@ -300,7 +301,7 @@ class NamedQueryRouteHandlerTest {
     @CsvSource(delimiter = '|', value = {
         "content|{\"sql\":\"SELECT 2\"}|the parent's notes",
         "settings|{\"settings\":{\"enabled\":false}}|the parent's notes",
-        "settings|{\"settings\":{\"description\":\"\"}}|"})
+        "settings|{\"settings\":{\"description\":\"\"}}|''"})
     @DisplayName("the first save of an override keeps the inherited documentation, unless it clears it")
     void overrideKeepsTheInheritedDocumentation(String half, String body, String expected)
             throws IOException, PushException {
@@ -317,6 +318,59 @@ class NamedQueryRouteHandlerTest {
 
         assertThat(ChangeOperation.getResourceFromChange(capturePushedOps().get(0)).getDocumentation())
             .isEqualTo(expected);
+    }
+
+    @Test
+    @DisplayName("overriding by the SQL and then clearing the description clears the child's copy")
+    void overrideBySqlThenClearedDescription() throws IOException, PushException {
+        givenInheritedQuery(PATH, true, "the parent's notes");
+        givenRequest(PROJECT, PATH, signature(PATH, "parent").toString());
+        givenBody("{\"sql\":\"SELECT 2\"}");
+        givenPushSucceeds();
+        handler.writeContent(req, resp);
+        Resource child = ChangeOperation.getResourceFromChange(capturePushedOps().get(0));
+        Mockito.clearInvocations(projectManager);
+
+        assertThat(child.getDocumentation()).isEqualTo("the parent's notes");
+        assertThat(savedOver(child, "{\"settings\":{\"description\":\"\"}}").getDocumentation()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("settings: clearing the description of the project's own query clears it")
+    void clearedDescriptionIsCleared() throws IOException, PushException {
+        assertThat(savedOver(described(), "{\"settings\":{\"description\":\"\"}}").getDocumentation()).isEmpty();
+    }
+
+    @ParameterizedTest(name = "description attribute: {0}")
+    @ValueSource(strings = {"", "an older text"})
+    @DisplayName("content: an SQL-only save keeps the description the page shows")
+    void sqlOnlySaveKeepsTheDescription(String attribute) throws IOException, PushException {
+        ResourceBuilder held = described().toBuilder();
+        if (!attribute.isEmpty()) {
+            held.putAttribute("description", attribute);
+        }
+
+        assertThat(savedOver(held.build(), "{\"sql\":\"SELECT 2\"}").getDocumentation()).isEqualTo("own notes");
+    }
+
+    private static Resource described() {
+        return realResource(PATH, "SELECT 1", "read").toBuilder().setDocumentation("own notes").build();
+    }
+
+    /** What a save of the project's own query pushes: its SQL if the body has any, otherwise its settings. */
+    private Resource savedOver(Resource own, String body) throws IOException, PushException {
+        Resource held = Mockito.spy(own);
+        Mockito.doReturn(signature(PATH, "read")).when(held).getResourceSignature();
+        givenOwnResource(held);
+        givenRequest(PROJECT, PATH, signature(PATH, "read").toString());
+        givenBody(body);
+        givenPushSucceeds();
+        if (body.contains("\"sql\"")) {
+            handler.writeContent(req, resp);
+        } else {
+            handler.writeSettings(req, resp);
+        }
+        return ChangeOperation.getResourceFromChange(capturePushedOps().get(0));
     }
 
     @Test
