@@ -370,33 +370,51 @@ with sync_playwright() as p:
     shot(page, "editor.png")
 
     # ---------- completions ----------
-    editor = page.locator(".cm-content").first
-    editor.click()
-    page.keyboard.press("Control+End")
+    # Typed where a person would: a second read in shiftTotals. The line sits high in the editor and the side bar
+    # and outline are closed, so the list and its description open beside the code and cover neither the line
+    # being typed nor each other.
+    page.keyboard.press("Control+B")
+    if page.locator(".outline-close").count():
+        page.locator(".outline-close").first.click()
+    # The tag list folded too, which lifts the line far enough for the whole description to end above the status bar.
+    page.locator('.cm-foldGutter [title="Fold line"]').first.click()
+    page.wait_for_timeout(300)
+    line = page.locator(".cm-line", has_text="values = system.tag.readBlocking").first
+    line.click()
+    page.keyboard.press("End")
     page.keyboard.press("Enter")
-    page.keyboard.type("system.tag.", delay=90)
-    page.wait_for_timeout(2500)
+    page.keyboard.type("limits = system.tag.read", delay=90)
+    page.wait_for_selector(".cm-tooltip-autocomplete", timeout=10000)
+    page.wait_for_timeout(1500)
+    page.keyboard.press("ArrowDown")    # readBlocking, the one this script uses
+    page.wait_for_timeout(1500)
     shot(page, "completion.png")
     page.keyboard.press("Escape")
 
     # ---------- a diagnostic ----------
-    # Undo the completion typing FIRST, so the broken line is the only thing
-    # wrong in the file. An earlier pass left a half-typed `system.tag.` above
-    # it, and the shot then showed two markers with the caption explaining one.
+    # Undo the completion typing FIRST, so the broken line is the only thing wrong in the file.
     for _ in range(30):
         page.keyboard.press("Control+Z")
+    page.keyboard.press("Control+B")
     page.wait_for_timeout(1200)
     page.keyboard.press("Control+End")
-    page.keyboard.type("\n\ndef recoveryLoss(before after):\n\treturn before - after\n",
-                       delay=55)
-    # The squiggle, the gutter mark and the ruler entry all arrive on the
-    # server's answer, not on the keystroke.
+    page.keyboard.type("\ndef gradeLoss(before after):\nreturn round(before - after, 3)", delay=55)    # the editor indents the second line itself
+    # The squiggle, the gutter mark and the ruler entry all arrive on the server's answer, not on the keystroke.
     page.wait_for_timeout(4500)
-    # And the Problems panel, because a squiggle is a few pixels wide in a README
-    # thumbnail while a row of text is readable.
+    # And the Problems panel, because a squiggle is a few pixels wide in a README thumbnail while a row of text is
+    # readable. The panel takes the bottom of the editor, so the broken line is brought back into view after it opens.
     open_panel_tab(page, "Problems")
-    page.wait_for_timeout(2500)
+    page.wait_for_timeout(1500)
+    page.locator(".cm-content").first.click()
+    page.keyboard.press("Control+End")
+    page.wait_for_timeout(500)
+    # The gateway events folded, so the script being edited shows in the tree above the cut.
+    page.locator(".file-tree").get_by_text("Gateway Events", exact=True).click()
+    # From a whole line, not a sliver of one.
+    page.locator(".cm-line", has_text="def recoveryLoss").first.evaluate("e => e.scrollIntoView({block: 'start'})")
+    page.wait_for_timeout(1500)
     shot(page, "diagnostic.png", cut_above=".problems-runtime")
+    page.locator(".file-tree").get_by_text("Gateway Events", exact=True).click()
 
     # Drop the deliberate breakage rather than leaving it in the buffer: the
     # next shot is of a working editor.
