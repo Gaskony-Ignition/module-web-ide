@@ -23,6 +23,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 
@@ -79,6 +80,7 @@ class ScriptWriteHandlerTest {
         when(parent.getResourceSignature()).thenReturn(signature(token));
         // A real resource answers an empty set, never null; a bare mock answers null for Guava's type.
         when(parent.getDataKeys()).thenReturn(ImmutableSet.of());
+        when(parent.isOverridable()).thenReturn(true);
         when(collection.getResource(any(ResourcePath.class))).thenReturn(Optional.of(parent));
     }
 
@@ -128,6 +130,50 @@ class ScriptWriteHandlerTest {
         verify(projectManager, never()).push(any(PushOperation.class));
     }
 
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {PATH, "com.inductiveautomation.webdev/resources/page"})
+    @DisplayName("a create with no signature and no key is refused when the name is inherited")
+    void unsignedCreateOverAnInheritedNameIs409(String path) throws IOException, PushException {
+        givenInherited("parent");
+        when(req.getParameter("path")).thenReturn(path);
+        when(req.readBody()).thenReturn("{\"source\":\"x = 1\\n\"}");
+
+        Object body = write(null);
+
+        verify(resp).setStatus(HttpServletResponse.SC_CONFLICT);
+        verify(projectManager, never()).push(any(PushOperation.class));
+        assertThat(((JsonObject) body).get("error").getAsString())
+            .contains("'" + HandlerSupport.decodePath(path).getPath() + "'", "inherited", "Refresh");
+    }
+
+    @Test
+    @DisplayName("a keyed first script for an inherited Startup that holds none is still a create")
+    void keyedCreateOverAnInheritedStartupWithNoScriptCreates() throws IOException, PushException {
+        givenInherited("parent");
+        when(req.getParameter("path")).thenReturn("ignition/startup");
+        when(req.readBody()).thenReturn("{\"source\":\"x = 1\\n\",\"key\":\"onStartup.py\"}");
+
+        write("");
+
+        verify(projectManager).push(any(PushOperation.class));
+    }
+
+    @Test
+    @DisplayName("an override of a script the parent does not let be overridden is refused")
+    void overrideOfANonOverridableScriptIs409() throws IOException, PushException {
+        Resource parent = Mockito.spy(Resource.newBuilder()
+            .setResourceCollectionName("Parent").setResourcePath(HandlerSupport.decodePath(PATH))
+            .putData("code.py", "x = 0\n").setOverridable(false).build());
+        Mockito.doReturn(signature("parent")).when(parent).getResourceSignature();
+        when(collection.getResource(any(ResourcePath.class))).thenReturn(Optional.of(parent));
+
+        Object body = write(signature("parent").toString());
+
+        verify(resp).setStatus(HttpServletResponse.SC_CONFLICT);
+        verify(projectManager, never()).push(any(PushOperation.class));
+        assertThat(((JsonObject) body).get("error").getAsString()).contains("util/helpers", "overridden");
+    }
+
     @Test
     @DisplayName("a text save keeps the hint scope the script has, not the platform's default")
     void textSaveKeepsTheHintScope() throws IOException, PushException {
@@ -172,6 +218,17 @@ class ScriptWriteHandlerTest {
             .putData("code.py", "x = 0\n").putAttribute("hintScope", 1).build());
 
         assertThat(written.getAttribute("hintScope").map(Object::toString)).contains("1");
+    }
+
+    @Test
+    @DisplayName("the first save of an override keeps the inherited copy's restricted flag and documentation")
+    void overrideKeepsRestrictedAndDocumentation() throws IOException, PushException {
+        Resource written = pushedOverride(PATH, "code.py", Resource.newBuilder()
+            .setResourceCollectionName("Parent").setResourcePath(HandlerSupport.decodePath(PATH))
+            .putData("code.py", "x = 0\n").setRestricted(true).setDocumentation("the parent's notes").build());
+
+        assertThat(written.isRestricted()).isTrue();
+        assertThat(written.getDocumentation()).isEqualTo("the parent's notes");
     }
 
     @Test

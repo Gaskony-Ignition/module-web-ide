@@ -610,18 +610,38 @@ public final class ScriptResourceRouteHandler {
             if (gone != null) {
                 return gone;
             }
+            if (inheritedOpt.isPresent()) {
+                // The New dialog sends neither a signature nor a key. A name that turns out to be
+                // inherited was not in its listing, so this is no override anybody asked for. A key
+                // with no signature goes on: that is a first script for a Startup resource with none.
+                if ((expected == null || expected.isBlank()) && (body.key == null || body.key.isBlank())) {
+                    return HandlerSupport.error(resp, HttpServletResponse.SC_CONFLICT,
+                        "'" + resourcePath.getPath() + "' already exists in " + project
+                            + ", inherited from a parent project, so nothing was written. "
+                            + "Refresh the page to see it");
+                }
+                // The platform takes the push and then goes on using the parent's copy.
+                if (!inheritedOpt.get().isOverridable()) {
+                    return HandlerSupport.error(resp, HttpServletResponse.SC_CONFLICT,
+                        "The parent project does not allow '" + resourcePath.getPath()
+                            + "' to be overridden, so nothing was written");
+                }
+            }
             ResourceBuilder builder = Resource.newBuilder()
                 .setResourceCollectionName(project)
                 .setResourcePath(resourcePath);
-            // The first save of an override starts from the inherited copy, as the Designer's
-            // override does: its settings (a library script's hint scope, a timer's delay and
-            // enabled flag, ...) and its files (a Web Dev endpoint's config.json, with
-            // require-auth and the roles, and its other verbs). Only the file being saved is the
-            // child's. A new script has none to keep.
+            // The first save of an override starts from the inherited copy: its settings (a
+            // library script's hint scope, a timer's delay and enabled flag, ...), its files (a
+            // Web Dev endpoint's config.json, with require-auth and the roles, and its other
+            // verbs), its documentation and its restricted flag. Only the file being saved is the
+            // child's. A new script has none to keep. The Designer's own override (8.3.10,
+            // AbstractResourceNavTreeNode) copies the whole resource too, but clears restricted.
             // Not the parent's modification stamp: who saved the parent, and when, is not
             // the child's history. A new script pushed here gets no stamp, so neither does this.
             inheritedOpt.ifPresent(inherited -> {
                 builder.setAttributes(inherited.getAttributes());
+                builder.setRestricted(inherited.isRestricted());
+                builder.setDocumentation(inherited.getDocumentation());
                 HandlerSupport.MODIFICATION_ATTRIBUTES.forEach(builder::removeAttribute);
                 inherited.getDataKeys().forEach(dataKey ->
                     inherited.getData(dataKey).ifPresent(data -> builder.putData(dataKey, data)));

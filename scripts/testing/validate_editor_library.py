@@ -320,16 +320,23 @@ def disk_attributes(project, path):
 MODIFICATION_STAMP = ("lastModification", "lastModificationSignature")
 
 
-def stamp_on_disk(page, project, path):
-    """Give a resource the modification stamp a Designer save leaves, written to its resource.json and scanned in."""
+def signature_of(page, project, path):
+    """The signature the gateway's own listing gives a script, or None when it lists none."""
+    listing = api(page, "GET", f"api/scripts?project={project}")["json"]["scripts"]
+    return next((s["signature"] for s in listing if s["path"] == path), None)
+
+
+def stamp_on_disk(page, project, path, **flags):
+    """Give a resource the modification stamp a Designer save leaves, and any `flags` (restricted, documentation,
+    overridable), written to its resource.json and scanned in: returns once the gateway lists the new version."""
+    before = signature_of(page, project, path)
     _, out = sh(f"cat {PROJECTS_DIR}/{project}/{path}/resource.json")
-    meta = json.loads(out)
+    meta = dict(json.loads(out), **flags)
     meta["attributes"].update({"lastModification": {"actor": "designer-user", "timestamp": "2026-01-02T03:04:05Z"},
                                "lastModificationSignature": "deadbeef" * 8})
     sh(f"cat > {PROJECTS_DIR}/{project}/{path}/resource.json <<'EOF'\n{json.dumps(meta)}\nEOF", check=True)
     run_jython(page, "system.project.requestScan()\n")
-    wait_for(lambda: "lastModification" in (disk_attributes(project, path) or {}), "the stamp on disk")
-    page.wait_for_timeout(1500)
+    wait_for(lambda: signature_of(page, project, path) not in (None, before), "the gateway to list the stamped version")
 
 
 def stamp_keys(project, path):
@@ -340,7 +347,8 @@ def t_inherit(page):
     """An inherited script: GET inherited, Override in <project>, Compare with parent, discard."""
     write_script(page, PARENT, SHARED_PATH, "def shared():\n\treturn 'parent'")
     set_attributes(page, PARENT, SHARED_PATH, {"hintScope": 1})   # Gateway: not the default a create gets
-    stamp_on_disk(page, PARENT, SHARED_PATH)   # as a Designer save leaves it
+    kept = {"restricted": True, "documentation": "the parent's notes"}
+    stamp_on_disk(page, PARENT, SHARED_PATH, **kept)   # as a Designer save leaves it
     open_ide(page, CHILD)
     group_header(page, "Project Library").click()
     page.locator(f"{TREE} button.file-tree-package", has_text="edinh").click()
@@ -377,6 +385,9 @@ def t_inherit(page):
            read_disk(CHILD, "edinh/shared"), "def shared():\n\treturn 'child'")
     expect("inherit: the child's copy keeps the parent's hint scope (Gateway), read from the gateway",
            (disk_attributes(CHILD, SHARED_PATH) or {}).get("hintScope"), 1)
+    meta = json.loads(sh(f"cat {PROJECTS_DIR}/{CHILD}/{SHARED_PATH}/resource.json", check=True)[1])
+    expect("inherit: the child's copy keeps the parent's restricted flag and documentation, read from the gateway",
+           {k: meta.get(k) for k in kept}, kept)
     write_script(page, CHILD, LIB + "edinh/plain", "x = 'a new script'")
     expect("inherit: the child's copy has the modification stamp a new script gets, not the parent's",
            stamp_keys(CHILD, SHARED_PATH), stamp_keys(CHILD, LIB + "edinh/plain"))
@@ -440,6 +451,42 @@ def t_inherit(page):
     page.wait_for_function("() => document.querySelector('.workspace-notice')?.innerText.startsWith('Saved')")
     expect("inherit: the child's timer keeps the parent's delay, enabled and thread settings, read from the gateway",
            disk_attributes(CHILD, INH_TIMER), settings)
+
+    # A script whose parent says overridable: false. The gateway would take the child's copy and go on
+    # running the parent's, so the save is refused.
+    write_script(page, PARENT, LIB + "edinh/locked", "x = 'parent'")
+    stamp_on_disk(page, PARENT, LIB + "edinh/locked", overridable=False)
+    open_ide(page, CHILD)
+    group_header(page, "Project Library").click()
+    page.locator(f"{TREE} button.file-tree-package", has_text="edinh").click()
+    row(page, "locked").click()
+    page.wait_for_selector(".cm-content")
+    page.get_by_role("button", name=f"Override in {CHILD}").click()
+    type_into_editor(page, "x = 'child'")
+    refused = clicked_response(page, "/api/scripts/content/", "POST",
+                               page.get_by_role("button", name="Save script").click)
+    wait_for(lambda: page.locator(".workspace-notice").count(), "the page to say how the save went")
+    expect("inherit: saving over a script the parent does not let be overridden is refused, says so and writes nothing",
+           [refused.status, "does not allow 'edinh/locked' to be overridden" in toolbar_notice(page),
+            disk_exists(CHILD, "edinh/locked")], [409, True, False])
+
+    # The New dialog on a listing read before the parent got the name: every read of it is answered with that one.
+    listing_url = re.compile(rf"/api/scripts\?project={CHILD}$")
+    open_ide(page, CHILD)
+    stale = api(page, "GET", f"api/scripts?project={CHILD}")["text"]
+    page.route(listing_url, lambda route: route.fulfill(status=200, content_type="application/json", body=stale))
+    write_script(page, PARENT, LIB + "edinh/later", "x = 'parent'")
+    page.get_by_label("New library script").click()
+    page.fill("#newscript-name", "edinh/later")
+    created = clicked_response(page, "/api/scripts/content/", "POST",
+                               page.get_by_role("button", name="Create", exact=True).click)
+    wait_for(lambda: page.locator(".newscript-problem").count() or not page.locator("#newscript-name").count(),
+             "the dialog to say how the create went")
+    said = " ".join(page.locator(".newscript-problem").all_inner_texts())
+    expect("inherit: New library script on a stale listing is refused for an inherited name, names it and writes nothing",
+           [created.status, "'edinh/later' already exists" in said and "Refresh" in said,
+            disk_exists(CHILD, "edinh/later")], [409, True, False])
+    page.unroute(listing_url)
 
 
 def served(project, endpoint, method):

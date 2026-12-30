@@ -182,15 +182,18 @@ validate_editor_library.py	inherit web dev: the child's config.json is the paren
 validate_editor_library.py	inherit web dev: the child's endpoint still refuses GET and POST without sign-in
 validate_editor_library.py	inherit web dev: the first save of an overridden text resource is accepted
 validate_editor_library.py	inherit: Compare with parent is not offered before overriding
+validate_editor_library.py	inherit: New library script on a stale listing is refused for an inherited name, names it and writes nothing
 validate_editor_library.py	inherit: Override alone writes nothing to the child project
 validate_editor_library.py	inherit: Override in <project> unlocks the buffer and says the copy is created on save
 validate_editor_library.py	inherit: an inherited script has no delete button
 validate_editor_library.py	inherit: discarding the override removes only the child's copy
 validate_editor_library.py	inherit: opening an inherited script reads the parent's source through the child's content route
 validate_editor_library.py	inherit: saving creates the child's own copy on the gateway
+validate_editor_library.py	inherit: saving over a script the parent does not let be overridden is refused, says so and writes nothing
 validate_editor_library.py	inherit: the child lists the parent's script with an inherited badge
 validate_editor_library.py	inherit: the child's copy has the modification stamp a new script gets, not the parent's
 validate_editor_library.py	inherit: the child's copy keeps the parent's hint scope (Gateway), read from the gateway
+validate_editor_library.py	inherit: the child's copy keeps the parent's restricted flag and documentation, read from the gateway
 validate_editor_library.py	inherit: the child's timer keeps the parent's delay, enabled and thread settings, read from the gateway
 validate_editor_library.py	inherit: the discard dialog says the script returns to the parent's version
 validate_editor_library.py	inherit: the listing names the parent an override returns to (owner is the open project)
