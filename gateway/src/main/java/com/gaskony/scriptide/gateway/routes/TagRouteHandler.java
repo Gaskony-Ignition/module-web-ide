@@ -1382,10 +1382,10 @@ public final class TagRouteHandler {
     /** Whether it holds a number, or text the platform reads as one, that does not fit every whole number type. */
     private static boolean holdsUnjudgedNumber(JsonElement element) {
         if (element instanceof JsonObject object) {
-            return object.asMap().values().stream().anyMatch(TagRouteHandler::holdsUnjudgedNumber);
+            return object.entrySet().stream().map(Map.Entry::getValue).anyMatch(TagRouteHandler::holdsUnjudgedNumber);
         }
         if (element instanceof JsonArray array) {
-            return array.asList().stream().anyMatch(TagRouteHandler::holdsUnjudgedNumber);
+            return StreamSupport.stream(array.spliterator(), false).anyMatch(TagRouteHandler::holdsUnjudgedNumber);
         }
         JsonPrimitive misfit = misfit(element, INT1);
         if (misfit == null || misfit.isNumber()) {
