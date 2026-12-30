@@ -656,6 +656,7 @@ validate_tag_editor.py	...then the tab is clean
 validate_tag_editor.py	...while every read route (incl. edit, export, model) still works
 validate_tag_editor.py	3000000000 and 4.7 typed as an Int4's value are refused, saying what fits, and saving leaves the value it had
 validate_tag_editor.py	3000000000 typed on the JSON tab for a whole-number property is refused on saving, naming the property and the range, and the tag on the gateway is unchanged
+validate_tag_editor.py	4.7 typed in the Value box of a tag whose data type is bound to a UDT parameter is saved as typed, with no error
 validate_tag_editor.py	Add alarm adds one and selects it
 validate_tag_editor.py	ArrowDown moves the selection down the rows
 validate_tag_editor.py	ArrowLeft on a child moves back to the parent
@@ -713,6 +714,7 @@ validate_tag_editor.py	Rename (F2 then Enter) renames
 validate_tag_editor.py	Rename (menu) renames on the gateway
 validate_tag_editor.py	Reset + save puts the member back to inherited on the gateway (value false again)
 validate_tag_editor.py	Reset after refused text shows the definition's Deadband 0.5 dimmed, not the refused text
+validate_tag_editor.py	Reset of a Value overridden with the definition's own 3.5 drops the text the box refused and shows 3.5
 validate_tag_editor.py	Reset removes the override from the buffer (dirty, key gone from the JSON tab)
 validate_tag_editor.py	Save and close in the close prompt writes the tag
 validate_tag_editor.py	Script Console opens as an editor-area tab (not in the bottom panel)
@@ -756,6 +758,7 @@ validate_tag_editor.py	a save of an instance's member nobody else touched answer
 validate_tag_editor.py	a save the gateway could not read back says it was saved and why it could not
 validate_tag_editor.py	a save whose outcome is unknown says so in the gateway's words
 validate_tag_editor.py	a save, a write, a create and an import of 4.7 and 3000000000 sent as text to an Int4 are a 400 saying what fits, and leave its value
+validate_tag_editor.py	a save, a write, a create and an import of a tag property given 4.7, or 3000000000, 4.7 and 1e3 as text, are a 400 naming the property and the range, and leave the tag
 validate_tag_editor.py	a save, a write, a create and an import of a tag property out of its type's range are a 400 naming the property and the range, and leave the tag
 validate_tag_editor.py	a second tag opens in the left pane
 validate_tag_editor.py	a tag rename asked for while a save is under way waits for it: the edit is on the renamed tag and the old one does not come back
@@ -896,6 +899,7 @@ validate_tag_editor.py	self-test A: with a tab forced 1px taller than the strip,
 validate_tag_editor.py	self-test B: ...and with the pre-fix CSS (overflow-y: auto) the same audit flags a vertical scroll bar on the strip
 validate_tag_editor.py	splitting a tag tab opens a second pane
 validate_tag_editor.py	text a number field refuses, typed over a member's overridden Deadband (0.25), is marked invalid
+validate_tag_editor.py	text that is no plain whole number, typed on the JSON tab for one, is refused in the same way, and the tag on the gateway is unchanged
 validate_tag_editor.py	the 20-item context menu fits inside the 1366x640 window (every item reachable)
 validate_tag_editor.py	the CSRF-refused requests changed nothing
 validate_tag_editor.py	the Delete key (then confirm) deletes the selected tag
@@ -940,6 +944,7 @@ validate_tag_editor.py	write then read back an Int4
 validate_tag_editor.py	{item} creates a {source} AtomicTag (dialog titled '{title}')
 validate_tag_editor.py	{label}: no page scroll
 validate_tag_editor.py	{label}: no scroll bar except the intended surfaces
+validate_tag_editor.py	{tag} both fields are marked as refused, and the gateway's refusal is shown whole
 validate_tag_editor.py	{tag} scrolled tree: toolbar sits above the rows, has a solid background, and nothing shows through it
 validate_tag_editor.py	{tag} the tab strip has overflow-y hidden, reserves no scroll bar and its content fits vertically
 validate_tag_editor.py	{tag}: Properties tab of the UDT member is showing with the tree expanded
