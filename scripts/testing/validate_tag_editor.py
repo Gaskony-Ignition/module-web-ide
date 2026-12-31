@@ -876,6 +876,8 @@ def new_instance_checks():
 
     own = {"name": "_types_", "tagType": "Folder", "tags": [
         {"name": UDT + "_own", "tagType": "UdtType", "tags": [atomic("wide", "Int8", 5), atomic("four", value=5)]}]}
+    # The definition there now says Int4 for the member that the document's own says is an Int8.
+    create(TYPES, {"name": UDT + "_own", "tagType": "UdtType", "tags": [atomic("wide", value=5), atomic("four", value=5)]})
     both = import_json(ROOT, [own, {**new_instance(PFX + "own", ("wide", big), ("four", big), type_id=UDT + "_own")}], "Overwrite")
     wide = read_values(f"{ROOT}{PFX}own/wide")[0]["value"]
     record("an import that brings the definition with the instance judges each value by it: the one that fits is kept, the other named",
