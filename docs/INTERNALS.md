@@ -232,6 +232,16 @@ then spins; the repeat is what makes a Stop reliable. It stops being sent when t
   the document brings definitions of its own, and does not reach into an instance inside another. After the write the
   running tag's `DataType` is there at once: the platform stores 3.0E9 in a bound Int4 member and reads 0, so comparing
   the stored configuration is not enough. Rename answers `Good("folder/new name")`, which is how the renamed tag is found.
+  Every create and import is read back, XML too, and a tag of the document that is not there is named. With Ignore the
+  platform leaves out all that a new instance's members are given, so what is missing is compared with the reading.
+- **An import with Rename gets its new folder names from us** (`KeepBoth`). The platform's import (`importTagsAsync`,
+  `system.tag.importTags`) renames a taken folder and then drops its tags and puts its instances and folders in the old one.
+  The names are therefore changed in the document, JSON or XML, before it is sent, and type IDs into a renamed folder of
+  definitions with them. `saveTagConfigsAsync` renames a folder whole, but wants definitions in order: with a derived one
+  first it makes `m_duplicate_1` beside the inherited `m`. It also replaces definitions when it is given `_types_` with
+  Rename, so a create refuses that. A definition imported at a provider's root lands in `_types_`.
+- **A whole number beyond 2^53 is sent as text where the document names no data type** (`ExactNumbers`): the platform reads
+  a number there as a double, and text by the member's own type. That covers the children a save sends along.
 - **Each browser window keeps its own drafts and clears only those** (`workspace/drafts.ts`). A page load is a new window
   with a new id, which is part of the key. The drafts of a window that is gone wait in the Restore bar until a tab holds
   their text or the user discards them. Which windows are open is asked on a BroadcastChannel (it works over plain HTTP,

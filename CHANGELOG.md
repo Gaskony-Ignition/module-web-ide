@@ -40,7 +40,23 @@ Numbers a tag cannot hold, and overriding what a project inherits (GAS-650).
   the UDT definition and refuses it, naming the range. Where the definition cannot say, for example because it comes in
   the same import, the answer after the write names each value that was not kept. That goes for every choice of what to do
   with a tag that already exists. With "Skip tags that already exist" the platform leaves out all of a new instance's own
-  values, and that is now said too. So is a new tag or a UDT parameter whose value was lost for want of a data type (GAS-650).
+  values, and that is now said too: a value, also where the definition has none, and any other property. So is a new tag
+  or a UDT parameter whose value was lost for want of a data type (GAS-650).
+- An import with "Keep both" of a folder whose name was taken made an empty folder with a new name, put the folder's UDT
+  instances in the old one, lost its other tags, and said "Imported". The new folder now has everything the file has, and
+  the old one is left alone. That goes for JSON and XML files, for several such folders in one file, and for a folder of
+  UDT definitions, whose instances in the same file then go by the new folder. A pre-8 XML file imported into a folder with
+  "Keep both" gave the folder above it a new name; that is fixed too (GAS-650).
+- An import that did not make every tag in the file is not called "Imported" any more: the message names what is missing (GAS-650).
+- A whole number beyond 2^53, such as 9007199254740993, given to a UDT instance's member was stored as another one
+  (...992) by a save, a create and a JSON import, and the page said "Saved". Every digit is now kept, in an Int8 array and
+  below zero too, and the check after the write compares whole numbers to the last digit (GAS-650).
+- A UDT parameter that the definition does not have is dropped by the gateway. A save, a create or a JSON import now names
+  it (GAS-650).
+- Text with a plus sign in front, such as "+5", for a UDT instance's member was stored as no value. It is now refused.
+  Text with a space after the number, such as "5 ", is taken as the number (GAS-650).
+- The message after an import leaves out what went well, and shows the first three problems and how many more there are (GAS-650).
+- The import dialog says that numbers in an XML file are not checked (GAS-650).
 
 Overriding what a project inherits (GAS-650).
 

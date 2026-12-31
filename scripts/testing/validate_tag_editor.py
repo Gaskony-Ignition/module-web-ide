@@ -921,8 +921,11 @@ def import_xml(base, content, collision="Abort"):
 
 
 def keep_both_checks():
-    """An import with Rename of a folder whose name is taken: the platform's own leaves the new folder empty."""
-    types, box = UDT + "_keep", FP + "/keepboth"
+    """An import with Rename of a folder whose name is taken: the platform's own leaves the new folder empty.
+
+    Every case has a folder of its own: the platform can give a tag made at the path of one just deleted the value that one
+    had (seen with system.tag.configure and deleteTags alone)."""
+    types, boxes = UDT + "_keep", []
     create(TYPES, {"name": types, "tagType": "UdtType", "tags": [atomic("m", value=5)]})
     one = lambda value: {"name": "one", "tagType": "UdtInstance", "typeId": types,  # noqa: E731
                          "tags": [{"name": "m", "tagType": "AtomicTag", "value": value}]}
@@ -932,30 +935,36 @@ def keep_both_checks():
     whole = {"a": 100, "b": 101, "one": {"m": 600}, "sub": {"d": 200, "one": {"m": 7}}}
 
     def fresh(*tags):
-        delete(box)
-        create(FP, folder("keepboth", *tags))
+        boxes.append(f"{FP}/keepboth{len(boxes)}")
+        create(FP, folder(boxes[-1].split("/")[-1], *tags))
+        return boxes[-1]
 
-    fresh(new)
-    xml = xml_of(box + "/Area")
+    xml = xml_of(fresh(new) + "/Area")
     seen = []
     for how in (lambda: import_json(box, [new], "Rename"), lambda: import_xml(box, xml, "Rename")):
-        fresh(old)
+        box = fresh(old)
         r = how()
         seen.append([ok(r), tree(box), r["text"]])
     record("a JSON and an XML import with Rename of a folder whose name is taken make the new folder complete, its instances and folders in it, and leave the old one as it was",  # noqa: E501 - one literal, read by check_inventory.py
            all(each[:2] == [True, {"Area": was, "Area 1": whole}] for each in seen), seen)
 
-    fresh(folder("Area", atomic("a", value=1)), folder("Area 1", atomic("a", value=2)), folder("Beta", atomic("a", value=3)), atomic("t", value=4))
+    box = fresh(folder("Area", atomic("a", value=1)), folder("Area 1", atomic("a", value=2)), folder("Beta", atomic("a", value=3)), atomic("t", value=4))
     r = import_json(box, [folder("Area", atomic("a", value=10)), folder("Free", atomic("a", value=20)),
                           folder("BETA", atomic("b", value=30), one(40)), atomic("t", value=50)], "Rename")
     record("...and two such folders in one file, one of them spelled in another case, get the next free name beside a folder and a tag of their own",
            ok(r) is True and tree(box) == {"Area": {"a": 1}, "Area 1": {"a": 2}, "Beta": {"a": 3}, "t": 4, "Area 2": {"a": 10},
                                            "Free": {"a": 20}, "BETA 1": {"b": 30, "one": {"m": 40}}, "t 1": 50}, [r["text"], tree(box)])
 
-    fresh(atomic("t", value=4))
+    box = fresh(atomic("t", value=4))
     r = import_json(box, [atomic("t", value=50), atomic("t", value=51), atomic("u", value=52), atomic("u", value=53)], "Rename")
     record("...and two tags with one name in the file are both made", ok(r) is True
            and tree(box) == {"t": 4, "t 1": 50, "t 2": 51, "u": 52, "u 1": 53}, [r["text"], tree(box)])
+
+    box = fresh(folder("Area", atomic("a", value=1)))
+    r = call("POST", "/api/tags/import", {"basePath": box, "format": "json", "collision": "Rename", "content": json.dumps(
+        {"tagType": "Provider", "name": "", "tags": [folder("Area", atomic("a", value=100))]})})
+    record("...and so is a folder in the export of a whole tag provider",
+           ok(r) is True and tree(box) == {"Area": {"a": 1}, "Area 1": {"a": 100}}, [r["text"], tree(box)])
 
     # A folder of definitions, the one that builds on another first, and an instance of it.
     group = PFX + "group_a"
@@ -966,7 +975,7 @@ def keep_both_checks():
     user = folder(PFX + "user", {"name": "i", "tagType": "UdtInstance", "typeId": f"{group}/Child",
                                  "tags": [{"name": "n", "tagType": "AtomicTag", "value": 9}]})
     import_json(ROOT, [folder("_types_", definitions(50)), user], "Overwrite")
-    xml = xml_of(f"{TYPES}/{group}", ROOT + PFX + "user")
+    xml = xml_of(ROOT)   # the whole provider, in the wrapper that such an export has
     seen = []
     for how in (lambda: import_json(ROOT, [user, folder("_types_", definitions(50))], "Rename"), lambda: import_xml(ROOT, xml, "Rename")):
         delete(ROOT + PFX + "user", f"{TYPES}/{group}")
@@ -985,7 +994,7 @@ def keep_both_checks():
            brought["status"] == 400 and tree(f"{TYPES}/{group}")["Base"] == {"m": 5, "n": 5}, [brought["text"], tree(f"{TYPES}/{group}")])
     delete(f"{TYPES}/{group}")
 
-    fresh(folder("Area", atomic("t", value=1)), atomic("top", value=1))
+    box = fresh(folder("Area", atomic("t", value=1)), atomic("top", value=1))
     before = names(ROOT)
     prop = lambda value: f'<Property name="Value">{value}</Property><Property name="DataType">2</Property>'  # noqa: E731
     legacy = ('<?xml version="1.0" encoding="UTF-8"?><Tags><Tag name="Area" type="Folder" path=""/>'
@@ -998,39 +1007,40 @@ def keep_both_checks():
     broken = import_xml(box, '<Tags MinVersion="8.0.0"><Tag', "Rename")
     record("broken XML with Rename is a 400", broken["status"] == 400, broken["text"])
 
-    fresh()
+    box = fresh()
     r = import_json(box, [folder("mixed", atomic("a", value=1), {"name": "Lost", "tagType": "UdtType", "tags": [atomic("m")]})])
     record("an import whose UDT definition the gateway leaves out of an ordinary folder is not called a success, and names it",
            tree(box) == {"mixed": {"a": 1}} and ok(r) is False and "'mixed/Lost' was not made" in r["text"], [r["text"], tree(box)])
-    delete(box, f"{TYPES}/{types}")
+    delete(*boxes)
+    delete(f"{TYPES}/{types}")
 
 
 def exact_number_checks():
     """Whole numbers beyond 2^53 for a UDT instance's members, and text with a space or a plus sign."""
-    big, name, inst = 9007199254740993, UDT + "_big", FP + "/big"
+    big, name, inst = 9007199254740993, UDT + "_big", FP + "/big"   # a path for each value: see keep_both_checks
     create(TYPES, {"name": name, "tagType": "UdtType",
                    "parameters": {"kind": {"dataType": "String", "value": "Int8"}, "size": {"dataType": "Integer", "value": 1}},
                    "tags": [atomic("m", "Int8", 5), atomic("many", "Int8Array", [5]), atomic("four", value=5),
                             {**atomic("v", value=5), "dataType": {"bindType": "parameter", "binding": "{kind}"}}]})
 
-    def instance(**values):
-        return {"name": "big", "tagType": "UdtInstance", "typeId": name,
+    def instance(as_name="big", **values):
+        return {"name": as_name, "tagType": "UdtInstance", "typeId": name,
                 "tags": [{"name": tag, "tagType": "AtomicTag", "value": value} for tag, value in values.items()]}
 
-    def held():
+    def held(at):
         """The digits as the gateway writes them: Python reads any whole number exactly."""
-        return [edit(f"{inst}/{tag}")["local_obj"].get("value") for tag in ("m", "many")] + [str(read_values(inst + "/v")[0]["value"])]
+        return [edit(f"{at}/{tag}")["local_obj"].get("value") for tag in ("m", "many")] + [str(read_values(at + "/v")[0]["value"])]
 
     seen = []
-    for sign in (1, -1):
-        given = instance(m=sign * big, many=[sign * big, 7, -sign * big], v=sign * big)
+    for sign, word in ((1, "over"), (-1, "under")):
         want_held = [sign * big, [sign * big, 7, -sign * big], str(sign * big)]
-        for how in (lambda: create(FP, given, "Abort"), lambda: import_json(FP, [given]), lambda: import_json(FP, [folder("in", given)])):
+        given = lambda n: instance(word + n, m=sign * big, many=[sign * big, 7, -sign * big], v=sign * big)  # noqa: E731,B023
+        for at, how in ((word + "1", lambda: create(FP, given("1"), "Abort")), (word + "2", lambda: import_json(FP, [given("2")])),
+                        (word + "in/" + word + "3", lambda: import_json(FP, [folder(word + "in", given("3"))]))):
             r = how()
-            at = FP + "/in/big" if exists(FP + "/in") else inst
-            now = [edit(f"{at}/{tag}")["local_obj"].get("value") for tag in ("m", "many")] + [str(read_values(at + "/v")[0]["value"])]
+            now = held(f"{FP}/{at}")
             seen.append([ok(r) is True and now == want_held, r["text"], now])
-            delete(FP + "/in", inst)
+        delete(*[f"{FP}/{word}{n}" for n in ("1", "2", "in")])
     record("a create and an import of a whole number beyond 2^53 for a new UDT instance's Int8, Int8Array and bound member keep every digit, negative too",
            len(seen) == 6 and all(each[0] for each in seen), seen)
 
@@ -1041,16 +1051,17 @@ def exact_number_checks():
         r = save(f"{inst}/{tag}", {**now["local_obj"], "value": value}, now["signature"])
         after = edit(f"{inst}/{tag}")
         stored = after["local_obj"].get("value")
-        seen.append([ok(r) is True and stored == (str(value) if tag == "v" else value)
+        seen.append([ok(r) is True and stored == value
                      and r["json"].get("signature") == after["signature"], r["text"], stored])
     record("...and so does a save, which hands back the signature of what is stored", all(each[0] for each in seen), seen)
     now = edit(inst)
     r = save(inst, {**now["local_obj"], "documentation": "saved"}, now["signature"])
     record("a save of the instance itself keeps every digit of its members",
-           ok(r) is True and edit(inst)["local_obj"].get("documentation") == "saved" and held() == [-big, [big, -big], str(big)], [r["text"], held()])
+           ok(r) is True and edit(inst)["local_obj"].get("documentation") == "saved" and held(inst) == [-big, [big, -big], str(big)], [r["text"], held(inst)])
     delete(inst)
 
-    create(FP, instance())
+    inst = FP + "/text"
+    create(FP, instance("text"))
     seen = []
     for tag, value, reads in (("four", "7 ", 7), ("v", "8 ", 8)):
         now = edit(f"{inst}/{tag}")
@@ -1069,7 +1080,7 @@ def exact_number_checks():
     for tag in ("four", "v"):
         now = edit(f"{inst}/{tag}")
         seen.append(save(f"{inst}/{tag}", {**now["local_obj"], "value": "+5"}, now["signature"]))
-    other = {**instance(four="+5"), "name": "plus"}
+    other = instance("plus", four="+5")
     seen += [create(FP, other, "Abort"), import_json(FP, [other])]
     record("text with a plus sign in front, which the gateway would drop, is a 400 on a save, a create and an import, and changes nothing",
            all(r["status"] == 400 and "plus sign" in r["text"] for r in seen) and not exists(FP + "/plus")
@@ -1082,7 +1093,8 @@ def exact_number_checks():
     kept = [edit(inst)["local_obj"].get("parameters")]
     for how in (lambda c: create(FP, c, "Abort"), lambda c: import_json(FP, [c]), lambda c: import_json(FP, [c], "Ignore")):
         delete(inst)
-        seen.append(how({**instance(), "parameters": more}))
+        inst = f"{FP}/more{len(seen)}"
+        seen.append(how({**instance(f"more{len(seen)}"), "parameters": more}))
         kept.append(edit(inst)["local_obj"].get("parameters"))
     record("a UDT parameter that the definition does not have is named by a save, a create and an import, which are not called a success",
            kept == [{"size": more["size"]}] * 4 and all(
@@ -1093,33 +1105,35 @@ def exact_number_checks():
 
 def skip_checks():
     """Skip (Ignore) leaves out what a new instance's members are given, also where the definition has no value."""
-    name, made = UDT + "_skip", FP + "/made"
+    name, made = UDT + "_skip", FP + "/skip"
     empty = [("Float8", 1.5), ("String", "text"), ("Boolean", True), ("Int4", 3), ("Int4Array", [1, 2])]
     create(TYPES, {"name": name, "tagType": "UdtType", "tags": [
         *[{"name": kind, "tagType": "AtomicTag", "valueSource": "memory", "dataType": kind} for kind, _ in empty],
         atomic("same", value=5), atomic("list", "Int4Array", [1, 2])]})
 
-    def instance(*given, **more):
-        return {"name": "made", "tagType": "UdtInstance", "typeId": name,
+    def instance(as_name, *given, **more):
+        return {"name": as_name, "tagType": "UdtInstance", "typeId": name,
                 "tags": [{"name": tag, "tagType": "AtomicTag", "value": value} for tag, value in given] + more.pop("tags", [])}
 
-    given = instance(*empty, ("same", 5), ("list", [1, 3]))
-    create(FP, given)
-    xml = xml_of(made)
-    delete(made)
+    given = [*empty, ("same", 5), ("list", [1, 3])]
+    # An export of one that has them, under the name the import is to give it.
+    create(FP, folder("source", instance("skip3", *given)))
+    xml = xml_of(FP + "/source/skip3")
     seen = []
-    for how in (lambda: import_json(FP, [given], "Ignore"), lambda: create(FP, given, "Ignore"), lambda: import_xml(FP, xml, "Ignore")):
-        r = how()
+    for at, how in (("skip1", lambda c: import_json(FP, [c], "Ignore")), ("skip2", lambda c: create(FP, c, "Ignore")),
+                    ("skip3", lambda c: import_xml(FP, xml, "Ignore"))):
+        r = how(instance(at, *given))
         said = [each for each in r["json"]["results"] if "was not kept" in each]
-        seen.append([ok(r), sorted(each.split("'")[1] for each in said) == sorted(f"made/{tag}" for tag in [k for k, _ in empty] + ["list"]),
-                     read_values(made + "/Float8")[0]["value"], said])
-        delete(made)
+        seen.append([ok(r), sorted(each.split("'")[1] for each in said) == sorted(f"{at}/{tag}" for tag in [k for k, _ in empty] + ["list"]),
+                     read_values(f"{FP}/{at}/Float8")[0]["value"], said])
+        delete(f"{FP}/{at}")
+    delete(FP + "/source")
     record("with Ignore a value is named too where the definition has none, or another list: a number, text, a Boolean and an array, from JSON and from XML",
            all(each[:3] == [False, True, None] for each in seen), seen)
-    r = import_json(FP, [instance(tags=[{"name": "same", "tagType": "AtomicTag", "enabled": False, "documentation": "mine"}])], "Ignore")
+    r = import_json(FP, [instance("skip", tags=[{"name": "same", "tagType": "AtomicTag", "enabled": False, "documentation": "mine"}])], "Ignore")
     stored = edit(made + "/same")["local_obj"]
     record("...and so is a property that a member was given",
-           "enabled" not in stored and ok(r) is False and "'made/same'" in r["text"] and "enabled" in r["text"] and "documentation" in r["text"],
+           "enabled" not in stored and ok(r) is False and "'skip/same'" in r["text"] and "enabled" in r["text"] and "documentation" in r["text"],
            [r["text"], stored])
     delete(made, f"{TYPES}/{name}")
 
@@ -2663,9 +2677,11 @@ def editor_checks():
     delete(FP + "/made")
 
     # Keep both, on a folder that is there
-    old, new = (folder("both", atomic("a", value=a), {**new_instance("one", ("keep", keep))}) for a, keep in ((1, 6), (100, 600)))
-    create(FP, new)
-    as_xml = xml_of(FP + "/both")
+    def both(name, a, keep):
+        return folder(name, atomic("a", value=a), new_instance("one", ("keep", keep)))
+
+    create(FP, folder("source", both("bothx", 100, 600)))
+    as_xml = xml_of(FP + "/source/bothx")
     lines = []
 
     def look():
@@ -2674,11 +2690,10 @@ def editor_checks():
                       at_each_size(page, lambda: in_view(dialog()), SCROLL_WHITELIST)])
 
     seen = []
-    for config, file in ((new, "new.json"), (as_xml, "new.xml")):
-        delete(FP + "/both", FP + "/both 1")
-        create(FP, old)
+    for name, config, file in (("bothj", both("bothj", 100, 600), "new.json"), ("bothx", as_xml, "new.xml")):
+        create(FP, both(name, 1, 6))
         told, _ = import_file(config, "Rename", file, look)
-        kept = [{k: v if k == "a" else v["keep"] for k, v in (tree(f"{FP}/{at}") or {}).items()} for at in ("both", "both 1")]
+        kept = [{k: v if k == "a" else v["keep"] for k, v in (tree(f"{FP}/{at}") or {}).items()} for at in (name, name + " 1")]
         seen.append([told, kept])
     record("Keep both on the page, for a folder that is there, makes the new folder with everything in it, from a JSON and an XML file, and says it was imported",
            [told.startswith(f"Imported new.{kind}") for (told, _), kind in zip(seen, ("json", "xml"))] == [True, True]
@@ -2687,7 +2702,7 @@ def editor_checks():
            lines[0][0] == "" and "Numbers in an XML file are not checked" in lines[1][0], lines)
     record("...and with that line it fits at 1366x640 and 1920x1080 with no page scroll or stray scroll bar",
            all(not faults and shown for faults, shown in lines[1][1].values()), lines[1])
-    delete(FP + "/both", FP + "/both 1")
+    delete(*[f"{FP}/{at}" for at in ("source", "bothj", "bothj 1", "bothx", "bothx 1")])
 
     # Skip, with forty there already
     there = [new_instance(f"s{i}") for i in range(40)]

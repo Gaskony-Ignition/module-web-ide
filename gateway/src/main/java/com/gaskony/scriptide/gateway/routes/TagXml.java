@@ -95,7 +95,7 @@ final class TagXml {
         Document doc = parse(xml);
         boolean legacy = !isCurrentFormat(xml);
         Map<Element, TagPath> tops = new LinkedHashMap<>();
-        for (Element tag : tags(doc.getDocumentElement())) {
+        for (Element tag : topTags(doc)) {
             boolean atRoot = !legacy && base.toStringPartial().isEmpty();
             if (atRoot && NewTags.TYPES.equalsIgnoreCase(tag.getAttribute("name"))) {
                 tags(tag).forEach(each -> tops.put(each, NewTags.childPath(base, NewTags.TYPES)));
@@ -163,7 +163,7 @@ final class TagXml {
         JsonArray tags = new JsonArray();
         out.add("tags", tags);
         Map<String, JsonObject> folders = new HashMap<>();
-        for (Element tag : tags(doc.getDocumentElement())) {
+        for (Element tag : topTags(doc)) {
             JsonObject json = outline(tag, properties);
             String path = tag.getAttribute("path").toLowerCase(Locale.ROOT);
             String name = tag.getAttribute("name").toLowerCase(Locale.ROOT);
@@ -196,6 +196,15 @@ final class TagXml {
             JsonArray tags = new JsonArray();
             children.forEach(each -> tags.add(outline(each, properties)));
             out.add("tags", tags);
+        }
+        return out;
+    }
+
+    /** The document's tags; the export of a whole provider holds them in one with that type and no name. */
+    private static List<Element> topTags(Document doc) {
+        List<Element> out = new ArrayList<>();
+        for (Element tag : tags(doc.getDocumentElement())) {
+            out.addAll("Provider".equals(tag.getAttribute("type")) ? tags(tag) : List.of(tag));
         }
         return out;
     }

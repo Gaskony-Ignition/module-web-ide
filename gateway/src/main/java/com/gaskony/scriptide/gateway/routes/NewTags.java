@@ -150,7 +150,7 @@ final class NewTags {
     static List<Top> tops(TagPath base, JsonObject document) {
         JsonObject root = named(document);
         List<Top> out = new ArrayList<>();
-        for (JsonObject tag : root.has("name") ? List.of(document) : children(root)) {
+        for (JsonObject tag : isTag(root) ? List.of(document) : children(root)) {
             boolean atRoot = base.toStringPartial().isEmpty();
             if (atRoot && isTypes(tag)) {
                 TagPath types = childPath(base, TYPES);
@@ -162,11 +162,16 @@ final class NewTags {
         return out;
     }
 
+    /** Not the list that holds an export's tags, which for a whole provider has a type and an empty name. */
+    private static boolean isTag(JsonObject root) {
+        return root.has("name") && !"Provider".equals(text(root.get("tagType")));
+    }
+
     /** Whether the document has a provider's {@code _types_} itself among its tags. */
     static boolean bringsTypes(TagPath base, JsonObject document) {
         JsonObject root = named(document);
         return base.toStringPartial().isEmpty()
-            && (root.has("name") ? List.of(root) : children(root)).stream().anyMatch(NewTags::isTypes);
+            && (isTag(root) ? List.of(root) : children(root)).stream().anyMatch(NewTags::isTypes);
     }
 
     private static boolean isOnlyTypes(JsonObject typed) {
@@ -453,7 +458,7 @@ final class NewTags {
 
         JsonObject fillIn(JsonObject document, TagPath base) throws Exception {
             JsonObject root = named(document);
-            return root.has("name") ? tag(root, base, null, null) : withChildren(root, base, null, null);
+            return isTag(root) ? tag(root, base, null, null) : withChildren(root, base, null, null);
         }
 
         private JsonObject withChildren(JsonObject tag, TagPath at, TagPath definition, JsonObject parameters)
