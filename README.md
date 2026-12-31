@@ -15,9 +15,8 @@ and a completion popup in a Swing text area. Anyone who writes Python anywhere
 else expects go-to-definition, symbol search, errors before you save, and a
 console that runs what you just wrote.
 
-So the gap is real, and it is worth filling from the other side: not "bring
-your project to your IDE", but **bring a real IDE to the gateway** — no
-install, no Designer, reading the API of the gateway that is actually running.
+This module **brings a real IDE to the gateway** — no Designer, nothing to install
+on your machine, reading the API of the gateway that is actually running.
 
 ## What it looks like
 
@@ -28,7 +27,7 @@ inherited resources; the status bar shows the gateway, project and user, whether
 ![Typing system.tag.read in a script lists readAsync and readBlocking, each with its real parameters, beside the selected function's documentation](docs/images/completion.png)
 *Completions come from **the gateway you are connected to** — real parameter names,
 defaults and documentation, including functions from whichever modules that gateway
-actually has installed. No static stub file can know that.*
+actually has installed.*
 
 ![A missing comma in a function definition: the line is marked in the gutter, underlined and marked on the ruler, and the Problems panel names the error, the script and the line](docs/images/diagnostic.png)
 *Errors are checked by the gateway's own Jython 2.7 parser, so Python-2 code —

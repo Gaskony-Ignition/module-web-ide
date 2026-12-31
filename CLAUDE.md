@@ -11,8 +11,7 @@ Gateway, and project-wide navigation (go-to-definition, quick open, search
 and replace, name-based references, a Problems panel).
 
 **Public under Apache-2.0**, and on the modules portal. Release from
-`modules/` with `./release.sh ignition-module-web-ide`; `modules/test-all.sh`
-builds and tests it with the other released modules.
+`modules/` with `./release.sh ignition-module-web-ide`.
 
 ## Entry points
 
@@ -38,9 +37,8 @@ SI_GATEWAY_CONFIG=$PWD/config.local.json PLAYWRIGHT_BROWSERS_PATH=$HOME/.cache/m
 
 Never claim a deploy worked, start live validation, or tag a release unless
 `deploy_gate.py` prints PASS — the version string and JS hash are stamped at
-build time and prove nothing about the code now running. Its socket check is
-what proves the WebSocket servlet registered; the other checks pass green
-even when it has not.
+build time and prove nothing about the code now running. Only its socket check
+proves the WebSocket servlet registered; the others pass without it.
 
 ## Non-negotiables specific to this module
 
