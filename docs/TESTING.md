@@ -284,12 +284,37 @@ Read as the table above, with `live-tag-editor` as the suite.
 | importing a file with a new instance whose member cannot hold its value is refused on the page, naming the range, and makes nothing | The same change. This check must fail | 31/12/2026, 7c33e63 |
 | ...one whose type is not known before the write is not called a success by a create or an import, with Abort and Ignore too: the member is named, and reads another value | Gateway, `NewTags.misread` returning an empty list; or, for Abort and Ignore, `NewTags.of` taking no tags unless the policy is Overwrite or MergeOverwrite | 31/12/2026, 7c33e63 |
 | ...and where the type is not known before the write, the page says which value was not kept and never that it was imported | The first of those. This check must fail | 31/12/2026, 7c33e63 |
-| ...and with Ignore, where the platform leaves out a new instance's own values even when they fit, the one that differs is named | Gateway, `NewTags.collect` only taking values the gateway stored | 31/12/2026, 7c33e63 |
-| ...and with Rename the tag that got the new name is the one judged and named | Gateway, `NewTags.notKept` never taking a path from `newPaths` | 31/12/2026, 7c33e63 |
-| an import that skips an instance already there does not blame it for the values that were not written | Gateway, `NewTags.of` with `tag` in place of `withoutHeld(tag, held)` | 31/12/2026, 7c33e63 |
+| ...and with Ignore, where the platform leaves out a new instance's own values even when they fit, the one that differs is named | Gateway, `NewTags.collect` only taking values the gateway stored | 31/12/2026, 61b72ff |
+| ...and with Rename the tag that got the new name is the one judged and named | Gateway, `NewTags.notKept` never taking a path from `newPaths` | 31/12/2026, 61b72ff |
+| an import that skips an instance already there does not blame it for the values that were not written | Gateway, `NewTags.of` with `top.json()` in place of `withoutHeld(top.json(), there)` | 31/12/2026, 61b72ff |
 | an import that brings the definition with the instance judges each value by it: the one that fits is kept, the other named | Gateway, `NewTags.rangeProblem` without `!definesTypes(config)` | 31/12/2026, 6b6ef57 |
 | a new tag, and an instance's parameter, given a value without the data type it needs are not called a success either | Gateway, `NewTags.misread` returning an empty list | 31/12/2026, 7c33e63 |
 | ...both messages are shown whole at 1366x640 and 1920x1080 with no page scroll or stray scroll bar | `workspace/Workspace.css`, `.workspace-notice` with `min-width: 2200px` in place of `0` | 31/12/2026, 7c33e63 |
+| a JSON and an XML import with Rename of a folder whose name is taken make the new folder complete, its instances and folders in it, and leave the old one as it was | Gateway, `TagRouteHandler.importTags` never making a `KeepBoth` | 31/12/2026, 61b72ff |
+| ...and two such folders in one file, one of them spelled in another case, get the next free name beside a folder and a tag of their own | The same change. This check must fail | 31/12/2026, 61b72ff |
+| ...and two tags with one name in the file are both made | The same change; or `KeepBoth.newName` with `> 99` in place of `> 1`, where only this check fails | 31/12/2026, 61b72ff |
+| ...and so is a folder in the export of a whole tag provider | The first change; or `NewTags.isTag` and `TagXml.topTags` looking for `"none"` in place of `"Provider"` | 31/12/2026, 61b72ff |
+| ...and so is a taken folder of UDT definitions, which an instance in the same file then goes by | The first change; or `KeepBoth.movedType` returning null, where only this check fails | 31/12/2026, 61b72ff |
+| a pre-8 XML import with Rename gives the taken folder and tag new names under the chosen folder, and makes nothing elsewhere | The first change; or `TagRouteHandler.importTags` with `sentPolicy = policy` for a pre-8 file, where only this check fails | 31/12/2026, 61b72ff |
+| broken XML with Rename is a 400 | The first change; or `SC_BAD_GATEWAY` for the `SAXException`, where only this check fails | 31/12/2026, 61b72ff |
+| a create with Rename that brings _types_ is a 400 and changes no definition | Gateway, `TagRouteHandler.create` never asking `NewTags.bringsTypes` | 31/12/2026, 61b72ff |
+| an import whose UDT definition the gateway leaves out of an ordinary folder is not called a success, and names it | Gateway, `NewTags.collect` not adding `notMade` for a child that is not there | 31/12/2026, 61b72ff |
+| a create and an import of a whole number beyond 2^53 for a new UDT instance's Int8, Int8Array and bound member keep every digit, negative too | Gateway, `ExactNumbers.asText` returning what it is given. The answer is then `ok: false` with "the gateway stored 9007199254740992" | 31/12/2026, 61b72ff |
+| ...and so does a save, which hands back the signature of what is stored | The same change. This check must fail | 31/12/2026, 61b72ff |
+| a save of the instance itself keeps every digit of its members | The same change. This check must fail | 31/12/2026, 61b72ff |
+| a whole number sent as text with a space after it is kept as that number by a save, a write and a create | Gateway, `TagRouteHandler.WHOLE_TEXT` without the `\\s*` at its end | 31/12/2026, 61b72ff |
+| text with a plus sign in front, which the gateway would drop, is a 400 on a save, a create and an import, and changes nothing | Gateway, `TagRouteHandler.plusProblem` returning null | 31/12/2026, 61b72ff |
+| a UDT parameter that the definition does not have is named by a save, a create and an import, which are not called a success | Gateway, `TagRouteHandler.valuesNotKept` with `"none"` in place of `"UdtInstance"` | 31/12/2026, 61b72ff |
+| with Ignore a value is named too where the definition has none, or another list: a number, text, a Boolean and an array, from JSON and from XML | Gateway, `NewTags.misread` without its `isDifferent` branch | 31/12/2026, 61b72ff |
+| ...and so is a property that a member was given | Gateway, `NewTags.collect` without its `skips && inside` block | 31/12/2026, 61b72ff |
+| an import with Ignore of 6000 tags that are there takes no more than four times as long as one that writes them all | Gateway, `NewTags.withoutHeld` calling `byName(held)` for each child | 31/12/2026, 61b72ff |
+| Keep both on the page, for a folder that is there, makes the new folder with everything in it, from a JSON and an XML file, and says it was imported | The change for the first of these checks. This check must fail | 31/12/2026, 61b72ff |
+| 9007199254740993 typed in the Value box of a UDT instance's Int8 member is saved digit for digit, and the next save meets no conflict | The change to `ExactNumbers.asText`. This check must fail | 31/12/2026, 61b72ff |
+| the import dialog says that numbers in an XML file are not checked, for an XML file only | `components/TagTree.tsx`, the import dialog's `note` for `'json'` in place of `'xml'` | 31/12/2026, 61b72ff |
+| ...and with that line it fits at 1366x640 and 1920x1080 with no page scroll or stray scroll bar | `components/TagTree.css`, `.tag-dialog` with `min-height: 700px` | 31/12/2026, 61b72ff |
+| Skip on the page, with forty instances there and one new, says only which value was not kept | `api/tags.ts`, `tagProblems` leaving out only `'Good'` itself | 31/12/2026, 61b72ff |
+| ...and with nine such values, the first three and how many more there are | The same change; or `SHOWN_PROBLEMS = 30`, where only this check fails | 31/12/2026, 61b72ff |
+| ...both messages are shown whole at 1366x640 and 1920x1080 with nothing scrolling that should not | `workspace/Workspace.css`, `.workspace-notice` with `min-width: 2200px` in place of `0` | 31/12/2026, 61b72ff |
 
 ### Source breaks for live-editor-library
 

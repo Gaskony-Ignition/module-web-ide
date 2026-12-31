@@ -41,6 +41,18 @@ class TagXmlTest {
     }
 
     @Test
+    @DisplayName("the outline has every tag, in a pre-8 file by its path, and a member's list as a list")
+    void outline() {
+        assertThat(TagXml.outline(LEGACY, false)).hasToString("{\"tags\":[{\"name\":\"A\",\"tagType\":\"Folder\",\"tags\":["
+            + "{\"name\":\"B\",\"tagType\":\"Folder\",\"tags\":[{\"name\":\"c\",\"tagType\":\"DB\"}]}]}]}");
+        String provider = "<Tags MinVersion=\"8.0.0\"><Tag name=\"\" type=\"Provider\"><Tags><Tag name=\"m\" type=\"AtomicTag\">"
+            + "<Property name=\"value\"><Dataset><columns><col name=\"VALUES\"/></columns><rows>\n<row><cell>1</cell></row>"
+            + "<row><cell>3</cell></row></rows></Dataset></Property></Tag></Tags></Tag></Tags>";
+        assertThat(TagXml.outline(provider, true))
+            .hasToString("{\"tags\":[{\"value\":[\"1\",\"3\"],\"name\":\"m\",\"tagType\":\"AtomicTag\"}]}");
+    }
+
+    @Test
     @DisplayName("a document with a DTD is refused rather than expanded")
     void refusesDoctype() {
         String evil = "<?xml version=\"1.0\"?><!DOCTYPE x [<!ENTITY e SYSTEM \"file:///etc/passwd\">]>"

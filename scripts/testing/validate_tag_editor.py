@@ -975,7 +975,11 @@ def keep_both_checks():
     user = folder(PFX + "user", {"name": "i", "tagType": "UdtInstance", "typeId": f"{group}/Child",
                                  "tags": [{"name": "n", "tagType": "AtomicTag", "value": 9}]})
     import_json(ROOT, [folder("_types_", definitions(50)), user], "Overwrite")
-    xml = xml_of(ROOT)   # the whole provider, in the wrapper that such an export has
+    xml = xml_of(f"{TYPES}/{group}", ROOT + PFX + "user")
+    # In the wrapper that the export of a whole provider has.
+    start = xml.index("<Tag ")
+    xml = xml[:start] + '<Tag name="" type="Provider"><Tags>' + xml[start:]
+    xml = xml[:xml.rindex("</Tags>")] + "</Tags></Tag></Tags>"
     seen = []
     for how in (lambda: import_json(ROOT, [user, folder("_types_", definitions(50))], "Rename"), lambda: import_xml(ROOT, xml, "Rename")):
         delete(ROOT + PFX + "user", f"{TYPES}/{group}")
@@ -1109,13 +1113,13 @@ def skip_checks():
     empty = [("Float8", 1.5), ("String", "text"), ("Boolean", True), ("Int4", 3), ("Int4Array", [1, 2])]
     create(TYPES, {"name": name, "tagType": "UdtType", "tags": [
         *[{"name": kind, "tagType": "AtomicTag", "valueSource": "memory", "dataType": kind} for kind, _ in empty],
-        atomic("same", value=5), atomic("list", "Int4Array", [1, 2])]})
+        atomic("same", value=5), atomic("list", "Int4Array", [1, 2]), atomic("equal", "Int4Array", [1, 2])]})
 
     def instance(as_name, *given, **more):
         return {"name": as_name, "tagType": "UdtInstance", "typeId": name,
                 "tags": [{"name": tag, "tagType": "AtomicTag", "value": value} for tag, value in given] + more.pop("tags", [])}
 
-    given = [*empty, ("same", 5), ("list", [1, 3])]
+    given = [*empty, ("same", 5), ("list", [1, 3]), ("equal", [1, 2])]
     # An export of one that has them, under the name the import is to give it.
     create(FP, folder("source", instance("skip3", *given)))
     xml = xml_of(FP + "/source/skip3")

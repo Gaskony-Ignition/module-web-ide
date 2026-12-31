@@ -185,7 +185,15 @@ final class TagXml {
     private static JsonObject outline(Element tag, boolean properties) {
         JsonObject out = new JsonObject();
         for (Element property : inside(tag, "Property")) {
-            if (properties && !property.getTextContent().isEmpty()) {
+            NodeList cells = property.getElementsByTagName("cell");
+            if (properties && !inside(property, "Dataset").isEmpty()) {
+                // A list is written as a table with one column.
+                JsonArray list = new JsonArray();
+                for (int i = 0; i < cells.getLength(); i++) {
+                    list.add(cells.item(i).getTextContent());
+                }
+                out.add(property.getAttribute("name"), list);
+            } else if (properties && !property.getTextContent().isEmpty()) {
                 out.addProperty(property.getAttribute("name"), property.getTextContent());
             }
         }
