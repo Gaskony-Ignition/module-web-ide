@@ -140,7 +140,7 @@ final class OwnValues {
             try {
                 return mine.getAsString().equals(theirs.getAsString()) || mine.getAsBigDecimal().compareTo(theirs.getAsBigDecimal()) == 0;
             } catch (NumberFormatException e) {
-                return ValueTypes.isConverted(theirs, mine);
+                return ValueTypes.isConverted(theirs, mine) || ValueTypes.isConverted(mine, theirs);
             }
         }
         return HandlerSupport.sameJson(was, now) || ValueTypes.isConverted(was, now);

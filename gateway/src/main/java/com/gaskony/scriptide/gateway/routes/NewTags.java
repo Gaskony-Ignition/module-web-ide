@@ -337,12 +337,7 @@ final class NewTags {
         List<QualityCode> others = stopped ? codes.stream().filter(code -> !isAboutThose(code)).toList() : codes;
         List<String> lost = null;
         try {
-            Found found = found(others);
-            if (saveStayed(found, written)) {
-                Map<String, Stayed> were = found.stayed();
-                found = found(others);
-                found.stayed().keySet().retainAll(were.keySet());
-            }
+            Found found = saveStayed(others, written);
             sayStayed(found);
             sayRetyped(found.lost(), written);
             if (nameless > 0) {
@@ -380,10 +375,7 @@ final class NewTags {
         JsonObject own = sent.deepCopy();
         own.remove("tags");
         NewTags one = new NewTags(provider, path.getParentPath(), List.of(new Tag(path, own, before)), CollisionPolicy.Overwrite);
-        Found found = one.found(List.of());
-        if (one.saveStayed(found, written)) {
-            found = one.found(List.of());
-        }
+        Found found = one.saveStayed(List.of(), written);
         found.lost().clear();
         found.lost().addAll(one.misread(found.values()));
         one.sayStayed(found);
@@ -393,20 +385,33 @@ final class NewTags {
     /**
      * Save the value alone, once more, for the tags that do not have the one they were sent. The platform leaves a tag its
      * old one when only one of the two configurations says "enabled": true, and gives a tag that becomes a memory tag
-     * again the one it had as such. A tag that somebody has written since is theirs.
+     * again the one it had as such. A tag that somebody has written since is theirs. Saving one member of an instance can
+     * bring back another one's old value, so there is another look after each time.
      */
-    private boolean saveStayed(Found found, long written) throws Exception {
-        found.stayed().keySet().removeAll(writtenSince(provider, found.stayed().keySet(), written));
-        for (var each : found.stayed().entrySet()) {
-            if (each.getValue().again() != null) {
-                provider.saveTagConfigsAsync(TagUtilities.toTagConfiguration(
-                        HandlerSupport.WHOLE_GSON.toJson(ExactNumbers.asText(each.getValue().again())), parse(each.getKey()).getParentPath()),
-                    each.getValue().policy(), SecurityContext.systemContext())
-                    .get(HandlerSupport.PUSH_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+    private Found saveStayed(List<QualityCode> codes, long written) throws Exception {
+        Set<String> theirs = new HashSet<>();
+        long since = written;
+        for (int tries = 0; ; tries++) {
+            Found found = found(codes);
+            found.stayed().keySet().removeAll(theirs);
+            theirs.addAll(writtenSince(provider, found.stayed().keySet(), since));
+            found.stayed().keySet().removeAll(theirs);
+            if (tries == MAX_TRIES || found.stayed().values().stream().allMatch(each -> each.again() == null)) {
+                return found;
             }
+            for (var each : found.stayed().entrySet()) {
+                if (each.getValue().again() != null) {
+                    provider.saveTagConfigsAsync(TagUtilities.toTagConfiguration(
+                            HandlerSupport.WHOLE_GSON.toJson(ExactNumbers.asText(each.getValue().again())), parse(each.getKey()).getParentPath()),
+                        each.getValue().policy(), SecurityContext.systemContext())
+                        .get(HandlerSupport.PUSH_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+                }
+            }
+            since = System.currentTimeMillis();
         }
-        return !found.stayed().isEmpty();
     }
+
+    private static final int MAX_TRIES = 3;
 
     private void sayStayed(Found found) {
         found.stayed().values().stream()
@@ -651,7 +656,7 @@ final class NewTags {
         }
         if (sent == null) {
             if (inside && policy == CollisionPolicy.Overwrite && was != null
-                && HandlerSupport.sameJson(kept, was)) {
+                && isSameValue(was, kept)) {
                 JsonObject without = stored.deepCopy();
                 without.remove("value");
                 found.stayed().put(path, new Stayed(at, "'" + at + "' still has a value of its own " + TagRouteHandler.brief(kept),
@@ -699,6 +704,12 @@ final class NewTags {
         }
         if ("String".equals(type) || "Text".equals(type) || type == null && kept instanceof JsonPrimitive one && one.isString()) {
             return sent;
+        }
+        if (!"StringArray".equals(type) && asJson(sent) instanceof JsonArray list) {
+            JsonArray out = new JsonArray();
+            list.forEach(each -> out.add(each instanceof JsonPrimitive text && GROUPED.matcher(text.getAsString()).matches()
+                ? new JsonPrimitive(text.getAsString().replace(",", "")) : each));
+            return out;
         }
         return sent instanceof JsonPrimitive text && GROUPED.matcher(text.getAsString()).matches()
             ? new JsonPrimitive(text.getAsString().replace(",", "")) : isEmptyText(sent) ? JsonNull.INSTANCE : asJson(sent);
