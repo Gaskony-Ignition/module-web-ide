@@ -624,6 +624,7 @@ def api_checks():
     null_checks()
     new_name_checks()
     whole_truth_checks()
+    as_sent_checks()
     random_documents()
 
     # ---- export / import round trip
@@ -1468,13 +1469,13 @@ def whole_truth_checks():
     seen = [import_json(box + "/tables", [{"name": "merged", "tagType": "AtomicTag", "dataType": "DataSet"}], "MergeOverwrite")]
     definition = edit(f"{TYPES}/{name}4/m")
     seen.append(save(f"{TYPES}/{name}4/m", {**definition["local_obj"], "dataType": "DataSet"}, definition["signature"]))
+    out = [call("GET", f"/api/tags/export?format={form}&path=" + q(box + "/tables"))["status"] for form in ("json", "xml")]
     cells = []
     for at in ("merged", "i/m"):
         now = edit(f"{box}/tables/{at}") or {"local_obj": {}, "signature": ""}
         saved = save(f"{box}/tables/{at}", {**now["local_obj"], "documentation": "typed"}, now["signature"])
         table = json.loads((edit(f"{box}/tables/{at}") or {"local_obj": {}})["local_obj"].get("value") or "{}")
         cells.append([ok(saved), [json.loads(each) for line in table.get("rows", []) for each in line]])
-    out = [call("GET", f"/api/tags/export?format={form}&path=" + q(box + "/tables"))["status"] for form in ("json", "xml")]
     record("a tag with a Document that becomes a DataSet, by a merge or because its definition did, is still read, saved and exported, with the Document as text in the table",  # noqa: E501 - one literal, read by check_inventory.py
            [ok(r) for r in seen] == [True, False] and "tables/i/m' had" in seen[1]["text"] and "has a table now" in seen[1]["text"] and cells == [[True, [was]]] * 2 and out == [200, 200], [[r["text"][:200] for r in seen], cells, out])
 
@@ -1516,6 +1517,130 @@ def whole_truth_checks():
            [each[:4] for each in seen] == [[True, bare, None, False], [True, bare, None, False], [True, bare, bare, False]], seen)
     record("...and into another folder it is made as well, with what is beside it in the file",
            ok(beside) is True and under.get("bare") == {"in": {}} and under.get("tag") == 3, [beside["text"], under])
+
+
+def as_sent_checks():
+    """A tag has the value it was sent, or the answer says which one it has; and what somebody else writes is theirs."""
+    name, box = UDT + "_sent", FP + "/sent"
+    create(TYPES, {"name": name, "tagType": "UdtType", "tags": [atomic("on", "Boolean", False), atomic("f", "Float8", 1.5)]})
+    member = lambda tag, value: {"name": tag, "tagType": "AtomicTag", "value": value}  # noqa: E731
+    made = lambda at, *tags: {"name": at, "tagType": "UdtInstance", "typeId": name, "tags": list(tags)}  # noqa: E731
+    stored = lambda at: edit(f"{box}/{at}")["local_obj"].get("value", "none")  # noqa: E731
+
+    # Text for a date or a Boolean, over a value that is there
+    seen = []
+    for how in ("Overwrite", "MergeOverwrite"):
+        create(FP, folder("sent", atomic("d", "DateTime", 1), atomic("on", "Boolean", False)))
+        r = import_json(box, [atomic("d", "DateTime", "2026-01-01 00:00:00"), atomic("on", "Boolean", "True")], how)
+        seen.append([ok(r), r["json"]["results"], stored("d"), stored("on")])
+        delete(box)
+    record("text for a date and for a Boolean, over tags with other values, is stored and called a success by an import with Overwrite and MergeOverwrite",
+           seen == [[True, ["Good", "Good"], 1767225600000, True]] * 2, seen)
+
+    # Somebody else's write: the tag's own script answers 5 with 777. Another tag has to be saved again in the same import.
+    answers = {"eventScripts": [{"eventid": "valueChanged", "script":
+               "\tif currentValue.value == 5:\n\t\tsystem.tag.writeBlocking([str(tagPath)], [777])"}]}
+    create(FP, folder("sent", {**atomic("mine", value=1), **answers}, atomic("again", value=1), *[atomic(f"t{i}", value=1) for i in range(1500)]))
+    r = import_json(box, [{**atomic("mine", value=5), **answers}, atomic("again", value=2, enabled=True), *[atomic(f"t{i}", value=5) for i in range(1500)]], "Overwrite")
+    until(lambda: stored("mine") == 777, 5)
+    time.sleep(0.5)
+    seen = [ok(r), stored("mine"), stored("again"), stored("t0"), stored("t1499")]
+    record("a value that a script writes while an import with Overwrite runs, or just after it, stays, though another tag has to be saved again",
+           seen == [True, 777, 2, 5, 5], [seen, [each for each in r["json"]["results"] if each != "Good"][:3]])
+    delete(box)
+
+    # A tag that was a memory tag, is something else, and becomes one again: the platform has the old value ready
+    kinds = {"expr": {"expression": "3+1"}, "opc": {"opcServer": "Ignition OPC UA Server", "opcItemPath": "x"}}
+    create(FP, folder("sent"))
+    seen = []
+    for kind, given in kinds.items():
+        for how in ("import", "merge", "save"):
+            for data_type, old, new in (("Int4", 12, 2), ("String", "a", "b")):
+                at = f"{kind}{how}{data_type}"
+                create(box, atomic(at, data_type, old))
+                create(box, {"name": at, "tagType": "AtomicTag", "valueSource": kind, "dataType": data_type, **given})
+                if how == "save":
+                    now = edit(f"{box}/{at}")
+                    r = save(f"{box}/{at}", atomic(at, data_type, new), now["signature"])
+                else:
+                    r = import_json(box, [atomic(at, data_type, new)], "Overwrite" if how == "import" else "MergeOverwrite")
+                seen.append([ok(r) is True and stored(at) == new and read_values(f"{box}/{at}")[0]["value"] == new, at, stored(at), r["text"][:120]])
+    record("a tag that becomes a memory tag again, from an expression or OPC, has the value it was sent by an import with Overwrite, with MergeOverwrite and a save",
+           len(seen) == 12 and all(each[0] for each in seen), [each for each in seen if not each[0]] or seen[0])
+
+    # 0 and 1 for a Boolean
+    seen = []
+    for n, (one, wants) in enumerate(((1, True), (0, False), ("1", True), ("FALSE", False))):
+        ways = [create(box, atomic(f"c{n}", "Boolean", one)), import_json(box, [atomic(f"i{n}", "Boolean", one)], "Abort"),
+                import_json(box, [made(f"u{n}", member("on", one))], "Abort")]
+        for at in (f"m{n}", f"s{n}", f"w{n}"):
+            create(box, atomic(at, "Boolean", not wants))
+        ways.append(import_json(box, [member(f"m{n}", one)], "MergeOverwrite"))
+        now = edit(f"{box}/s{n}")
+        ways.append(save(f"{box}/s{n}", {**now["local_obj"], "value": one}, now["signature"]))
+        ways.append(call("POST", "/api/tags/write", {"path": f"{box}/w{n}", "value": one}))
+        reads = [each["value"] for each in read_values(*[f"{box}/{at}{n}" for at in "cimsw"], f"{box}/u{n}/on")]
+        seen.append([[ok(each) for each in ways] == [True] * 6 and reads == [wants] * 6, one, reads, [each["text"][:80] for each in ways]])
+    record("0 and 1 for a Boolean are false and true, by a create, an import, a merge, a save, a write and for an instance's member",
+           all(each[0] for each in seen), [each for each in seen if not each[0]])
+    r = import_json(box, [atomic("bits", "BooleanArray", [0, 1])], "Abort")
+    record("...and in a Boolean array", ok(r) is True and stored("bits") == [False, True], [r["text"], stored("bits")])
+
+    # What a type cannot hold
+    seen = []
+    for data_type, wrong, why in (("Boolean", 2, "neither true nor false"), ("Boolean", "yes", "neither true nor false"), ("Float8", "true", "not a number"),
+                                  ("Float8", "2026-01-01", "not a number"), ("DateTime", True, "not a date"), ("Int4", [1, 2], "not one value"),
+                                  ("Int4Array", 7, "not a list"), ("BooleanArray", [1, 2], "neither true nor false"), ("DataSet", 300, "not a table")):
+        create(box, atomic("w", data_type, None))
+        before = edit(f"{box}/w")
+        asked = [create(box, atomic("new", data_type, wrong)), import_json(box, [atomic("new", data_type, wrong)], "Abort"),
+                 import_json(box, [member("w", wrong)], "MergeOverwrite"), save(f"{box}/w", {**before["local_obj"], "value": wrong}, before["signature"]),
+                 call("POST", "/api/tags/write", {"path": f"{box}/w", "value": wrong})]
+        good = all(each["status"] == 400 and why in each["text"] for each in asked)
+        seen.append([good and edit(f"{box}/w")["local"] == before["local"] and not exists(f"{box}/new"), data_type, wrong, [each["text"][:90] for each in asked]])
+        delete(f"{box}/w")
+    for tag, wrong in (("on", "yes"), ("f", "1e3")):
+        r = import_json(box, [made("inst", member(tag, wrong))], "Abort")
+        seen.append([r["status"] == 400 and not exists(f"{box}/inst"), tag, wrong, r["text"]])
+    record("a value that its data type cannot hold is a 400 on a create, an import, a merge, a save and a write, and changes nothing",
+           len(seen) == 11 and all(each[0] for each in seen), [each for each in seen if not each[0]])
+    text = "".join(f'<Tag name="{at}" type="AtomicTag"><Property name="valueSource">memory</Property><Property name="dataType">Boolean</Property>'
+                   f'<Property name="value">{value}</Property></Tag>' for at, value in (("x1", "1"), ("x2", "yes")))
+    r = import_xml(box, f'<Tags MinVersion="8.0.0" locale="en_US">{text}</Tags>', "Abort")
+    record("...and an import of XML, which is not checked before, names the one it did not keep and not the 1 that is true",
+           ok(r) is False and stored("x1") is True and "'x2'" in r["text"] and "'x1'" not in r["text"], [r["text"], stored("x1")])
+
+    # A definition's member gets another data type, under the instances' own values
+    seen = []
+    for how in ("save", "Overwrite", "MergeOverwrite"):
+        kind = f"{name}_{how}"
+        typed = lambda data_type: {"name": kind, "tagType": "UdtType", "tags": [atomic("m", data_type, 5)]}  # noqa: E731,B023
+        create(TYPES, typed("Int4"))
+        create(box, folder(how, *[{"name": at, "tagType": "UdtInstance", "typeId": kind, "tags": [member("m", value)]} for at, value in (("big", 70000), ("small", 7))]))
+        if how == "save":
+            now = edit(f"{TYPES}/{kind}/m")
+            r = save(f"{TYPES}/{kind}/m", {**now["local_obj"], "dataType": "Int2"}, now["signature"])
+        else:
+            r = import_json(TYPES, [typed("Int2")], how)
+        seen.append([ok(r) is False and "sent/" + how + "/big/m' had 70000 of its own and has 0 now" in r["text"] and "small" not in r["text"]
+                     and [stored(f"{how}/{at}/m") for at in ("big", "small")] == [0, 7], how, r["text"]])
+    record("a save, and an import with Overwrite or MergeOverwrite, that gives a definition's member another data type names the instance whose own value changed",
+           len(seen) == 3 and all(each[0] for each in seen), [each for each in seen if not each[0]])
+    bound = {"name": name + "_bound", "tagType": "UdtType", "parameters": {"k": {"dataType": "String", "value": "Int4"}},
+             "tags": [{**atomic("m"), "dataType": {"bindType": "parameter", "binding": "{k}"}}]}
+    create(TYPES, bound)
+    create(box, {"name": "own", "tagType": "UdtInstance", "typeId": name + "_bound", "tags": [member("m", 70000)]})
+    now = edit(f"{box}/own")
+    r = save(f"{box}/own", {**now["local_obj"], "parameters": {"k": {"dataType": "String", "value": "Boolean"}}}, now["signature"])
+    record("...and so does a save of an instance whose parameter is its member's data type", ok(r) is False and "own/m' had 70000 of its own and has true now" in r["text"], r["text"])
+
+    seen = [call("POST", "/api/tags/import", {"basePath": FP, "format": "json", "collision": "Abort", "content": raw}) for raw in ('{"tags": {"a": 1}}', '{"tags": []}', '{"name": null, "tagType": "AtomicTag"}')]
+    seen.append(import_xml(FP, '<Tags MinVersion="8.0.0" locale="en_US"></Tags>', "Abort"))
+    record("an import of a file with no tag in it says so and is not called a success", all(ok(r) is False and "There is no tag in this file" in r["text"] for r in seen),
+           [r["text"] for r in seen])
+    r = import_json(box, [atomic("named"), {"name": None, "tagType": "AtomicTag"}], "Abort")
+    record("...and a tag without a name beside others is said to be left out", ok(r) is False and "without a name" in r["text"] and exists(f"{box}/named"), r["text"])
+    delete(box, *[f"{TYPES}/{name}{end}" for end in ("", "_save", "_Overwrite", "_MergeOverwrite", "_bound")])
 
 
 def random_documents():
@@ -3137,7 +3262,7 @@ def editor_checks():
     create(TYPES, {"name": name + "2", "tagType": "UdtType", "tags": [atomic("m", "Document")]})
     create(FP, {"name": "tabled", "tagType": "UdtInstance", "typeId": name + "2", "tags": [{"name": "m", "tagType": "AtomicTag", "value": {"a": 1}}]})
     now = edit(f"{TYPES}/{name}2/m")
-    save(f"{TYPES}/{name}2/m", {**now["local_obj"], "dataType": "DataSet"}, now["signature"])
+    save(f"{TYPES}/{name}2/m", {**now["local_obj"], "dataType": "DataSet", "value": None}, now["signature"])
     page.get_by_role("button", name="Refresh", exact=True).click()
     expand(FP)
     expand(FP + "/tabled")
@@ -3149,6 +3274,48 @@ def editor_checks():
         done = wait_saved(FP + "/tabled/m", lambda e: e["local_obj"].get("documentation") == "typed beside a table")
     record("a member whose definition went from Document to DataSet opens on the page and is saved there, its value kept in the table",
            bool(done) and '{\\"a\\":1}' in edit(FP + "/tabled/m")["local_obj"].get("value", "") and notice() == "Saved m.", [notice(), edit(FP + "/tabled/m")])
+
+    # A file with text for a date and a Boolean, over tags with other values
+    create(FP, folder("words", atomic("d", "DateTime", 1), atomic("on", "Boolean", False), atomic("level", value=12)))
+    page.get_by_role("button", name="Refresh", exact=True).click()
+    expand(FP)
+    until(lambda: row(FP + "/words").count() == 1, 6)
+    told, _ = import_file({"tags": [atomic("d", "DateTime", "2026-01-01 00:00:00"), atomic("on", "Boolean", "True")]}, "Overwrite", into=FP + "/words")
+    record("Replace on the page with a file that has text for a date and a Boolean says Imported", told.startswith("Imported new.json"), told)
+    # A memory tag, made an expression, and one with another value again in the form
+    create(FP + "/words", {"name": "level", "tagType": "AtomicTag", "valueSource": "expr", "dataType": "Int4", "expression": "3+1"})
+    expand(FP + "/words")
+    open_tag(FP + "/words/level")
+    field("Value Source", "Value").select_option("memory")
+    field("Value", "Value").fill("2")
+    page.locator(".workspace-save").click()
+    until(lambda: notice(), 8)
+    record("a tag set back to Memory in the form with another value than it once had is saved with that value",
+           notice() == "Saved level." and edit(FP + "/words/level")["local_obj"].get("value") == 2, [notice(), edit(FP + "/words/level")["local_obj"]])
+    open_tag(FP + "/words/on")
+    set_json(json.dumps({**json.loads(json_buffer()), "value": 0}, indent=2))
+    page.locator(".workspace-save").click()
+    wait_saved(FP + "/words/on", lambda e: e["local_obj"].get("value") is False)
+    first = read_values(FP + "/words/on")[0]["value"]
+    until(lambda: not dirty_tab(), 6)
+    set_json(json.dumps({**json.loads(json_buffer()), "value": 1}, indent=2))
+    page.locator(".workspace-save").click()
+    wait_saved(FP + "/words/on", lambda e: e["local_obj"].get("value") is True)
+    record("0 and 1 for a Boolean in the JSON tab are saved as false and true", [first, read_values(FP + "/words/on")[0]["value"]] == [False, True], [first, notice()])
+    # A definition's member with another data type, under an instance's own value
+    create(TYPES, {"name": name + "3", "tagType": "UdtType", "tags": [atomic("m", value=5)]})
+    create(FP, {"name": "typed", "tagType": "UdtInstance", "typeId": name + "3", "tags": [{"name": "m", "tagType": "AtomicTag", "value": 70000}]})
+    page.get_by_role("button", name="Refresh", exact=True).click()
+    open_tag(f"{TYPES}/{name}3/m")
+    field("Data Type", "Value").select_option("Int2")
+    page.locator(".workspace-save").click()
+    until(lambda: "typed/m" in notice() or notice().startswith("Saved"), 8)
+    seen = at_each_size(page, lambda: in_view(page.locator(".workspace-notice").first), SCROLL_WHITELIST)
+    record("a definition's Data Type changed in the form names the instance whose own value is another one now, whole at 1366x640 and 1920x1080",
+           "typed/m' had 70000 of its own and has 0 now" in notice() and "Saved" not in notice() and all(not faults and shown for faults, shown in seen.values()),
+           [notice(), seen])
+    close_all_tabs()
+    delete(FP + "/words", FP + "/typed", f"{TYPES}/{name}3")
 
     # A save beside a null, and one of a value together with an explicit enabled: true
     member = FP + "/motors/Motor20/m"

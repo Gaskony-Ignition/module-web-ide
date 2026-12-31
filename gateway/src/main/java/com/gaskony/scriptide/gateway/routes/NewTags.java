@@ -6,7 +6,6 @@ import static com.gaskony.scriptide.gateway.routes.TagRouteHandler.children;
 import static com.gaskony.scriptide.gateway.routes.TagRouteHandler.fetch;
 import static com.gaskony.scriptide.gateway.routes.TagRouteHandler.holdsUnjudgedValue;
 import static com.gaskony.scriptide.gateway.routes.TagRouteHandler.ignoringCase;
-import static com.gaskony.scriptide.gateway.routes.TagRouteHandler.isUnjudged;
 import static com.gaskony.scriptide.gateway.routes.TagRouteHandler.nameIn;
 import static com.gaskony.scriptide.gateway.routes.TagRouteHandler.named;
 import static com.gaskony.scriptide.gateway.routes.TagRouteHandler.parse;
@@ -82,7 +81,7 @@ final class NewTags {
     }
 
     /** A value that the tag's configuration has as it was sent, to read on the gateway. */
-    private record Value(String path, String at, JsonElement sent) {
+    private record Value(String path, String at, JsonElement sent, JsonElement kept) {
     }
 
     /** What a tag was given, its value included, and does not have of its own; {@code inside}: it is part of a UDT. */
@@ -410,7 +409,7 @@ final class NewTags {
     private void sayStayed(Found found) {
         found.stayed().values().stream()
             .filter(each -> found.lost().stream().noneMatch(said -> said.contains("'" + each.at() + "'")))
-            .map(Stayed::said).toList().forEach(found.lost()::add);
+            .map(Stayed::said).filter(Objects::nonNull).toList().forEach(found.lost()::add);
     }
 
     /** Those of these tags whose value is newer than that. One that is disabled, or in a definition, has no reading. */
@@ -503,7 +502,8 @@ final class NewTags {
     private List<String> notKept(Found found) throws Exception {
         List<String> out = found.lost();
         out.addAll(notInherited(found.left()));
-        out.addAll(misread(found.values()));
+        misread(found.values().stream().filter(each -> out.stream().noneMatch(said -> said.contains("'" + each.at() + "'"))).toList())
+            .forEach(out::add);
         return out;
     }
 
@@ -592,14 +592,15 @@ final class NewTags {
             found.lost().add("'" + at + "' was not made: what is there is " + called(is) + ", and stays that");
             return;
         }
-        if (isText && stored.get("value") instanceof JsonNull && tag.has("value") && isEmptyText(tag.get("value"))) {
+        boolean noneToo = isText && stored.get("value") instanceof JsonNull && tag.has("value") && isEmptyText(tag.get("value"));
+        if (noneToo) {
             tag.remove("value");
         }
         if (kind != null) {
             found.lost().addAll(TagRouteHandler.valuesNotKept(tag, stored, at, skips));
             compareSettings(tag, stored, path, at, inside, found);
         }
-        if (kind != null) {
+        if (kind != null && !noneToo) {
             compareValue(tag, stored, before, path, at, inside, found);
         }
         String was = before == null ? null : text(before.get("typeId"));
@@ -634,11 +635,14 @@ final class NewTags {
         JsonElement sent = tag.get("value");
         JsonElement kept = stored.get("value");
         JsonElement was = before == null ? null : before.get("value");
-        if (kept == null || sent != null && isSameValue(sent, kept)) {
+        String type = text(stored.get("dataType"));
+        // An XML file's Document can be stored as its text.
+        boolean isItsText = isText && "Document".equals(type) && kept instanceof JsonPrimitive && !(asTyped(sent, kept, type) instanceof JsonPrimitive);
+        if (kept == null || sent != null && !isItsText && isSameValue(sent, kept)) {
             return;
         }
         if (sent == null) {
-            if (inside && policy == CollisionPolicy.Overwrite && was != null && !(isText && (kept.isJsonNull() || isEmptyText(kept)))
+            if (inside && policy == CollisionPolicy.Overwrite && was != null
                 && HandlerSupport.sameJson(kept, was)) {
                 JsonObject without = stored.deepCopy();
                 without.remove("value");
@@ -647,17 +651,18 @@ final class NewTags {
             }
             return;
         }
+        boolean isSure = isComparable(sent, kept);
         String said = TagRouteHandler.brief(sent) + " was not kept: '" + at + "' has " + TagRouteHandler.brief(kept);
-        if (before != null && (was != null && isSameValue(was, kept) || isAnotherSort(before, stored))) {
+        if (before != null && (isItsText || was != null && isSameValue(was, kept) || isAnotherSort(before, stored))) {
             JsonObject again = new JsonObject();
             again.add("name", stored.get("name"));
             again.add("tagType", stored.get("tagType"));
             if (stored.has("dataType")) {
                 again.add("dataType", stored.get("dataType"));
             }
-            again.add("value", isText ? asTyped(sent, kept, text(stored.get("dataType"))) : sent);
-            found.stayed().put(path, new Stayed(at, said, CollisionPolicy.MergeOverwrite, again));
-        } else if (isText ? isComparable(sent, kept) && (was == null || !fits(sent, kept, stored)) : isWhatThePlatformMadeOfIt(tag, stored)) {
+            again.add("value", isText ? asTyped(sent, kept, type) : sent);
+            found.stayed().put(path, new Stayed(at, isSure ? said : null, CollisionPolicy.MergeOverwrite, again));
+        } else if (isText ? isSure && (was == null || !fits(sent, kept, stored)) : !fits(sent, kept, stored) || isWhatThePlatformMadeOfIt(tag, stored)) {
             found.stayed().put(path, new Stayed(at, said, null, null));
         }
     }
@@ -667,22 +672,28 @@ final class NewTags {
         String source = text(before.get("valueSource"));
         String now = text(stored.get("valueSource"));
         return source != null && !"memory".equals(source) && (now == null || "memory".equals(now))
-            || before.get("dataType") instanceof JsonPrimitive type && stored.has("dataType") && !HandlerSupport.sameJson(type, stored.get("dataType"));
+            || stored.has("dataType") && !(before.has("dataType") && HandlerSupport.sameJson(before.get("dataType"), stored.get("dataType")));
     }
 
-    private static boolean fits(JsonElement sent, JsonElement kept, JsonObject stored) {
+    private boolean fits(JsonElement sent, JsonElement kept, JsonObject stored) {
         String type = text(stored.get("dataType"));
-        return type != null ? ValueTypes.problem(type, sent) == null
-            : !(kept instanceof JsonPrimitive one) || one.isString() || ValueTypes.problem(one.isBoolean() ? "Boolean" : "Float8", sent) == null;
+        TagRouteHandler.Range range = type == null ? null : TagRouteHandler.wholeRange(type, sent);
+        return type != null ? ValueTypes.problem(type, sent) == null && (!isText || TagRouteHandler.plusProblem(type, sent) == null)
+            && (range == null || TagRouteHandler.misfit(isText ? asTyped(sent, kept, type) : sent, range) == null)
+            : !(kept instanceof JsonPrimitive one) || one.isString() || ValueTypes.problem(one.isBoolean() ? "Boolean" : "Float8", sent) == null
+                || !one.isBoolean() && ValueTypes.problem("DateTime", sent) == null;
     }
 
     /** An XML file's text as a JSON document has the value. */
     private JsonElement asTyped(JsonElement sent, JsonElement kept, String type) {
+        if (sent == null) {
+            return JsonNull.INSTANCE;
+        }
         if ("String".equals(type) || "Text".equals(type) || type == null && kept instanceof JsonPrimitive one && one.isString()) {
             return sent;
         }
         return sent instanceof JsonPrimitive text && GROUPED.matcher(text.getAsString()).matches()
-            ? new JsonPrimitive(text.getAsString().replace(",", "")) : asJson(sent);
+            ? new JsonPrimitive(text.getAsString().replace(",", "")) : isEmptyText(sent) ? JsonNull.INSTANCE : asJson(sent);
     }
 
     /** Rather than what somebody wrote there meanwhile. */
@@ -724,18 +735,19 @@ final class NewTags {
         if (sent instanceof JsonArray mine && kept instanceof JsonArray theirs) {
             boolean surely = mine.size() != theirs.size();
             for (int i = 0; i < mine.size() && !surely; i++) {
-                surely = !isSame(mine.get(i), theirs.get(i)) && isComparable(mine.get(i), theirs.get(i));
+                surely = !isSameValue(mine.get(i), theirs.get(i)) && isComparable(mine.get(i), theirs.get(i));
             }
             return surely;
         }
-        if (sent instanceof JsonObject mine && kept instanceof JsonObject theirs && mine.has("rows") && theirs.has("rows")) {
-            return isComparable(mine.get("rows"), theirs.get("rows"));
+        if (sent instanceof JsonObject mine && kept instanceof JsonObject theirs) {
+            return !mine.has("rows") || !theirs.has("rows") || isComparable(mine.get("rows"), theirs.get("rows"));
         }
         if (sent instanceof JsonArray) {
             return true;
         }
         return sent instanceof JsonPrimitive mine && kept instanceof JsonPrimitive theirs
-            && (!theirs.isNumber() || isNumber(mine) || GROUPED.matcher(mine.getAsString()).matches());
+            && (!theirs.isNumber() || isNumber(mine) || GROUPED.matcher(mine.getAsString()).matches()
+                || ValueTypes.asDate(mine.getAsString()) != null);
     }
 
     private static String called(String kind) {
@@ -756,8 +768,8 @@ final class NewTags {
         JsonElement sent = tag.get("value");
         JsonElement kept = stored.get("value");
         // With another value stored, or none, valuesNotKept has said so.
-        if (!isText && sent != null && kept != null && !sent.isJsonObject() && !kept.isJsonNull() && isUnjudged(tag) && !isOther(sent, kept)) {
-            found.values().add(new Value(path, at, sent));
+        if (sent != null && kept != null && !kept.isJsonNull() && !(tag.get("dataType") instanceof JsonPrimitive) && !isOther(sent, kept)) {
+            found.values().add(new Value(path, at, sent, kept));
         }
         JsonObject left = new JsonObject();
         List<String> others = new ArrayList<>();
@@ -838,15 +850,29 @@ final class NewTags {
             .get(TagRouteHandler.TIMEOUT_SECONDS, TimeUnit.SECONDS);
         List<String> out = new ArrayList<>();
         for (int i = 0; i < values.size(); i++) {
-            Value value = values.get(i);
             String type = TagRouteHandler.goodText(read.get(i));
+            boolean isRead = read.get(values.size() + i).getQuality().isGood() && read.get(values.size() + i).getValue() != null;
+            if (isText && (type == null || type.startsWith("DateTime") && isRead)) {
+                // How an XML file writes a date is for the platform to know.
+                continue;
+            }
+            Value value = !isText ? values.get(i)
+                : new Value(values.get(i).path(), values.get(i).at(), asTyped(values.get(i).sent(), JsonNull.INSTANCE, type), values.get(i).kept());
             QualifiedValue reading = read.get(values.size() + i);
+            if (reading.getQuality().isGood() && isSameValue(value.sent(), json(reading.getValue()))) {
+                continue;
+            }
             TagRouteHandler.Range range = type == null ? null : TagRouteHandler.wholeRange(type, value.sent());
             JsonPrimitive misfit = range == null ? null : TagRouteHandler.misfit(value.sent(), range);
             if (misfit != null) {
                 out.add(TagRouteHandler.brief(misfit) + " was not kept: '" + value.at() + "' is " + type + ", which holds whole numbers from "
                     + range.min() + " to " + range.max());
-            } else if (reading.getQuality().isGood() && (type == null
+            } else if (type != null && (ValueTypes.problem(type, value.sent()) != null || TagRouteHandler.plusProblem(type, value.sent()) != null)) {
+                out.add(TagRouteHandler.brief(value.sent()) + " was not kept: '" + value.at() + "' is " + type);
+            } else if (!isText && "Document".equals(type) && value.sent() instanceof JsonArray && !HandlerSupport.sameJson(value.sent(), value.kept())) {
+                // Without its type beside it, the platform reads ["3"] as [3].
+                out.add(TagRouteHandler.brief(value.sent()) + " was not kept: '" + value.at() + "' has " + TagRouteHandler.brief(value.kept()));
+            } else if (!isText && reading.getQuality().isGood() && (type == null
                     ? isOtherPlain(value.sent(), TagRouteHandler.plain(reading.getValue()))
                     : ExactNumbers.isBeyondDouble(value.sent()) && isOther(value.sent(), json(reading.getValue())))) {
                 // A parameter that names no data type, such as Double. A UDT definition's own member has no reading.

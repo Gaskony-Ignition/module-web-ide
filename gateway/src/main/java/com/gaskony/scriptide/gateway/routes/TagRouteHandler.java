@@ -1258,22 +1258,27 @@ public final class TagRouteHandler {
     }
 
     /**
-     * What is wrong with "+5" for a tag of this type whose document does not name it: the platform then stores no value.
-     * {@code null} when nothing is, or when the type is not a number.
+     * What is wrong with "+5", or "1e3", for a tag of this type whose document does not name it: the platform then stores no
+     * value, or 1. {@code null} when nothing is, or when the type is not a number.
      */
     static String plusProblem(String type, JsonElement value) {
         JsonPrimitive plus = WHOLE_NUMBERS.containsKey(type.replace("Array", "")) || type.startsWith("Float")
             ? plus(value) : null;
-        return plus == null ? null : plus + " starts with a plus sign, which the gateway does not read here: leave it out";
+        return plus == null ? null : plus.getAsString().startsWith("+")
+            ? plus + " starts with a plus sign, which the gateway does not read here: leave it out"
+            : plus + " has an exponent, which the gateway does not read here: write the number out";
     }
 
-    /** The first text in it that starts with a plus sign, or {@code null}. */
+    private static final Pattern EXPONENT = Pattern.compile("-?[0-9.]+[eE][-+]?[0-9]+\\s*");
+
+    /** The first text in it that is a number with a plus sign in front or an exponent, or {@code null}. */
     private static JsonPrimitive plus(JsonElement value) {
         if (value instanceof JsonArray array) {
             return StreamSupport.stream(array.spliterator(), false).map(TagRouteHandler::plus).filter(Objects::nonNull)
                 .findFirst().orElse(null);
         }
-        return value instanceof JsonPrimitive text && text.isString() && text.getAsString().startsWith("+") ? text : null;
+        return value instanceof JsonPrimitive text && text.isString()
+            && (text.getAsString().startsWith("+") || EXPONENT.matcher(text.getAsString()).matches()) ? text : null;
     }
 
     /**

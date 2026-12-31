@@ -4,6 +4,7 @@ import static com.gaskony.scriptide.gateway.routes.TagRouteHandler.byName;
 import static com.gaskony.scriptide.gateway.routes.TagRouteHandler.children;
 import static com.gaskony.scriptide.gateway.routes.TagRouteHandler.nameIn;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
@@ -18,6 +19,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.stream.IntStream;
 
 /**
  * The values that members of UDT instances have of their own. When a definition's member gets another data type, or a
@@ -113,6 +115,9 @@ final class OwnValues {
     }
 
     private static boolean isSame(JsonElement was, JsonElement now) {
+        if (was instanceof JsonArray mine && now instanceof JsonArray theirs && mine.size() == theirs.size()) {
+            return IntStream.range(0, mine.size()).allMatch(i -> isSame(mine.get(i), theirs.get(i)));
+        }
         if (was instanceof JsonPrimitive mine && now instanceof JsonPrimitive theirs && !mine.isBoolean() && !theirs.isBoolean()) {
             try {
                 return mine.getAsString().equals(theirs.getAsString()) || mine.getAsBigDecimal().compareTo(theirs.getAsBigDecimal()) == 0;

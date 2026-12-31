@@ -733,6 +733,12 @@ def t_locked_by_the_parent(page):
             page.locator("[role=dialog]").count(), code.inner_text(),
             read_disk(CHILD, "edinh/own"), child_source(page, own)],
            [409, f"Could not save edinh/own: {why}", 0, "x = 'typed'", "x = 'child'", "x = 'parent'"])
+    listed = signature_of(page, CHILD, own)
+    gone = [api(page, "DELETE", script_route(own, CHILD), None, {"If-Match": listed}),
+            api(page, "POST", "api/scripts/rename?project=" + CHILD, {"path": own, "newPath": own + "2"}, {"If-Match": listed})]
+    expect("locked: a delete and a rename of that copy with the signature the gateway lists give the same reason, not that it changed",
+           [[each["status"], each["json"].get("error"), each["json"].get("locked")] for each in gone] + [read_disk(CHILD, "edinh/own")],
+           [[409, why, True], [409, why, True], "x = 'child'"])
     note.wait_for(timeout=15000)
     expect("locked: the note above that tab then says it cannot be saved, and why",
            note.inner_text(), f"Cannot be saved \u2014 the gateway uses the copy from {PARENT}, which does not allow it to be overridden")

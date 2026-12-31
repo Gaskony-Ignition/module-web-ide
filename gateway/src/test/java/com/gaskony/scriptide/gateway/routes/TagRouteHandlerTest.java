@@ -9,6 +9,7 @@ import com.inductiveautomation.ignition.common.tags.model.SecurityContext;
 import com.inductiveautomation.ignition.common.tags.model.TagPath;
 import com.inductiveautomation.ignition.common.tags.model.TagProvider;
 import com.inductiveautomation.ignition.common.model.values.QualifiedValue;
+import com.inductiveautomation.ignition.common.model.values.BasicQualifiedValue;
 import com.inductiveautomation.ignition.common.model.values.QualityCode;
 import com.inductiveautomation.ignition.gateway.dataroutes.RequestContext;
 import com.inductiveautomation.ignition.gateway.model.GatewayContext;
@@ -312,15 +313,19 @@ class TagRouteHandlerTest {
 
     /** Save `sent` over tag [default]a while the gateway then reads back `after`; the whole answer. */
     private static JsonObject saveThenRead(String sent, String after) throws Exception {
-        String before = "{\"name\":\"a\",\"tagType\":\"AtomicTag\",\"value\":1}";
+        // Of the same data type: a tag that gets another one can have its old value in any form.
+        String before = "{\"name\":\"a\",\"tagType\":\"AtomicTag\"," + (sent.contains("Int8") ? "\"dataType\":\"Int8\"," : "") + "\"value\":1}";
         TagConfigurationModel read = mock(TagConfigurationModel.class);
         TagConfigurationModel now = mock(TagConfigurationModel.class);
+        when(now.getPath()).thenReturn(TagRouteHandler.parse("[default]a"));
         TagProvider provider = mock(TagProvider.class);
         doReturn(CompletableFuture.completedFuture(List.of(read)), CompletableFuture.completedFuture(List.of(read)),
             CompletableFuture.completedFuture(List.of(now)))
             .when(provider).getTagConfigsAsync(anyList(), anyBoolean(), anyBoolean());
         doReturn(CompletableFuture.completedFuture(List.of(QualityCode.Good))).when(provider)
             .saveTagConfigsAsync(any(), any(CollisionPolicy.class), any(SecurityContext.class));
+        doReturn(CompletableFuture.completedFuture(List.of(new BasicQualifiedValue(null, QualityCode.Bad_Disabled)))).when(provider)
+            .readAsync(anyList(), any(SecurityContext.class));
         var beforeJson = TagUtilities.stringToJson(before).getAsJsonObject();
         var afterJson = TagUtilities.stringToJson(after).getAsJsonObject();
         // Only the two models are stood in for: the platform's own parser decides what is the same tag.
@@ -669,15 +674,17 @@ class TagRouteHandlerTest {
             assertThat(savingProperty("\"historyMaxAge\":" + text)).startsWith("historyMaxAge: " + said);
             assertThat(savingProperty("\"alarms\":[{\"name\":\"Hi\",\"bitPosition\":" + text + "}]"))
                 .startsWith("alarm \"Hi\", bitPosition: " + said);
-            for (String type : List.of("Float8", "String")) {
-                assertThat(range("{\"dataType\":\"" + type + "\",\"value\":" + text + "}")).isNull();
-            }
+            assertThat(range("{\"dataType\":\"String\",\"value\":" + text + "}")).isNull();
+            String forFloat = range("{\"dataType\":\"Float8\",\"value\":" + text + "}");
+            assertThat(forFloat).isEqualTo(List.of("1e3", " 7 ").contains(misread) ? null
+                : text + " is not a number, and only those are kept here");
         }
         for (String kept : List.of("7", "-7", "+7", "07", "7.0", "7 ")) {
             assertThat(range("{\"dataType\":\"Int4\",\"historyMaxAge\":\"" + kept + "\",\"value\":\"" + kept + "\"}"))
                 .isNull();
         }
-        assertThat(range("{\"dataType\":\"Int4Array\",\"value\":\"[1,2]\"}")).isNull();
+        // The platform stores no value for the text of a list.
+        assertThat(range("{\"dataType\":\"Int4Array\",\"value\":\"[1,2]\"}")).contains("is not a list");
     }
 
     @Test

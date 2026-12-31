@@ -18,7 +18,8 @@ import java.util.stream.StreamSupport;
  */
 final class ValueTypes {
 
-    private static final Set<String> SCALARS = Set.of("boolean", "int1", "int2", "int4", "int8", "float4", "float8", "datetime");
+    private static final Set<String> SCALARS = Set.of("boolean", "int1", "int2", "int4", "int8", "float4", "float8", "datetime",
+        "string", "text");
 
     private ValueTypes() {
     }
@@ -35,7 +36,12 @@ final class ValueTypes {
                 return StreamSupport.stream(list.spliterator(), false).map(one -> problem(each, one)).filter(Objects::nonNull)
                     .findFirst().orElse(null);
             }
-            return value instanceof JsonPrimitive one && !one.isString() ? one + " is not a list, and only those are kept here" : null;
+            return TagRouteHandler.brief(value) + " is not a list, and only those are kept here";
+        }
+        if ("dataset".equals(type)) {
+            JsonElement table = value instanceof JsonPrimitive text && text.isString() ? NewTags.parsed(text.getAsString()) : value;
+            return table instanceof JsonObject object && object.has("columns") ? null
+                : TagRouteHandler.brief(value) + " is not a table, and only those are kept here";
         }
         if (!SCALARS.contains(type)) {
             return null;
@@ -91,13 +97,13 @@ final class ValueTypes {
     }
 
     private static Boolean asBoolean(JsonPrimitive value) {
-        if (value.isNumber()) {
+        if (!value.isBoolean() && value.getAsString().matches("[01](\\.0+)?")) {
             BigDecimal number = value.getAsBigDecimal();
             return number.signum() == 0 ? Boolean.FALSE : number.compareTo(BigDecimal.ONE) == 0 ? Boolean.TRUE : null;
         }
         return switch (value.getAsString().toLowerCase(Locale.ROOT)) {
-            case "true", "1" -> Boolean.TRUE;
-            case "false", "0" -> Boolean.FALSE;
+            case "true" -> Boolean.TRUE;
+            case "false" -> Boolean.FALSE;
             default -> null;
         };
     }
@@ -108,7 +114,7 @@ final class ValueTypes {
     }
 
     /** As the platform's own parser reads it. */
-    private static Long asDate(String text) {
+    static Long asDate(String text) {
         if (text.isBlank()) {
             return null;
         }
