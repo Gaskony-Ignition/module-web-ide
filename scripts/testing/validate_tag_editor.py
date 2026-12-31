@@ -1474,7 +1474,8 @@ def whole_truth_checks():
     for at in ("merged", "i/m"):
         now = edit(f"{box}/tables/{at}") or {"local_obj": {}, "signature": ""}
         saved = save(f"{box}/tables/{at}", {**now["local_obj"], "documentation": "typed"}, now["signature"])
-        table = json.loads((edit(f"{box}/tables/{at}") or {"local_obj": {}})["local_obj"].get("value") or "{}")
+        has = (edit(f"{box}/tables/{at}") or {"local_obj": {}})["local_obj"].get("value")
+        table = json.loads(has) if isinstance(has, str) else {}
         cells.append([ok(saved), [json.loads(each) for line in table.get("rows", []) for each in line]])
     record("a tag with a Document that becomes a DataSet, by a merge or because its definition did, is still read, saved and exported, with the Document as text in the table",  # noqa: E501 - one literal, read by check_inventory.py
            [ok(r) for r in seen] == [True, False] and "tables/i/m' had" in seen[1]["text"] and "has a table now" in seen[1]["text"] and cells == [[True, [was]]] * 2 and out == [200, 200], [[r["text"][:200] for r in seen], cells, out])
@@ -1537,16 +1538,17 @@ def as_sent_checks():
     record("text for a date and for a Boolean, over tags with other values, is stored and called a success by an import with Overwrite and MergeOverwrite",
            seen == [[True, ["Good", "Good"], 1767225600000, True]] * 2, seen)
 
-    # Somebody else's write: the tag's own script answers 5 with 777. Another tag has to be saved again in the same import.
+    # Somebody else's write: the tag's own script answers the first 5 with 777. Another tag has to be saved again in the same import.
     answers = {"eventScripts": [{"eventid": "valueChanged", "script":
-               "\tif currentValue.value == 5:\n\t\tsystem.tag.writeBlocking([str(tagPath)], [777])"}]}
-    create(FP, folder("sent", {**atomic("mine", value=1), **answers}, atomic("again", value=1), *[atomic(f"t{i}", value=1) for i in range(1500)]))
+               f"\tonce = '{box}/once'\n\tif currentValue.value == 5 and system.tag.readBlocking([once])[0].value == 0:\n"
+               "\t\tsystem.tag.writeBlocking([str(tagPath), once], [777, 1])"}]}
+    create(FP, folder("sent", atomic("once", value=0), {**atomic("mine", value=1), **answers}, atomic("again", value=1), *[atomic(f"t{i}", value=1) for i in range(1500)]))
     r = import_json(box, [{**atomic("mine", value=5), **answers}, atomic("again", value=2, enabled=True), *[atomic(f"t{i}", value=5) for i in range(1500)]], "Overwrite")
     until(lambda: stored("mine") == 777, 5)
     time.sleep(0.5)
-    seen = [ok(r), stored("mine"), stored("again"), stored("t0"), stored("t1499")]
+    seen = [ok(r), stored("mine"), stored("again"), stored("t0"), stored("t1499"), stored("once")]
     record("a value that a script writes while an import with Overwrite runs, or just after it, stays, though another tag has to be saved again",
-           seen == [True, 777, 2, 5, 5], [seen, [each for each in r["json"]["results"] if each != "Good"][:3]])
+           seen == [True, 777, 2, 5, 5, 1], [seen, [each for each in r["json"]["results"] if each != "Good"][:3]])
     delete(box)
 
     # A tag that was a memory tag, is something else, and becomes one again: the platform has the old value ready
@@ -1605,10 +1607,11 @@ def as_sent_checks():
     record("a value that its data type cannot hold is a 400 on a create, an import, a merge, a save and a write, and changes nothing",
            len(seen) == 11 and all(each[0] for each in seen), [each for each in seen if not each[0]])
     text = "".join(f'<Tag name="{at}" type="AtomicTag"><Property name="valueSource">memory</Property><Property name="dataType">Boolean</Property>'
-                   f'<Property name="value">{value}</Property></Tag>' for at, value in (("x1", "1"), ("x2", "yes")))
-    r = import_xml(box, f'<Tags MinVersion="8.0.0" locale="en_US">{text}</Tags>', "Abort")
-    record("...and an import of XML, which is not checked before, names the one it did not keep and not the 1 that is true",
-           ok(r) is False and stored("x1") is True and "'x2'" in r["text"] and "'x1'" not in r["text"], [r["text"], stored("x1")])
+                   f'<Property name="value">{value}</Property></Tag>' for at, value in (("x1", "1"), ("x2", "yes"), ("x3", "yes")))
+    create(box, atomic("x3", "Boolean", False))
+    r = import_xml(box, f'<Tags MinVersion="8.0.0" locale="en_US">{text}</Tags>', "Overwrite")
+    record("...and an import of XML, which is not checked before, names those it did not keep, new or not, and not the 1 that is true",
+           ok(r) is False and stored("x1") is True and "'x2'" in r["text"] and "'x3'" in r["text"] and "'x1'" not in r["text"], [r["text"], stored("x1")])
 
     # A String can hold the text null, which is also how XML has a Document without a value
     create(TYPES, {"name": name + "_text", "tagType": "UdtType", "tags": [atomic("m", "String", "d")]})
@@ -1624,7 +1627,7 @@ def as_sent_checks():
                               "rows": [[one, 1767225600000 + day * 86400000], [None, None]]}
     create(FP, folder("tables", atomic("ds", "DataSet", table(2, 1), enabled=True)))
     xml = xml_of(FP + "/tables/ds")
-    create(box, folder("tables", atomic("ds", "DataSet", table(1, 0))))
+    create(box, folder("tables", atomic("ds", "DataSet", {"columns": [{"name": "z", "type": "java.lang.String"}], "rows": [["old"]]})))
     r = import_xml(box + "/tables", xml, "Overwrite")
     record("a table in an XML file, with a date and an empty row, is stored over another one that the platform would have left there",
            ok(r) is True and json.loads(stored("tables/ds"))["rows"] == table(2, 1)["rows"], [r["text"], stored("tables/ds")])

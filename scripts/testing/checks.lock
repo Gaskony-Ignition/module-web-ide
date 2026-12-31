@@ -660,7 +660,7 @@ validate_tag_editor.py	...and a Float8 takes the same number
 validate_tag_editor.py	...and a tag without a name beside others is said to be left out
 validate_tag_editor.py	...and a whole number that differs from the definition's in its last digit is named by an import with Ignore
 validate_tag_editor.py	...and again: dup3
-validate_tag_editor.py	...and an import of XML, which is not checked before, names the one it did not keep and not the 1 that is true
+validate_tag_editor.py	...and an import of XML, which is not checked before, names those it did not keep, new or not, and not the 1 that is true
 validate_tag_editor.py	...and an open tab on the dragged tag follows it
 validate_tag_editor.py	...and fills the right pane's height
 validate_tag_editor.py	...and in a Boolean array
