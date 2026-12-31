@@ -1665,13 +1665,25 @@ def as_sent_checks():
     r = save(f"{box}/own", {**now["local_obj"], "parameters": {"k": {"dataType": "String", "value": "Boolean"}}}, now["signature"])
     record("...and so does a save of an instance whose parameter is its member's data type", ok(r) is False and "own/m' had 70000 of its own and has true now" in r["text"], r["text"])
 
+    # What the file leaves out goes, also a number that is stored as text because its type is bound
+    big = 9007199254740993
+    create(TYPES, {**bound, "name": name + "_big", "parameters": {"k": {"dataType": "String", "value": "Int8"}}, "tags": [*bound["tags"], atomic("n", "Int8Array", [1])]})
+    create(box, {"name": "gone", "tagType": "UdtInstance", "typeId": name + "_big", "tags": [{**member("m", big), "enabled": True}]})
+    r = import_json(box, [{"name": "gone", "tagType": "UdtInstance", "typeId": name + "_big"}], "Overwrite")
+    record("an import with Overwrite of an instance without a member's value takes that member's own away, a number beyond 2^53 with a bound type too",
+           ok(r) is True and stored("gone/m") == "none", [r["text"], stored("gone/m")])
+    create(box, {"name": "list", "tagType": "UdtInstance", "typeId": name + "_big", "tags": [member("n", [big, -big])]})
+    r = import_xml(box, xml_of(box + "/list"), "Overwrite")
+    record("an import of XML with a list of such numbers, which has commas in it, keeps every digit and names nothing",
+           ok(r) is True and stored("list/n") == [big, -big], [r["text"], stored("list/n")])
+
     seen = [call("POST", "/api/tags/import", {"basePath": FP, "format": "json", "collision": "Abort", "content": raw}) for raw in ('{"tags": {"a": 1}}', '{"tags": []}', '{"name": null, "tagType": "AtomicTag"}')]
     seen.append(import_xml(FP, '<Tags MinVersion="8.0.0" locale="en_US"></Tags>', "Abort"))
     record("an import of a file with no tag in it says so and is not called a success", all(ok(r) is False and "There is no tag in this file" in r["text"] for r in seen),
            [r["text"] for r in seen])
     r = import_json(box, [atomic("named"), {"name": None, "tagType": "AtomicTag"}], "Abort")
     record("...and a tag without a name beside others is said to be left out", ok(r) is False and "without a name" in r["text"] and exists(f"{box}/named"), r["text"])
-    delete(box, *[f"{TYPES}/{name}{end}" for end in ("", "_text", "_save", "_Overwrite", "_MergeOverwrite", "_bound")])
+    delete(box, *[f"{TYPES}/{name}{end}" for end in ("", "_text", "_save", "_Overwrite", "_MergeOverwrite", "_bound", "_big")])
 
 
 def random_documents():

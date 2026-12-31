@@ -894,6 +894,7 @@ validate_tag_editor.py	an explicit null in a member's value and settings and in 
 validate_tag_editor.py	an expression tag shows Expression (with its text) and Execution Mode
 validate_tag_editor.py	an import of 12000 tags that are there takes no more than eight times as long as one of 3000, with Ignore and with Overwrite
 validate_tag_editor.py	an import of XML with Ignore does not name a table that is the definition's, and does name a large number, which such a file writes with commas
+validate_tag_editor.py	an import of XML with a list of such numbers, which has commas in it, keeps every digit and names nothing
 validate_tag_editor.py	an import of a file with no tag in it says so and is not called a success
 validate_tag_editor.py	an import that brings the definition with the instance judges each value by it: the one that fits is kept, the other named
 validate_tag_editor.py	an import that skips an instance already there does not blame it for the values that were not written
@@ -901,6 +902,7 @@ validate_tag_editor.py	an import whose UDT definition the gateway leaves out of 
 validate_tag_editor.py	an import with Abort of a file with _types_ and a folder beside it, none of it there, is a success: JSON, XML and the export of a whole provider
 validate_tag_editor.py	an import with Ignore of a definition that is there adds the member that only the file's has, and names nothing
 validate_tag_editor.py	an import with MergeOverwrite of one kind of tag over another, which the gateway leaves as it is, names each and is not called a success
+validate_tag_editor.py	an import with Overwrite of an instance without a member's value takes that member's own away, a number beyond 2^53 with a bound type too
 validate_tag_editor.py	an open tag is read-only with a note and Save disabled
 validate_tag_editor.py	an outside write appears inline on the next poll (~5 s)
 validate_tag_editor.py	an overridden field has a Reset button; the Name has none
