@@ -56,6 +56,11 @@ Numbers a tag cannot hold, and overriding what a project inherits (GAS-650).
 - Text with a plus sign in front, such as "+5", for a UDT instance's member was stored as no value. It is now refused.
   Text with a space after the number, such as "5 ", is taken as the number (GAS-650).
 - The message after an import leaves out what went well, and shows the first three problems and how many more there are (GAS-650).
+- An import with "Stop" said "Aborted: '_types_' already exists" for any file with UDT definitions beside tags, and named
+  every folder that was there, although all its tags were made. It now says "Imported" when everything was made. Otherwise
+  it names the tags that were there already and says whether everything else was made. The choice itself read "Stop, and
+  change nothing", which was never so: it is now "Stop at each tag that exists, and make the rest" (GAS-650).
+- An import with "Skip" does not name a property or a table that is the same as the UDT definition's (GAS-650).
 - The import dialog says that numbers in an XML file are not checked (GAS-650).
 
 Overriding what a project inherits (GAS-650).

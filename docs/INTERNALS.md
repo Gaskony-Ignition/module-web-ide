@@ -234,6 +234,9 @@ then spins; the repeat is what makes a Stop reliable. It stops being sent when t
   the stored configuration is not enough. Rename answers `Good("folder/new name")`, which is how the renamed tag is found.
   Every create and import is read back, XML too, and a tag of the document that is not there is named. With Ignore the
   platform leaves out all that a new instance's members are given, so what is missing is compared with the reading.
+- **Abort stops at a tag, not the import**: the platform makes every other tag, puts what is new in folders that are there, and
+  merges `_types_`. What was there is read before the write and what was made after it, and the answer is made from the two;
+  the platform's own refusals of those tags are left out of it. Ignore even adds a definition's new members.
 - **An import with Rename gets its new folder names from us** (`KeepBoth`). The platform's import (`importTagsAsync`,
   `system.tag.importTags`) renames a taken folder and then drops its tags and puts its instances and folders in the old one.
   The names are therefore changed in the document, JSON or XML, before it is sent, and type IDs into a renamed folder of
