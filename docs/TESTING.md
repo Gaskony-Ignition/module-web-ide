@@ -355,7 +355,7 @@ Read as the table above, with `live-tag-editor` as the suite.
 | 0 and 1 for a Boolean in the JSON tab are saved as false and true | The same change. This check must fail | 31/12/2026, 2ee5a64 |
 | a value that its data type cannot hold is a 400 on a create, an import, a merge, a save and a write, and changes nothing | Gateway, `ValueTypes.problem` returning null | 31/12/2026, 2ee5a64 |
 | ...and an import of XML, which is not checked before, names the one it did not keep and not the 1 that is true | Gateway, `NewTags.fits` returning true for XML | 31/12/2026, 2ee5a64 |
-| the text null in an XML file is stored as that text by an import with Overwrite, for a tag and for an instance's member that had another | Gateway, `TagXml.outline` leaving out a value of that text | 31/12/2026, SHA |
+| the text null in an XML file is stored as that text by an import with Overwrite, for a tag and for an instance's member that had another | Gateway, `TagXml.outline` leaving out a value of that text | 31/12/2026, c09c8e6 |
 | a save, and an import with Overwrite or MergeOverwrite, that gives a definition's member another data type names the instance whose own value changed | Gateway, `OwnValues.changed` returning an empty list | 31/12/2026, 2ee5a64 |
 | ...and so does a save of an instance whose parameter is its member's data type | The same change; or `OwnValues.retyped` without its line on parameters, where only this check fails | 31/12/2026, 2ee5a64 |
 | a definition's Data Type changed in the form names the instance whose own value is another one now, whole at 1366x640 and 1920x1080 | The first change | 31/12/2026, 2ee5a64 |
