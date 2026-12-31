@@ -345,22 +345,22 @@ Read as the table above, with `live-tag-editor` as the suite.
 | a merge that gives an instance another definition says that its members' own values are not kept | Gateway, `NewTags.compare` without the sentence on another definition | 31/12/2026, 4fee798 |
 | a tag with a Document that becomes a DataSet, by a merge or because its definition did, is still read, saved and exported, with the Document as text in the table | Gateway, `TagJson.withTextCells` returning the table it is given, or not looking into a folder. The answers are then 500 | 31/12/2026, b9e5f06 |
 | a member whose definition went from Document to DataSet opens on the page and is saved there, its value kept in the table | The same change. This check must fail | 31/12/2026, b9e5f06 |
-| text for a date and for a Boolean, over tags with other values, is stored and called a success by an import with Overwrite and MergeOverwrite | Gateway, `ValueTypes.isConverted` returning false | 31/12/2026, SHA |
-| Replace on the page with a file that has text for a date and a Boolean says Imported | The same change. This check must fail | 31/12/2026, SHA |
-| a value that a script writes while an import with Overwrite runs, or just after it, stays, though another tag has to be saved again | Gateway, `NewTags.compareValue` taking any value for the old one, and `writtenSince` finding none | 31/12/2026, SHA |
-| a tag that becomes a memory tag again, from an expression or OPC, has the value it was sent by an import with Overwrite, with MergeOverwrite and a save | Gateway, `NewTags.isAnotherSort` not looking at the value source | 31/12/2026, SHA |
-| a tag set back to Memory in the form with another value than it once had is saved with that value | The same change. This check must fail | 31/12/2026, SHA |
-| 0 and 1 for a Boolean are false and true, by a create, an import, a merge, a save, a write and for an instance's member | Gateway, `ValueTypes.asKept` returning what it is given | 31/12/2026, SHA |
-| ...and in a Boolean array | The same change. This check must fail | 31/12/2026, SHA |
-| 0 and 1 for a Boolean in the JSON tab are saved as false and true | The same change. This check must fail | 31/12/2026, SHA |
-| a value that its data type cannot hold is a 400 on a create, an import, a merge, a save and a write, and changes nothing | Gateway, `ValueTypes.problem` returning null | 31/12/2026, SHA |
-| ...and an import of XML, which is not checked before, names the one it did not keep and not the 1 that is true | Gateway, `NewTags.fits` returning true for XML | 31/12/2026, SHA |
-| a save, and an import with Overwrite or MergeOverwrite, that gives a definition's member another data type names the instance whose own value changed | Gateway, `OwnValues.changed` returning an empty list | 31/12/2026, SHA |
-| ...and so does a save of an instance whose parameter is its member's data type | The same change; or `OwnValues.retyped` without its line on parameters, where only this check fails | 31/12/2026, SHA |
-| a definition's Data Type changed in the form names the instance whose own value is another one now, whole at 1366x640 and 1920x1080 | The first change | 31/12/2026, SHA |
-| an import of a file with no tag in it says so and is not called a success | Gateway, `TagRouteHandler.importTags` not looking whether anything was imported | 31/12/2026, SHA |
-| ...and a tag without a name beside others is said to be left out | Gateway, `NewTags.checkKept` without `nameless` | 31/12/2026, SHA |
-| locked: a delete and a rename of that copy with the signature the gateway lists give the same reason, not that it changed | Gateway, `HandlerSupport.changedOrLocked` always answering that it changed | 31/12/2026, SHA |
+| text for a date and for a Boolean, over tags with other values, is stored and called a success by an import with Overwrite and MergeOverwrite | Gateway, `ValueTypes.isConverted` returning false | 31/12/2026, 2ee5a64 |
+| Replace on the page with a file that has text for a date and a Boolean says Imported | The same change. This check must fail | 31/12/2026, 2ee5a64 |
+| a value that a script writes while an import with Overwrite runs, or just after it, stays, though another tag has to be saved again | Gateway, `NewTags.compareValue` taking any value for the old one, and `writtenSince` finding none | 31/12/2026, 2ee5a64 |
+| a tag that becomes a memory tag again, from an expression or OPC, has the value it was sent by an import with Overwrite, with MergeOverwrite and a save | Gateway, `NewTags.isAnotherSort` not looking at the value source | 31/12/2026, 2ee5a64 |
+| a tag set back to Memory in the form with another value than it once had is saved with that value | The same change. This check must fail | 31/12/2026, 2ee5a64 |
+| 0 and 1 for a Boolean are false and true, by a create, an import, a merge, a save, a write and for an instance's member | Gateway, `ValueTypes.asKept` returning what it is given | 31/12/2026, 2ee5a64 |
+| ...and in a Boolean array | The same change. This check must fail | 31/12/2026, 2ee5a64 |
+| 0 and 1 for a Boolean in the JSON tab are saved as false and true | The same change. This check must fail | 31/12/2026, 2ee5a64 |
+| a value that its data type cannot hold is a 400 on a create, an import, a merge, a save and a write, and changes nothing | Gateway, `ValueTypes.problem` returning null | 31/12/2026, 2ee5a64 |
+| ...and an import of XML, which is not checked before, names the one it did not keep and not the 1 that is true | Gateway, `NewTags.fits` returning true for XML | 31/12/2026, 2ee5a64 |
+| a save, and an import with Overwrite or MergeOverwrite, that gives a definition's member another data type names the instance whose own value changed | Gateway, `OwnValues.changed` returning an empty list | 31/12/2026, 2ee5a64 |
+| ...and so does a save of an instance whose parameter is its member's data type | The same change; or `OwnValues.retyped` without its line on parameters, where only this check fails | 31/12/2026, 2ee5a64 |
+| a definition's Data Type changed in the form names the instance whose own value is another one now, whole at 1366x640 and 1920x1080 | The first change | 31/12/2026, 2ee5a64 |
+| an import of a file with no tag in it says so and is not called a success | Gateway, `TagRouteHandler.importTags` not looking whether anything was imported | 31/12/2026, 2ee5a64 |
+| ...and a tag without a name beside others is said to be left out | Gateway, `NewTags.checkKept` without `nameless` | 31/12/2026, 2ee5a64 |
+| locked: a delete and a rename of that copy with the signature the gateway lists give the same reason, not that it changed | Gateway, `HandlerSupport.changedOrLocked` always answering that it changed | 31/12/2026, 2ee5a64 |
 | ...and one with Ignore that adds a member to a definition names what that member was given and did not get | Gateway, `NewTags.withoutHeld` not looking into a definition with Ignore | 31/12/2026, 4fee798 |
 | ...and a whole number that differs from the definition's in its last digit is named by an import with Ignore | Gateway, `ExactNumbers.isOther` never comparing exactly | 31/12/2026, 4fee798 |
 | an import of XML with Ignore does not name a table that is the definition's, and does name a large number, which such a file writes with commas | Gateway, `TagXml.table` taking every table with one column for a list | 31/12/2026, 4fee798 |
