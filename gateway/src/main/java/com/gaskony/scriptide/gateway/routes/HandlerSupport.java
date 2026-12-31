@@ -176,6 +176,13 @@ final class HandlerSupport {
         return !merged.isOverridable() && !project.equals(merged.getDefiningCollectionName());
     }
 
+    /** The 409 for a signature that is not the own copy's: it can be that of the parent's, which the gateway uses instead. */
+    static JsonObject changedOrLocked(HttpServletResponse resp, Optional<Resource> merged, ResourcePath path, String project,
+                                      String changed) {
+        JsonObject locked = refuseIfLocked(resp, merged, path, project, true);
+        return locked != null ? locked : error(resp, HttpServletResponse.SC_CONFLICT, changed);
+    }
+
     /**
      * A 409 when the parent does not let the resource be overridden, or null. For every write, and before the
      * signature is judged: the one a page read is the parent's, so a conflict would be the wrong reason.

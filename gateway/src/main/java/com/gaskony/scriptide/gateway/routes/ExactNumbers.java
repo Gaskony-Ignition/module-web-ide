@@ -27,7 +27,8 @@ final class ExactNumbers {
     static JsonObject asText(JsonObject typed) {
         JsonObject tag = named(typed);
         JsonElement value = tag.get("value");
-        JsonElement text = value == null || tag.get("dataType") instanceof JsonPrimitive ? value : text(value);
+        JsonElement text = value == null ? null
+            : tag.get("dataType") instanceof JsonPrimitive type ? ValueTypes.asKept(type.getAsString(), value) : text(value);
         boolean same = text == value;
         JsonArray tags = new JsonArray();
         for (JsonObject child : children(tag)) {

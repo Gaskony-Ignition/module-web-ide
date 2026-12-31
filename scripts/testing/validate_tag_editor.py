@@ -1476,7 +1476,7 @@ def whole_truth_checks():
         cells.append([ok(saved), [json.loads(each) for line in table.get("rows", []) for each in line]])
     out = [call("GET", f"/api/tags/export?format={form}&path=" + q(box + "/tables"))["status"] for form in ("json", "xml")]
     record("a tag with a Document that becomes a DataSet, by a merge or because its definition did, is still read, saved and exported, with the Document as text in the table",  # noqa: E501 - one literal, read by check_inventory.py
-           [ok(r) for r in seen] == [True, True] and cells == [[True, [was]]] * 2 and out == [200, 200], [[r["text"][:200] for r in seen], cells, out])
+           [ok(r) for r in seen] == [True, False] and "tables/i/m' had" in seen[1]["text"] and "has a table now" in seen[1]["text"] and cells == [[True, [was]]] * 2 and out == [200, 200], [[r["text"][:200] for r in seen], cells, out])
 
     # Ignore: a definition that is there gets the file's new members, and their overrides are left out.
     create(TYPES, {"name": name + "3", "tagType": "UdtType", "tags": [atomic("x")]})

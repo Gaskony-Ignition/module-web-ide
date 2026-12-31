@@ -340,7 +340,7 @@ public final class NamedQueryRouteHandler {
                 q = newQuery();
             }
         } else {
-            Object stale = checkSignature(existing, expected, resp,
+            Object stale = checkSignature(existing, project, path, expected, resp,
                 "read the query before updating it");
             if (stale != null) {
                 return stale;
@@ -557,7 +557,7 @@ public final class NamedQueryRouteHandler {
             }
         } else {
             existing = existingOpt.get();
-            Object stale = checkSignature(existing, expected, resp,
+            Object stale = checkSignature(existing, project, path, expected, resp,
                 "read the query before updating it");
             if (stale != null) {
                 return stale;
@@ -638,7 +638,7 @@ public final class NamedQueryRouteHandler {
                     + "deleted from the project that inherits it)");
         }
         Resource existing = existingOpt.get();
-        Object stale = checkSignature(existing,
+        Object stale = checkSignature(existing, project, path,
             HandlerSupport.expectedSignature(req, null), resp,
             "read the query before deleting it");
         if (stale != null) {
@@ -766,7 +766,7 @@ public final class NamedQueryRouteHandler {
                     + "be renamed from the project that inherits it): " + from.getPath());
         }
         if (!isFolder) {
-            Object stale = checkSignature(source,
+            Object stale = checkSignature(source, project, from,
                 HandlerSupport.expectedSignature(req, body.baseSignature), resp,
                 "read the query before renaming it");
             if (stale != null) {
@@ -1021,15 +1021,15 @@ public final class NamedQueryRouteHandler {
     }
 
     /** 428 with no base signature, 409 with a stale one. Null when it matches. */
-    private static Object checkSignature(Resource existing, String expected,
-                                         HttpServletResponse resp, String advice) {
+    private Object checkSignature(Resource existing, String project, ResourcePath path, String expected,
+                                  HttpServletResponse resp, String advice) {
         if (expected == null || expected.isBlank()) {
             return HandlerSupport.error(resp, HandlerSupport.SC_PRECONDITION_REQUIRED,
                 "Missing If-Match/baseSignature — " + advice);
         }
         if (!expected.equals(existing.getResourceSignature().toString())) {
-            return HandlerSupport.error(resp, HttpServletResponse.SC_CONFLICT,
-                "This query changed on the gateway since you opened it (concurrent edit)");
+            return HandlerSupport.changedOrLocked(resp, projectManager.find(project).flatMap(all -> all.getResource(path)),
+                path, project, "This query changed on the gateway since you opened it (concurrent edit)");
         }
         return null;
     }

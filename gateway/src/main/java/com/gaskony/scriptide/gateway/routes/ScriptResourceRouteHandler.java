@@ -897,8 +897,8 @@ public final class ScriptResourceRouteHandler {
                 "Missing If-Match — read the script before deleting it");
         }
         if (!expected.equals(current)) {
-            return HandlerSupport.error(resp, HttpServletResponse.SC_CONFLICT,
-                "This script changed on the gateway since you opened it (concurrent edit)");
+            return HandlerSupport.changedOrLocked(resp, projectManager.find(project).flatMap(all -> all.getResource(resourcePath)),
+                resourcePath, project, "This script changed on the gateway since you opened it (concurrent edit)");
         }
 
         ChangeOperation op = ChangeOperation.newDeleteOp(existing.getResourceSignature());
@@ -1019,8 +1019,8 @@ public final class ScriptResourceRouteHandler {
             stale = HandlerSupport.error(resp, HandlerSupport.SC_PRECONDITION_REQUIRED,
                 "Missing If-Match/baseSignature — read the script before renaming it");
         } else if (!expected.equals(source.getResourceSignature().toString())) {
-            stale = HandlerSupport.error(resp, HttpServletResponse.SC_CONFLICT,
-                "This script changed on the gateway since you opened it (concurrent edit)");
+            stale = HandlerSupport.changedOrLocked(resp, projectManager.find(project).flatMap(all -> all.getResource(from)),
+                from, project, "This script changed on the gateway since you opened it (concurrent edit)");
         }
         if (stale != null) {
             return stale;

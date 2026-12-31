@@ -250,7 +250,7 @@ public final class TagRouteHandler {
         }
         // A write to one of its properties, such as `a.EngHigh`, is not of the tag's data type.
         if ((path.getProperty() == null || "value".equalsIgnoreCase(path.getProperty().getName()))
-            && misfit(body.value, INT1) != null) {
+            && !body.value.isJsonNull()) {
             try {
                 TagProvider provider = manager.getTagProvider(path.getSource());
                 TagConfigurationModel local = provider == null ? null : fetch(provider, path, false, true);
@@ -426,11 +426,11 @@ public final class TagRouteHandler {
             NewTags sent = NewTags.of(provider, base, document, policy);
             // The write timeout, not the read one: a pasted config can hold
             // thousands of tags.
-            NewTags.Write write = () -> provider.saveTagConfigsAsync(TagUtilities.toTagConfiguration(exact(json), base), policy)
+            List<QualityCode> codes = provider.saveTagConfigsAsync(TagUtilities.toTagConfiguration(exact(json), base), policy)
                 .get(HandlerSupport.PUSH_TIMEOUT_SECONDS, TimeUnit.SECONDS);
-            List<QualityCode> codes = write.run();
+            long written = System.currentTimeMillis();
             JsonObject result = (JsonObject) qualityResult(resp, codes);
-            sent.checkKept(result, codes, write);
+            sent.checkKept(result, codes, written);
             return result;
         } catch (TimeoutException e) {
             return outcomeUnknown(resp, "The create under '" + body.basePath + "'", NO_PUSH_ANSWER, e);
@@ -640,23 +640,22 @@ public final class TagRouteHandler {
                 return HandlerSupport.error(resp, HttpServletResponse.SC_BAD_REQUEST,
                     "Not a valid tag configuration: " + rootMessage(e));
             }
+            JsonObject before = parseObject(currentJson);
+            boolean isType = path.toStringPartial().toLowerCase(Locale.ROOT).startsWith(NewTags.TYPES + "/");
+            Set<String> retyped = existing == null ? Set.of() : OwnValues.retyped(existing, edited);
+            boolean changes = retyped == null || !retyped.isEmpty();
+            Map<String, JsonElement> owned = !changes ? Map.of()
+                : isType ? OwnValues.all(provider, path.getSource()) : OwnValues.in(existing, path.toStringFull());
             sent = true;
             List<QualityCode> codes = provider
                 .saveTagConfigsAsync(configs, CollisionPolicy.Overwrite, SecurityContext.systemContext())
                 .get(HandlerSupport.PUSH_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+            long answered = System.currentTimeMillis();
             JsonObject result = (JsonObject) qualityResult(resp, codes);
             // The write has answered: whatever happens to this read, the save happened.
             try {
+                List<String> stayed = NewTags.stayedAfterSave(provider, path, before, edited, answered);
                 TagConfigurationModel after = fetch(provider, path, false, true);
-                if (after != null && isOldValue(edited, parseObject(currentJson), parseObject(toJson(after)))) {
-                    // The platform leaves a tag with its old value when only one of the two says "enabled": true. The
-                    // same write once more sets it.
-                    provider.saveTagConfigsAsync(TagUtilities.toTagConfiguration(
-                            HandlerSupport.WHOLE_GSON.toJson(ExactNumbers.asText(edited)), path.getParentPath()),
-                        CollisionPolicy.Overwrite, SecurityContext.systemContext())
-                        .get(HandlerSupport.PUSH_TIMEOUT_SECONDS, TimeUnit.SECONDS);
-                    after = fetch(provider, path, false, true);
-                }
                 // Another user's save can land before this read. Their signature handed back as ours would let
                 // the next save overwrite them; with none, that save is refused and the page merges.
                 String now = after == null ? null : toJson(after);
@@ -665,7 +664,13 @@ public final class TagRouteHandler {
                 if (written != null && stored != null && HandlerSupport.sameJson(written, stored)) {
                     result.addProperty("signature", signature(now));
                 }
-                sayNotKept(result, savedValuesNotKept(provider, path, edited, now));
+                List<String> lost = new ArrayList<>(savedValuesNotKept(provider, path, edited, now));
+                lost.addAll(lost.isEmpty() ? stayed : List.of());
+                if (changes) {
+                    lost.addAll(OwnValues.changed(provider, owned, isType ? OwnValues.all(provider, path.getSource())
+                        : OwnValues.in(parseObject(toJson(fetch(provider, path, true, true))), path.toStringFull()), retyped, answered));
+                }
+                sayNotKept(result, lost);
             } catch (Exception e) {
                 logger.warn("Saved '{}', but reading it back failed", body.path, e);
                 result.addProperty("warning", "Reading it back afterwards "
@@ -949,12 +954,14 @@ public final class TagRouteHandler {
             }
             List<QualityCode> codes = new ArrayList<>(BareFolders.make(provider, base, folders, sentPolicy));
             String sent = legacy ? TagXml.rebaseLegacy(content, base.toStringPartial()) : xml ? content : exact(content);
-            CollisionPolicy how = sentPolicy;
-            NewTags.Write write = () -> provider.importTagsAsync(base, sent, format, how, SecurityContext.systemContext())
-                .get(HandlerSupport.PUSH_TIMEOUT_SECONDS, TimeUnit.SECONDS);
-            codes.addAll(write.run());
-            Object result = qualityResult(resp, codes);
-            sentTags.checkKept((JsonObject) result, codes, write);
+            codes.addAll(provider.importTagsAsync(base, sent, format, sentPolicy, SecurityContext.systemContext())
+                .get(HandlerSupport.PUSH_TIMEOUT_SECONDS, TimeUnit.SECONDS));
+            long written = System.currentTimeMillis();
+            JsonObject result = (JsonObject) qualityResult(resp, codes);
+            sentTags.checkKept(result, codes, written);
+            if (codes.isEmpty() && folders.isEmpty()) {
+                sayNotKept(result, List.of("There is no tag in this file, so nothing was imported"));
+            }
             return result;
         } catch (org.xml.sax.SAXException e) {
             return HandlerSupport.error(resp, HttpServletResponse.SC_BAD_REQUEST, "Not valid XML: " + rootMessage(e));
@@ -1229,7 +1236,7 @@ public final class TagRouteHandler {
             return problem;
         }
         JsonElement value = config.get("value");
-        if (misfit(value, INT1) == null && plus(value) == null && misfit(config.get("parameters"), INT1) == null) {
+        if ((value == null || value.isJsonNull()) && misfit(config.get("parameters"), INT1) == null) {
             return null;
         }
         TagConfigurationModel effective = fetch(provider, path, false, false);
@@ -1424,17 +1431,6 @@ public final class TagRouteHandler {
         return out;
     }
 
-    /** Whether the tag still has the value it had, and not the one it was sent. */
-    private static boolean isOldValue(JsonObject sent, JsonObject before, JsonObject after) {
-        JsonElement mine = sent.get("value");
-        JsonElement now = after.get("value");
-        boolean newType = sent.has("dataType") && before.has("dataType")
-            && !HandlerSupport.sameJson(sent.get("dataType"), before.get("dataType"));
-        return mine != null && now != null && before.has("value")
-            && (newType || HandlerSupport.sameJson(now, before.get("value")))
-            && !HandlerSupport.sameJson(mine, now) && !ExactNumbers.isSameNumber(mine, now);
-    }
-
     private static boolean holdsNullValue(JsonObject typed) {
         JsonObject tag = named(typed);
         return tag.get("value") instanceof JsonNull || children(tag).stream().anyMatch(TagRouteHandler::holdsNullValue);
@@ -1584,7 +1580,8 @@ public final class TagRouteHandler {
             // One bound to a UDT parameter is an object, and here nothing could say what it comes to.
             : dataType instanceof JsonPrimitive named ? named.getAsString() : null;
         Range range = type == null ? null : wholeRange(type, value);
-        return range == null ? null : rangeProblem(value, range);
+        String problem = range == null ? null : rangeProblem(value, range);
+        return problem != null || type == null ? problem : ValueTypes.problem(type, value);
     }
 
     /** What a tag of this type holds; {@code null} when it is not a whole number, or the value not one to judge. */

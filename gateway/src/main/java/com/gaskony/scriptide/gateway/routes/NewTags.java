@@ -25,6 +25,7 @@ import com.inductiveautomation.ignition.common.model.values.QualityCode;
 import com.inductiveautomation.ignition.common.tags.config.CollisionPolicy;
 import com.inductiveautomation.ignition.common.tags.config.TagConfigurationModel;
 import com.inductiveautomation.ignition.common.tags.config.TagPropertyDirectory;
+import com.inductiveautomation.ignition.common.tags.TagUtilities;
 import com.inductiveautomation.ignition.common.tags.model.SecurityContext;
 import com.inductiveautomation.ignition.common.tags.model.TagPath;
 import com.inductiveautomation.ignition.common.tags.model.TagProvider;
@@ -47,6 +48,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 /**
@@ -79,11 +81,6 @@ final class NewTags {
     private record Tag(TagPath path, JsonObject json, JsonObject before) {
     }
 
-    /** Another go at the same write. */
-    interface Write {
-        List<QualityCode> run() throws Exception;
-    }
-
     /** A value that the tag's configuration has as it was sent, to read on the gateway. */
     private record Value(String path, String at, JsonElement sent) {
     }
@@ -92,8 +89,12 @@ final class NewTags {
     private record Left(String path, String at, boolean inside, JsonObject settings) {
     }
 
+    /** A tag without the value it was sent, or still with one that it was to lose; {@code again} is what to save for it. */
+    private record Stayed(String at, String said, CollisionPolicy policy, JsonObject again) {
+    }
+
     /** What the read-back found: sentences, and what is still to compare. */
-    private record Found(List<String> lost, List<Value> values, List<Left> left, Set<String> seen, Map<String, String> stayed) {
+    private record Found(List<String> lost, List<Value> values, List<Left> left, Set<String> seen, Map<String, Stayed> stayed) {
         Found() {
             this(new ArrayList<>(), new ArrayList<>(), new ArrayList<>(), new HashSet<>(), new LinkedHashMap<>());
         }
@@ -110,6 +111,9 @@ final class NewTags {
     /** How many the document has to make: an instance or a definition counts as one. */
     private int newTags;
     private boolean namesThose;
+    private int nameless;
+    /** The own values of all instances, when the document changes a definition that is there; else {@code null}. */
+    private Map<String, JsonElement> owned;
 
     private NewTags(TagProvider provider, TagPath base, List<Tag> tags, CollisionPolicy policy) {
         this.provider = provider;
@@ -128,7 +132,7 @@ final class NewTags {
     static String rangeProblem(TagProvider provider, TagPath base, String document, CollisionPolicy policy) {
         JsonObject config = parseObject(document);
         // A definition in the same document can change what the one on the gateway says.
-        if (config != null && provider != null && holdsUnjudgedValue(config) && !definesTypes(config)) {
+        if (config != null && provider != null && isAsked(config) && !definesTypes(config)) {
             try {
                 Definitions definitions = new Definitions(provider, policy);
                 config = definitions.fillIn(config, base);
@@ -143,6 +147,13 @@ final class NewTags {
             }
         }
         return config == null ? null : TagRouteHandler.newTagsRangeProblem(config);
+    }
+
+    /** Whether it holds a value, and names no data type for it. */
+    private static boolean isAsked(JsonObject typed) {
+        JsonObject tag = named(typed);
+        return !(tag.get("dataType") instanceof JsonPrimitive) && tag.has("value") && !tag.get("value").isJsonNull()
+            || holdsUnjudgedValue(tag) || children(tag).stream().anyMatch(NewTags::isAsked);
     }
 
     /**
@@ -167,11 +178,22 @@ final class NewTags {
         NewTags out = new NewTags(provider, base, tags, policy);
         for (Top top : tops) {
             TagPath path = path(top);
-            if (path != null) {
+            if (path == null) {
+                out.nameless++;
+            } else {
                 JsonObject there = held.get(key(path));
                 tags.add(new Tag(path, leaves ? withoutHeld(top.json(), there, policy == CollisionPolicy.Abort) : top.json(), there));
                 out.sortOut(top.json(), there, path.toStringFull(),
                     top.parent().equals(base) ? path.getItemName() : TYPES + "/" + path.getItemName());
+            }
+        }
+        if (!leaves && policy != CollisionPolicy.Rename && tags.stream().anyMatch(each -> each.before() != null && definesTypes(each.before()))) {
+            try {
+                out.owned = OwnValues.all(provider, base.getSource());
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            } catch (Exception e) {
+                logger.warn("Could not read the instances' own values before the write under '{}'", base, e);
             }
         }
         return out;
@@ -304,8 +326,11 @@ final class NewTags {
 
     // ---- after the write -------------------------------------------------------------------------------------------
 
-    /** Add what the gateway did not keep to the write's answer; the write itself has happened. */
-    void checkKept(JsonObject result, List<QualityCode> codes, Write again) {
+    /**
+     * Add what the gateway did not keep to the write's answer; the write itself has happened. {@code written}: when it
+     * answered, by the gateway's clock.
+     */
+    void checkKept(JsonObject result, List<QualityCode> codes, long written) {
         if (tags.isEmpty()) {
             return;
         }
@@ -314,17 +339,15 @@ final class NewTags {
         List<String> lost = null;
         try {
             Found found = found(others);
-            if (!found.stayed().isEmpty()) {
-                // The platform leaves a tag with its old value when only one of the two says "enabled": true. The same
-                // write once more sets it.
-                again.run();
+            if (saveStayed(found, written)) {
+                Map<String, Stayed> were = found.stayed();
                 found = found(others);
-                List<String> said = found.lost();
-                found.stayed().forEach((at, stays) -> {
-                    if (!stays.isEmpty() && said.stream().noneMatch(each -> each.contains("'" + at + "'"))) {
-                        said.add(stays);
-                    }
-                });
+                found.stayed().keySet().retainAll(were.keySet());
+            }
+            sayStayed(found);
+            sayRetyped(found.lost(), written);
+            if (nameless > 0) {
+                found.lost().add(nameless + " of the file's tags without a name: not imported");
             }
             lost = notKept(found);
         } catch (Exception e) {
@@ -348,6 +371,94 @@ final class NewTags {
         if (lost != null) {
             TagRouteHandler.sayNotKept(result, lost);
         }
+    }
+
+    /**
+     * What a tag just saved has instead of the value it was sent, after another try. {@code before} and {@code sent}: its own
+     * configurations, without those of the tags in it.
+     */
+    static List<String> stayedAfterSave(TagProvider provider, TagPath path, JsonObject before, JsonObject sent, long written)
+            throws Exception {
+        NewTags one = new NewTags(provider, path.getParentPath(), List.of(new Tag(path, sent, before)), CollisionPolicy.Overwrite);
+        Found found = one.found(List.of());
+        if (one.saveStayed(found, written)) {
+            found = one.found(List.of());
+        }
+        found.lost().clear();
+        one.sayStayed(found);
+        return found.lost();
+    }
+
+    /**
+     * Save the value alone, once more, for the tags that do not have the one they were sent. The platform leaves a tag its
+     * old one when only one of the two configurations says "enabled": true, and gives a tag that becomes a memory tag
+     * again the one it had as such. A tag that somebody has written since is theirs.
+     */
+    private boolean saveStayed(Found found, long written) throws Exception {
+        found.stayed().keySet().removeAll(writtenSince(provider, found.stayed().keySet(), written));
+        for (var each : found.stayed().entrySet()) {
+            if (each.getValue().again() != null) {
+                provider.saveTagConfigsAsync(TagUtilities.toTagConfiguration(
+                        HandlerSupport.WHOLE_GSON.toJson(ExactNumbers.asText(each.getValue().again())), parse(each.getKey()).getParentPath()),
+                    each.getValue().policy(), SecurityContext.systemContext())
+                    .get(HandlerSupport.PUSH_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+            }
+        }
+        return !found.stayed().isEmpty();
+    }
+
+    private void sayStayed(Found found) {
+        found.stayed().values().stream()
+            .filter(each -> found.lost().stream().noneMatch(said -> said.contains("'" + each.at() + "'")))
+            .map(Stayed::said).toList().forEach(found.lost()::add);
+    }
+
+    /** Those of these tags whose value is newer than that. One that is disabled, or in a definition, has no reading. */
+    static List<String> writtenSince(TagProvider provider, Collection<String> paths, long since) throws Exception {
+        List<String> asked = List.copyOf(paths);
+        if (asked.isEmpty()) {
+            return asked;
+        }
+        List<QualifiedValue> read = provider.readAsync(new ArrayList<>(asked.stream().map(TagRouteHandler::parse).toList()),
+            SecurityContext.systemContext()).get(TagRouteHandler.TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        return IntStream.range(0, asked.size()).filter(i -> read.get(i).getQuality().isGood() && read.get(i).getTimestamp() != null
+            && read.get(i).getTimestamp().getTime() > since).mapToObj(asked::get).toList();
+    }
+
+    /** What became of the instances' own values when the document gave their members another data type. */
+    private void sayRetyped(List<String> lost, long written) throws Exception {
+        boolean merges = policy == CollisionPolicy.MergeOverwrite && tags.stream().anyMatch(each -> each.before() != null && hasParameters(each.json()));
+        if (owned == null && !merges) {
+            return;
+        }
+        Map<String, JsonObject> now = stored(provider, tags.stream().map(Tag::path).toList());
+        Set<String> names = new HashSet<>();
+        boolean known = true;
+        for (Tag tag : tags) {
+            JsonObject stored = now.get(key(tag.path()));
+            Set<String> some = tag.before() == null || stored == null ? Set.of() : OwnValues.retyped(tag.before(), stored);
+            if (merges && (some == null || !some.isEmpty())) {
+                String path = tag.path().toStringFull();
+                Map<String, JsonElement> had = OwnValues.in(tag.before(), path);
+                OwnValues.in(tag.json(), path).keySet().forEach(given -> had.keySet().removeIf(given::equalsIgnoreCase));
+                lost.addAll(OwnValues.changed(provider, had, OwnValues.in(stored, path), some, written));
+            }
+            if (stored != null && definesTypes(stored)) {
+                known &= some != null;
+                names.addAll(some == null ? Set.of() : some);
+            }
+        }
+        if (owned != null && (!known || !names.isEmpty())) {
+            // What the document itself has has been compared.
+            List<String> ours = tags.stream().map(tag -> tag.path().toStringFull() + "/").toList();
+            owned.keySet().removeIf(path -> ours.stream().anyMatch(own -> path.regionMatches(true, 0, own, 0, own.length())));
+            lost.addAll(OwnValues.changed(provider, owned, OwnValues.all(provider, base.getSource()), known ? names : null, written));
+        }
+    }
+
+    private static boolean hasParameters(JsonObject typed) {
+        JsonObject tag = named(typed);
+        return tag.has("parameters") || children(tag).stream().anyMatch(NewTags::hasParameters);
     }
 
     /** The platform's own refusal of a tag that was there: "Tag '[default]a/b' already exists, and ...". */
@@ -488,21 +599,8 @@ final class NewTags {
             found.lost().addAll(TagRouteHandler.valuesNotKept(tag, stored, at, skips));
             compareSettings(tag, stored, path, at, inside, found);
         }
-        JsonElement sent = tag.get("value");
-        JsonElement kept = stored.get("value");
-        if (isText && kind != null && sent != null && kept != null && !sent.isJsonNull() && !kept.isJsonNull()
-            && (before == null || !before.has("value")) && !isSame(sent, kept) && isComparable(sent, kept)
-            && found.lost().stream().noneMatch(each -> each.contains("'" + at + "'"))) {
-            found.lost().add(TagRouteHandler.brief(sent) + " was not kept: the gateway stored " + TagRouteHandler.brief(kept)
-                + " for '" + at + "'");
-        }
-        // A converted old value counts as well: the data type can be new.
-        if (kind != null && kept != null && before != null && before.has("value") && (sent == null
-                ? inside && policy == CollisionPolicy.Overwrite && !(isText && (kept.isJsonNull() || isEmptyText(kept))) && HandlerSupport.sameJson(kept, before.get("value"))
-                : !isSame(sent, kept))) {
-            // Where the two cannot be told apart for sure, the write is repeated and nothing is said.
-            found.stayed().put(at, sent != null && !isComparable(sent, kept) ? "" : (sent == null ? "'" + at + "' still has a value of its own" : TagRouteHandler.brief(sent)
-                + " was not kept: '" + at + "' has") + " " + TagRouteHandler.brief(kept));
+        if (kind != null) {
+            compareValue(tag, stored, before, path, at, inside, found);
         }
         String was = before == null ? null : text(before.get("typeId"));
         String goesBy = text(stored.get("typeId"));
@@ -516,7 +614,9 @@ final class NewTags {
         Map<String, JsonObject> then = before == null ? Map.of() : byName(before);
         for (JsonObject child : children(tag)) {
             String name = nameIn(named(child));
-            if (name != null) {
+            if (name == null) {
+                found.lost().add("a tag without a name in '" + at + "': not imported");
+            } else {
                 compare(child, now.remove(lower(name)), then.get(lower(name)), path + "/" + name, at + "/" + name, part, good, found);
             }
         }
@@ -528,6 +628,78 @@ final class NewTags {
         now.entrySet().stream().filter(each -> each.getKey().matches(".*_duplicate_\\d+") && !then.containsKey(each.getKey()))
             .forEach(each -> found.lost().add("'" + at + "/" + nameIn(each.getValue())
                 + "' was made by the gateway: a member of that name came from the definition it builds on as well"));
+    }
+
+    private void compareValue(JsonObject tag, JsonObject stored, JsonObject before, String path, String at, boolean inside, Found found) {
+        JsonElement sent = tag.get("value");
+        JsonElement kept = stored.get("value");
+        JsonElement was = before == null ? null : before.get("value");
+        if (kept == null || sent != null && isSameValue(sent, kept)) {
+            return;
+        }
+        if (sent == null) {
+            if (inside && policy == CollisionPolicy.Overwrite && was != null && !(isText && (kept.isJsonNull() || isEmptyText(kept)))
+                && HandlerSupport.sameJson(kept, was)) {
+                JsonObject without = stored.deepCopy();
+                without.remove("value");
+                found.stayed().put(path, new Stayed(at, "'" + at + "' still has a value of its own " + TagRouteHandler.brief(kept),
+                    CollisionPolicy.Overwrite, without));
+            }
+            return;
+        }
+        String said = TagRouteHandler.brief(sent) + " was not kept: '" + at + "' has " + TagRouteHandler.brief(kept);
+        if (before != null && (was != null && isSameValue(was, kept) || isAnotherSort(before, stored))) {
+            JsonObject again = new JsonObject();
+            again.add("name", stored.get("name"));
+            again.add("tagType", stored.get("tagType"));
+            if (stored.has("dataType")) {
+                again.add("dataType", stored.get("dataType"));
+            }
+            again.add("value", isText ? asTyped(sent, kept, text(stored.get("dataType"))) : sent);
+            found.stayed().put(path, new Stayed(at, said, CollisionPolicy.MergeOverwrite, again));
+        } else if (isText ? isComparable(sent, kept) && (was == null || !fits(sent, kept, stored)) : isWhatThePlatformMadeOfIt(tag, stored)) {
+            found.stayed().put(path, new Stayed(at, said, null, null));
+        }
+    }
+
+    /** Whether the tag has a value of another sort than before, so that an old one cannot be told by comparing. */
+    private static boolean isAnotherSort(JsonObject before, JsonObject stored) {
+        String source = text(before.get("valueSource"));
+        String now = text(stored.get("valueSource"));
+        return source != null && !"memory".equals(source) && (now == null || "memory".equals(now))
+            || before.get("dataType") instanceof JsonPrimitive type && stored.has("dataType") && !HandlerSupport.sameJson(type, stored.get("dataType"));
+    }
+
+    private static boolean fits(JsonElement sent, JsonElement kept, JsonObject stored) {
+        String type = text(stored.get("dataType"));
+        return type != null ? ValueTypes.problem(type, sent) == null
+            : !(kept instanceof JsonPrimitive one) || one.isString() || ValueTypes.problem(one.isBoolean() ? "Boolean" : "Float8", sent) == null;
+    }
+
+    /** An XML file's text as a JSON document has the value. */
+    private JsonElement asTyped(JsonElement sent, JsonElement kept, String type) {
+        if ("String".equals(type) || "Text".equals(type) || type == null && kept instanceof JsonPrimitive one && one.isString()) {
+            return sent;
+        }
+        return sent instanceof JsonPrimitive text && GROUPED.matcher(text.getAsString()).matches()
+            ? new JsonPrimitive(text.getAsString().replace(",", "")) : asJson(sent);
+    }
+
+    /** Rather than what somebody wrote there meanwhile. */
+    private static boolean isWhatThePlatformMadeOfIt(JsonObject tag, JsonObject stored) {
+        JsonObject typed = bare(tag);
+        typed.add("dataType", stored.has("dataType") ? stored.get("dataType") : tag.get("dataType"));
+        typed.add("value", tag.get("value"));
+        JsonElement made = typed.get("dataType") instanceof JsonPrimitive ? TagRouteHandler.asRead(typed).get("value") : null;
+        return made != null && HandlerSupport.sameJson(made, stored.get("value"))
+            || tag.get("value") instanceof JsonArray && stored.get("value") instanceof JsonPrimitive;
+    }
+
+    private boolean isSameValue(JsonElement sent, JsonElement kept) {
+        if (sent instanceof JsonArray mine && kept instanceof JsonArray theirs && mine.size() == theirs.size()) {
+            return IntStream.range(0, mine.size()).allMatch(i -> isSameValue(mine.get(i), theirs.get(i)));
+        }
+        return isSame(sent, kept) || ValueTypes.isConverted(sent, kept);
     }
 
     /** Whether a member has anything that is not its definition's. */
@@ -750,7 +922,12 @@ final class NewTags {
         }
     }
 
-    private static JsonElement parsed(String text) {
+    /** The text of one, as a tag's configuration has it. */
+    static boolean isTable(JsonElement value) {
+        return value instanceof JsonPrimitive text && text.isString() && text.getAsString().startsWith("{\"columns\"");
+    }
+
+    static JsonElement parsed(String text) {
         try {
             return JsonParser.parseString(text);
         } catch (JsonParseException e) {
@@ -796,7 +973,7 @@ final class NewTags {
         return out;
     }
 
-    private static JsonObject config(TagConfigurationModel model) throws Exception {
+    static JsonObject config(TagConfigurationModel model) throws Exception {
         String json = model == null ? null : TagRouteHandler.toJson(model);
         return json == null || TagRouteHandler.isUnknown(json) ? null : parseObject(json);
     }
@@ -807,6 +984,7 @@ final class NewTags {
 
     /** Fills in, for the check only, the data types that the UDT definitions on the gateway give an instance's values. */
     private static final class Definitions {
+        private static final Set<String> JUDGED = Set.of("Int1", "Int2", "Int4", "Int8", "Float4", "Float8", "Boolean", "DateTime");
         private static final Pattern PARAMETER = Pattern.compile("\\{([^{}]+)}");
         private final TagProvider provider;
         private final CollisionPolicy policy;
@@ -841,7 +1019,7 @@ final class NewTags {
         private JsonObject tag(JsonObject tag, TagPath parent, TagPath within, JsonObject parameters) throws Exception {
             String name = nameIn(tag);
             TagPath at = name == null ? null : childPath(parent, name);
-            if (at == null || !holdsUnjudgedValue(tag)) {
+            if (at == null || !isAsked(tag)) {
                 return tag;
             }
             TagPath definition = within == null ? null : childPath(within, name);
@@ -853,9 +1031,12 @@ final class NewTags {
                 definition = parse(own + (type.startsWith("_types_/") ? "" : "_types_/") + type);
                 given = parameters(tag, definition);
             }
-            if (definition != null && isUnjudged(tag) && read(definition).has("tagType")) {
+            // A merge gives a value to the tag that is there.
+            TagPath typed = definition == null && policy == CollisionPolicy.MergeOverwrite && "AtomicTag".equals(text(tag.get("tagType")))
+                ? at : definition;
+            if (typed != null && tag.has("value") && !(tag.get("dataType") instanceof JsonPrimitive) && read(typed).has("tagType")) {
                 String type = dataType(tag.get("dataType") instanceof JsonObject binding ? binding
-                    : read(definition).get("dataType"), parameters);
+                    : read(typed).get("dataType"), parameters);
                 if (type != null) {
                     tag.addProperty("dataType", type);
                     String plus = TagRouteHandler.plusProblem(type, tag.get("value"));
@@ -917,7 +1098,7 @@ final class NewTags {
             }
             String type = names.appendTail(out).toString();
             // The platform reads it whatever its case. Any other name is left to the comparison after the write.
-            return TagRouteHandler.WHOLE_NUMBERS.keySet().stream().filter(type::equalsIgnoreCase).findFirst().orElse(null);
+            return JUDGED.stream().filter(type::equalsIgnoreCase).findFirst().orElse(null);
         }
     }
 }
