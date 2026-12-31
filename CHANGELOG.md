@@ -39,7 +39,7 @@ Numbers a tag cannot hold, and overriding what a project inherits (GAS-650).
   success: 3000000000 for an Int4 was stored as no value, or as 3.0E9 and read as 0. The gateway now reads the type from
   the UDT definition and refuses it, naming the range. Where the definition cannot say, for example because it comes in
   the same import, the answer after the write names each value that was not kept. That goes for every choice of what to do
-  with a tag that already exists. With "Skip tags that already exist" the platform leaves out all of a new instance's own
+  with a tag that already exists. With "Skip" the platform leaves out all of a new instance's own
   values, and that is now said too: a value, also where the definition has none, and any other property. So is a new tag
   or a UDT parameter whose value was lost for want of a data type (GAS-650).
 - An import with "Keep both" of a folder whose name was taken made an empty folder with a new name, put the folder's UDT

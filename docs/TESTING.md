@@ -349,7 +349,7 @@ Read as the table above, with `live-tag-editor` as the suite.
 | ...and one with Abort takes that number as it is, and does not say that everything was made where a value became none | Gateway, `NewTags.isSame` without `GROUPED`; or `TagXml.KEPT_AT_ALL` without `value` | 31/12/2026, 4fee798 |
 | a folder without a tag in it that is imported into the provider itself is made there, not among the definitions, from JSON and from XML | Gateway, `BareFolders.isOne` returning false | 31/12/2026, 4fee798 |
 | ...and into another folder it is made as well, with what is beside it in the file | The same change. This check must fail | 31/12/2026, 4fee798 |
-| 24 made-up files, each imported with all five choices onto a gateway that has part of it: what is stored is what the choice promises, or the answer says what is not | Any of the changes to `WHOLE_GSON`, `KeepBoth.rename`, `checkKept`, `compare` or `BareFolders`. This check must fail with each | 31/12/2026, 4fee798 |
+| 24 made-up files, each imported with all five choices onto a gateway that has part of it: what is stored is what the choice promises, or the answer says what is not | Any of: `HandlerSupport.WHOLE_GSON` without `serializeNulls()`; `KeepBoth.rename` giving only folders a new name; `NewTags.compare` without the comparison of `tagType`, or without the sentence on another definition; `ExactNumbers.text` going into lists in a list. This check must fail with each | 31/12/2026, 4fee798 |
 
 ### Source breaks for live-editor-library
 
