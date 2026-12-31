@@ -707,10 +707,11 @@ final class NewTags {
             return same;
         }
         if (sent instanceof JsonObject mine && has instanceof JsonObject theirs) {
-            // An XML file writes out what an alarm or a script has by default.
+            // An XML file writes out what an alarm or a script has by default, and a table's columns by another type name.
+            boolean loosely = isText && (mine.has("eventid") || mine.has("name") && theirs.has("name"));
             return mine.entrySet().stream().allMatch(each -> theirs.has(each.getKey())
-                ? isSame(each.getValue(), theirs.get(each.getKey())) : isText)
-                && (isText || theirs.keySet().stream().allMatch(mine::has));
+                ? isSame(each.getValue(), theirs.get(each.getKey())) : loosely)
+                && (loosely || theirs.keySet().stream().allMatch(mine::has));
         }
         if (!(sent instanceof JsonPrimitive mine) || !(has instanceof JsonPrimitive theirs)) {
             return false;
