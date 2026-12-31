@@ -814,7 +814,13 @@ def new_instance(name, *tags, kind=None, type_id=UDT + "_kind", **more):
 def new_instance_checks():
     """A new UDT instance whose document gives a member a value its type cannot hold, created and imported."""
     make_bound()
-    made, big = FP + "/made", 3000000000
+    made, big, used = FP + "/made", 3000000000, []
+
+    def new_name():
+        """A name no case has had: see keep_both_checks."""
+        used.append(f"made{'abcdefghijklmnopqrstuvwxyz'[len(used)]}")
+        return used[-1]
+
     held = "the range is "
     int4, int2 = held + "-2147483648 to 2147483647", held + "-32768 to 32767"
     cases = [(new_instance("made", ("keep", big)), int4), (new_instance("made", ("keep", 4.7)), int4),
@@ -831,12 +837,12 @@ def new_instance_checks():
            len(seen) == 24 and all(status == 400 and said and not there for status, _, said, there in seen),
            [each for each in seen if each[0] != 400 or not each[2] or each[3]] or seen[0])
 
-    fits = new_instance("made", ("keep", 2147483647), ("v", big), kind="Int8")
     seen = []
-    for how in (lambda: create(FP, fits, "Abort"), lambda: import_json(FP, [fits])):
-        r = how()
-        seen.append([ok(r), [v["value"] for v in read_values(made + "/keep", made + "/v")]])
-        delete(made)
+    for how in (lambda c: create(FP, c, "Abort"), lambda c: import_json(FP, [c])):
+        at = new_name()
+        r = how(new_instance(at, ("keep", 2147483647), ("v", big), kind="Int8"))
+        seen.append([ok(r), [v["value"] for v in read_values(f"{FP}/{at}/keep", f"{FP}/{at}/v")]])
+        delete(f"{FP}/{at}")
     record("...and values that fit, 3000000000 in the Int8 the instance's parameter gives included, are kept and read as they are",
            seen == [[True, [2147483647, big]]] * 2, seen)
 
@@ -849,21 +855,23 @@ def new_instance_checks():
         # With Ignore the platform leaves the value out, so the member reads the definition's.
         for how, reads in ((lambda c: create(FP, c, "Abort"), 0), (lambda c: create(FP, c), 0),
                            (lambda c: import_json(FP, [c]), 0), (lambda c: import_json(FP, [c], "Ignore"), 5)):
-            r = how(config)
-            seen.append([r["status"], ok(r), " was not kept: " in r["text"] and f"made/{member}'" in r["text"], r["text"],
-                         read_values(f"{made}/{member}")[0]["value"] == reads])
-            delete(made)
+            at = new_name()
+            r = how({**config, "name": at})
+            seen.append([r["status"], ok(r), " was not kept: " in r["text"] and f"{at}/{member}'" in r["text"], r["text"],
+                         read_values(f"{FP}/{at}/{member}")[0]["value"] == reads])
+            delete(f"{FP}/{at}")
     record("...one whose type is not known before the write is not called a success by a create or an import, with Abort and Ignore too: the member is named, and reads another value",  # noqa: E501 - one literal, read by check_inventory.py
            len(seen) == 8 and all(each[:3] == [200, False, True] and each[4] for each in seen),
            [each for each in seen if each[:3] != [200, False, True] or not each[4]] or seen[0])
 
     seen = []
     for how in (lambda c: create(FP, c, "Ignore"), lambda c: import_json(FP, [c], "Ignore")):
-        r = how(new_instance("made", ("keep", 7), ("v", 5)))
-        seen.append([ok(r), r["text"], [v["value"] for v in read_values(made + "/keep", made + "/v")]])
-        delete(made)
+        at = new_name()
+        r = how(new_instance(at, ("keep", 7), ("v", 5)))
+        seen.append([ok(r), r["text"], [v["value"] for v in read_values(f"{FP}/{at}/keep", f"{FP}/{at}/v")], at])
+        delete(f"{FP}/{at}")
     record("...and with Ignore, where the platform leaves out a new instance's own values even when they fit, the one that differs is named",
-           all(each[0] is False and "7 was not kept: the gateway reads 5 for 'made/keep'" in each[1] and "made/v" not in each[1]
+           all(each[0] is False and f"7 was not kept: the gateway reads 5 for '{each[3]}/keep'" in each[1] and f"{each[3]}/v" not in each[1]
                and each[2] == [5, 5] for each in seen), seen)
 
     create(FP, new_instance("made"), "Abort")
@@ -891,9 +899,9 @@ def new_instance_checks():
     plain = create(FP, {"name": "made", "tagType": "AtomicTag", "value": big}, "Abort")
     reads = read_values(made)[0]["value"]
     delete(made)
-    typed = create(FP, new_instance("made", parameters={"kind": {"value": "Int8"}}), "Abort")
-    parameter = (edit(made) or {"local_obj": {}})["local_obj"].get("parameters")
-    delete(made)
+    typed = create(FP, new_instance("typed", parameters={"kind": {"value": "Int8"}}), "Abort")
+    parameter = (edit(FP + "/typed") or {"local_obj": {}})["local_obj"].get("parameters")
+    delete(FP + "/typed")
     record("a new tag, and an instance's parameter, given a value without the data type it needs are not called a success either",
            [ok(plain), reads, ok(typed)] == [False, 0, False] and "'made' is Int4" in plain["text"]
            and "stored no value for parameter" in typed["text"], [plain["text"], reads, typed["text"], parameter])
