@@ -864,7 +864,7 @@ validate_tag_editor.py	a save, a write, a create and an import of a tag property
 validate_tag_editor.py	a save, a write, a create and an import of a tag property out of its type's range are a 400 naming the property and the range, and leave the tag
 validate_tag_editor.py	a save, and an import with Overwrite or MergeOverwrite, that gives a definition's member another data type names the instance whose own value changed
 validate_tag_editor.py	a second tag opens in the left pane
-validate_tag_editor.py	a table in an XML file, with a date and an empty row, is stored over another one that the platform would have left there
+validate_tag_editor.py	a table in an XML file, with a date and an empty row, is stored over another one, and over none, that the platform would have left there
 validate_tag_editor.py	a tag rename asked for while a save is under way waits for it: the edit is on the renamed tag and the old one does not come back
 validate_tag_editor.py	a tag rename that lands only after the page reported no answer is followed by the next save, which writes the new path and brings nothing back
 validate_tag_editor.py	a tag set back to Memory in the form with another value than it once had is saved with that value

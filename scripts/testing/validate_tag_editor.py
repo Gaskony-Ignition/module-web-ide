@@ -1538,17 +1538,21 @@ def as_sent_checks():
     record("text for a date and for a Boolean, over tags with other values, is stored and called a success by an import with Overwrite and MergeOverwrite",
            seen == [[True, ["Good", "Good"], 1767225600000, True]] * 2, seen)
 
-    # Somebody else's write: the tag's own script answers the first 5 with 777. Another tag has to be saved again in the same import.
+    # Somebody else's write: thirty tags' own scripts answer their first 5 with 777. Another tag has to be saved again in the
+    # same import.
     answers = {"eventScripts": [{"eventid": "valueChanged", "script":
-               f"\tonce = '{box}/once'\n\tif currentValue.value == 5 and system.tag.readBlocking([once])[0].value == 0:\n"
+               "\tonce = str(tagPath) + '_once'\n\tif currentValue.value == 5 and system.tag.readBlocking([once])[0].value == 0:\n"
                "\t\tsystem.tag.writeBlocking([str(tagPath), once], [777, 1])"}]}
-    create(FP, folder("sent", atomic("once", value=0), {**atomic("mine", value=1), **answers}, atomic("again", value=1), *[atomic(f"t{i}", value=1) for i in range(1500)]))
-    r = import_json(box, [{**atomic("mine", value=5), **answers}, atomic("again", value=2, enabled=True), *[atomic(f"t{i}", value=5) for i in range(1500)]], "Overwrite")
-    until(lambda: stored("mine") == 777, 5)
+    theirs, others = range(0, 3000, 100), [n for n in range(3000) if n % 100]
+    create(FP, folder("sent", atomic("again", value=1), *[atomic(f"t{n}_once", value=0) for n in theirs],
+                      *[{**atomic(f"t{n}", value=1), **answers} if n in theirs else atomic(f"t{n}", value=1) for n in range(3000)]))
+    r = import_json(box, [atomic("again", value=2, enabled=True), *[{**atomic(f"t{n}", value=5), **(answers if n in theirs else {})} for n in range(3000)]], "Overwrite")
+    until(lambda: all(each["value"] == 777 for each in read_values(*[f"{box}/t{n}" for n in theirs])), 6)
     time.sleep(0.5)
-    seen = [ok(r), stored("mine"), stored("again"), stored("t0"), stored("t1499"), stored("once")]
+    has = tree(box)
     record("a value that a script writes while an import with Overwrite runs, or just after it, stays, though another tag has to be saved again",
-           seen == [True, 777, 2, 5, 5, 1], [seen, [each for each in r["json"]["results"] if each != "Good"][:3]])
+           ok(r) is True and has["again"] == 2 and [has[f"t{n}"] for n in theirs] == [777] * 30 and all(has[f"t{n}"] == 5 for n in others),
+           [[each for each in r["json"]["results"] if each != "Good"][:3], has["again"], [has[f"t{n}"] for n in theirs]])
     delete(box)
 
     # A tag that was a memory tag, is something else, and becomes one again: the platform has the old value ready
@@ -1627,10 +1631,14 @@ def as_sent_checks():
                               "rows": [[one, 1767225600000 + day * 86400000], [None, None]]}
     create(FP, folder("tables", atomic("ds", "DataSet", table(2, 1), enabled=True)))
     xml = xml_of(FP + "/tables/ds")
-    create(box, folder("tables", atomic("ds", "DataSet", {"columns": [{"name": "z", "type": "java.lang.String"}], "rows": [["old"]]})))
-    r = import_xml(box + "/tables", xml, "Overwrite")
-    record("a table in an XML file, with a date and an empty row, is stored over another one that the platform would have left there",
-           ok(r) is True and json.loads(stored("tables/ds"))["rows"] == table(2, 1)["rows"], [r["text"], stored("tables/ds")])
+    seen = []
+    for at, old in (("other", {"columns": [{"name": "z", "type": "java.lang.String"}], "rows": [["old"]]}), ("none", None)):
+        create(box, folder(at, atomic("ds", "DataSet", old)))
+        r = import_xml(f"{box}/{at}", xml, "Overwrite")
+        has = stored(at + "/ds")
+        seen.append([ok(r) is True and isinstance(has, str) and json.loads(has)["rows"] == table(2, 1)["rows"], at, r["text"], has])
+    record("a table in an XML file, with a date and an empty row, is stored over another one, and over none, that the platform would have left there",
+           all(each[0] for each in seen), [each for each in seen if not each[0]])
     delete(FP + "/tables")
 
     # A definition's member gets another data type, under the instances' own values
