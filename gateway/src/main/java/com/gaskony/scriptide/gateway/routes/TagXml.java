@@ -5,6 +5,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
+import com.inductiveautomation.ignition.common.sqltags.model.types.DataType;
 import com.inductiveautomation.ignition.common.tags.model.TagPath;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -203,6 +204,7 @@ final class TagXml {
         inside(dataset, "columns").forEach(all -> inside(all, "col").forEach(each -> {
             JsonObject column = new JsonObject();
             column.addProperty("name", each.getAttribute("name"));
+            column.addProperty("type", javaType(each.getAttribute("datatype")));
             columns.add(column);
         }));
         JsonArray rows = new JsonArray();
@@ -216,10 +218,26 @@ final class TagXml {
             rows.forEach(row -> list.add(row.getAsJsonArray().size() == 0 ? JsonNull.INSTANCE : row.getAsJsonArray().get(0)));
             return list;
         }
+        // A cell with nothing in it is one without a value, as the platform's own import has it.
+        for (JsonElement row : rows) {
+            JsonArray cells = row.getAsJsonArray();
+            for (int i = 0; i < cells.size(); i++) {
+                cells.set(i, cells.get(i).getAsString().isEmpty() ? JsonNull.INSTANCE : cells.get(i));
+            }
+        }
         JsonObject out = new JsonObject();
         out.add("columns", columns);
         out.add("rows", rows);
         return out;
+    }
+
+    /** The JSON format has a column's Java class where the file has the name of a data type, or a class where there is none. */
+    private static String javaType(String type) {
+        try {
+            return DataType.valueOf(type).getJavaType().getName();
+        } catch (IllegalArgumentException e) {
+            return type;
+        }
     }
 
     private static JsonObject outline(Element tag, boolean properties) {

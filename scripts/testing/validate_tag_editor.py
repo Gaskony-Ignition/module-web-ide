@@ -1620,6 +1620,16 @@ def as_sent_checks():
     record("the text null in an XML file is stored as that text by an import with Overwrite, for a tag and for an instance's member that had another",
            ok(r) is True and [stored("texts/t"), stored("texts/i/m")] == ["null", "null"], [r["text"], stored("texts/t"), stored("texts/i/m")])
 
+    table = lambda one, day: {"columns": [{"name": "n", "type": "java.lang.Integer"}, {"name": "d", "type": "java.util.Date"}],  # noqa: E731
+                              "rows": [[one, 1767225600000 + day * 86400000], [None, None]]}
+    create(FP, folder("tables", atomic("ds", "DataSet", table(2, 1), enabled=True)))
+    xml = xml_of(FP + "/tables/ds")
+    create(box, folder("tables", atomic("ds", "DataSet", table(1, 0))))
+    r = import_xml(box + "/tables", xml, "Overwrite")
+    record("a table in an XML file, with a date and an empty row, is stored over another one that the platform would have left there",
+           ok(r) is True and json.loads(stored("tables/ds"))["rows"] == table(2, 1)["rows"], [r["text"], stored("tables/ds")])
+    delete(FP + "/tables")
+
     # A definition's member gets another data type, under the instances' own values
     seen = []
     for how in ("save", "Overwrite", "MergeOverwrite"):

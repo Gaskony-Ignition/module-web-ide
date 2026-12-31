@@ -718,6 +718,9 @@ final class NewTags {
         if (sent instanceof JsonArray mine && kept instanceof JsonArray theirs && mine.size() == theirs.size()) {
             return IntStream.range(0, mine.size()).allMatch(i -> isSameValue(mine.get(i), theirs.get(i)));
         }
+        if (isText && asJson(sent) instanceof JsonObject mine && asJson(kept) instanceof JsonObject theirs && mine.has("rows") && theirs.has("rows")) {
+            return isSameValue(mine.get("rows"), theirs.get("rows"));
+        }
         return isSame(sent, kept) || ValueTypes.isConverted(sent, kept);
     }
 
