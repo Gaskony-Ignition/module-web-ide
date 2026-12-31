@@ -252,8 +252,9 @@ then spins; the repeat is what makes a Stop reliable. It stops being sent when t
 - **A write can leave the old value**, and the platform answers Good. When only one of the two configurations says
   `"enabled": true` it goes on with the value the tag had, and a tag that becomes a memory tag again gets the one it once had
   as such, which nothing shows before. So a tag that still has its old value, or changed its value source or data type and has
-  another value than the one sent, is saved again: a merge of the value alone, for that tag only (`NewTags.saveStayed`). If that
-  does not help it is said. A value that is newer than the platform's answer is somebody else's and is left alone. What is not
+  another value than the one sent, is saved again: a merge of the value alone, for that tag only (`NewTags.saveStayed`). It
+  looks again after that, up to three times. What does not help is said. So is the value of a deleted tag that comes back in a new one: a tag made at a path
+  where one was deleted a moment before gets the old one's value about once in 250 times. Tests must not use such a path. A value that is newer than the platform's answer is somebody else's and is left alone. What is not
   told apart: a write to a tag that stops being an expression, OPC or reference tag, while that very import still runs.
 - **The platform's own parser says how it reads a value** (`TagRouteHandler.asRead`): what `toTagConfiguration` makes of a
   document is what an import of it stores. But it reads a value whose data type is named beside it in another way than a

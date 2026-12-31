@@ -340,7 +340,7 @@ Read as the table above, with `live-tag-editor` as the suite.
 | an import with MergeOverwrite of one kind of tag over another, which the gateway leaves as it is, names each and is not called a success | Gateway, `NewTags.compare` without the comparison of `tagType` | 31/12/2026, 4fee798 |
 | a large whole number in a list in a list, which only a Document holds, stays a number | Gateway, `ExactNumbers.text` going into lists in a list | 31/12/2026, 4fee798 |
 | a tag that is in a folder of the file twice is named, with every choice but Rename, which keeps the first | Gateway, `NewTags.compare` without `seen` | 31/12/2026, 4fee798 |
-| a new value that comes with, or without, an explicit enabled: true is stored by an import with Overwrite, a create and a save | Gateway, `NewTags.saveStayed` returning false at once | 31/12/2026, 4fee798 |
+| a new value that comes with, or without, an explicit enabled: true is stored by an import with Overwrite, a create and a save | Gateway, `NewTags.MAX_TRIES` at 0 | 31/12/2026, 4fee798 |
 | a value saved on the page together with enabled: true, and one with it taken out, are both stored | The same change. This check must fail | 31/12/2026, 4fee798 |
 | a merge that gives an instance another definition says that its members' own values are not kept | Gateway, `NewTags.compare` without the sentence on another definition | 31/12/2026, 4fee798 |
 | a tag with a Document that becomes a DataSet, by a merge or because its definition did, is still read, saved and exported, with the Document as text in the table | Gateway, `TagJson.withTextCells` returning the table it is given, or not looking into a folder. The answers are then 500 | 31/12/2026, 0fc56e3 |

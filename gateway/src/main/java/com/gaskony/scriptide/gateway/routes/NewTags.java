@@ -675,7 +675,8 @@ final class NewTags {
             }
             again.add("value", isText ? asTyped(sent, kept, type) : sent);
             found.stayed().put(path, new Stayed(at, isSure ? said : null, CollisionPolicy.MergeOverwrite, again));
-        } else if (isText ? isSure && (was == null || !fits(sent, kept, stored)) : !fits(sent, kept, stored) || isWhatThePlatformMadeOfIt(tag, stored)) {
+        } else if (isText ? isSure && (was == null || !fits(sent, kept, stored)) : before == null || !fits(sent, kept, stored) || isWhatThePlatformMadeOfIt(tag, stored)) {
+            // A new tag can have the value of one that was deleted there a moment before.
             found.stayed().put(path, new Stayed(at, said, null, null));
         }
     }

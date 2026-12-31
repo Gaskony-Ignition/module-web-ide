@@ -55,7 +55,8 @@ Numbers a tag cannot hold, and overriding what a project inherits (GAS-650).
 - "Replace", a create and a save kept a tag's old value when the new value came together with an explicit `enabled: true` that
   only one of the two had, and said "Imported" or "Saved". So did "Merge", "Replace" and a save, also in the Properties form,
   for a tag that was made an expression or OPC tag and then a memory tag again: it got the value it had before. The new value
-  is now stored, by saving only that tag again, and what somebody else wrote after the import stays (GAS-650).
+  is now stored, by saving only that tag again, and what somebody else wrote after the import stays. A tag made where another was deleted a moment before
+  can get the deleted tag's value from the gateway: that is now said (GAS-650).
 - 1 for a Boolean tag was stored as false, and so was [0, 1] for a Boolean array. 0 and 1 are now false and true in every way
   in (GAS-650).
 - A value that its data type cannot hold is now refused, with the reason, where it was stored as something else or as no

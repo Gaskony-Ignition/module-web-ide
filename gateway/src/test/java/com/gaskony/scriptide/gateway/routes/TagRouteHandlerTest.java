@@ -1,5 +1,6 @@
 package com.gaskony.scriptide.gateway.routes;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
 import com.inductiveautomation.ignition.common.tags.TagUtilities;
@@ -23,6 +24,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.MockedStatic;
 
 import java.math.BigDecimal;
+import java.util.Date;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
@@ -357,6 +359,39 @@ class TagRouteHandlerTest {
             }
             return answer;
         }
+    }
+
+    /** What an import of a new tag with the value 1 says when the gateway then has 50, last changed at that time. */
+    private static JsonObject importedOverDeleted(long changed) throws Exception {
+        TagPath path = TagRouteHandler.parse("[default]a");
+        TagConfigurationModel now = mock(TagConfigurationModel.class);
+        when(now.getPath()).thenReturn(path);
+        TagProvider provider = mock(TagProvider.class);
+        doReturn(CompletableFuture.completedFuture(List.of()), CompletableFuture.completedFuture(List.of(now)))
+            .when(provider).getTagConfigsAsync(anyList(), anyBoolean(), anyBoolean());
+        doAnswer(asked -> CompletableFuture.completedFuture(asked.<List<?>>getArgument(0).stream()
+            .map(each -> new BasicQualifiedValue(50, QualityCode.Good, new Date(changed))).toList())).when(provider)
+            .readAsync(anyList(), any(SecurityContext.class));
+        String tag = "{\"name\":\"a\",\"tagType\":\"AtomicTag\",\"valueSource\":\"memory\",\"dataType\":\"Int4\",\"value\":%d}";
+        var stored = TagUtilities.stringToJson(tag.formatted(50)).getAsJsonObject();
+        try (MockedStatic<TagUtilities> utilities = mockStatic(TagUtilities.class, CALLS_REAL_METHODS)) {
+            utilities.when(() -> TagUtilities.toJsonObject(now)).thenReturn(stored);
+            JsonObject answer = new JsonObject();
+            answer.addProperty("ok", true);
+            answer.add("results", new JsonArray());
+            NewTags.of(provider, TagRouteHandler.parse("[default]"), TagRouteHandler.parseObject(tag.formatted(1)), CollisionPolicy.Overwrite)
+                .checkKept(answer, List.of(QualityCode.Good), 1000);
+            return answer;
+        }
+    }
+
+    @Test
+    @DisplayName("a new tag with the value of a deleted one is named, and one that somebody wrote after the import is not")
+    void aDeletedTagsValueIsNamed() throws Exception {
+        JsonObject revived = importedOverDeleted(900);
+        assertThat(revived.get("ok").getAsBoolean()).isFalse();
+        assertThat(revived.get("results").toString()).contains("1 was not kept: 'a' has 50");
+        assertThat(importedOverDeleted(1100).get("ok").getAsBoolean()).isTrue();
     }
 
     @Test

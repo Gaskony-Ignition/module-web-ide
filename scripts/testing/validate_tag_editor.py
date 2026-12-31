@@ -1223,11 +1223,12 @@ def stop_checks():
 
     def exported(letter):
         """The same file as XML, exported from the gateway, which then does not have it any more."""
-        group, lone, top, tags = stop_file(letter)
+        # Under other names: a tag made where one was deleted a moment before can get the deleted one's value.
+        group, lone, top, tags = stop_file(letter + "x")
         import_json(ROOT, tags, "Overwrite")
         xml = xml_of(f"{TYPES}/{group}", f"{TYPES}/{lone}", ROOT + top)
         gone(group, lone, top)
-        return xml
+        return xml.replace(f"stop_{letter}x", f"stop_{letter}")
 
     def ways(first):
         """(names, how to import) for JSON, XML and both forms of a whole provider's export"""
@@ -1672,7 +1673,7 @@ def as_sent_checks():
     r = import_json(box, [{"name": "gone", "tagType": "UdtInstance", "typeId": name + "_big"}], "Overwrite")
     record("an import with Overwrite of an instance without a member's value takes that member's own away, a number beyond 2^53 with a bound type too",
            ok(r) is True and stored("gone/m") == "none", [r["text"], stored("gone/m")])
-    create(box, {"name": "list", "tagType": "UdtInstance", "typeId": name + "_big", "tags": [member("n", [big, -big])]})
+    create(box, {"name": "list", "tagType": "UdtInstance", "typeId": name + "_big", "tags": [{**member("n", [big, -big]), "enabled": False}]})
     r = import_xml(box, xml_of(box + "/list"), "Overwrite")
     record("an import of XML with a list of such numbers, which has commas in it, keeps every digit and names nothing",
            ok(r) is True and stored("list/n") == [big, -big], [r["text"], stored("list/n")])
