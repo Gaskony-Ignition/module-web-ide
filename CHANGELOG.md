@@ -10,8 +10,7 @@ Numbers a tag cannot hold, and overriding what a project inherits (GAS-650).
   came from the JSON tab or over REST: 3000000000 for `historyMaxAge` was kept as -1294967296. The gateway now refuses it
   on a save, a write, a create and a JSON import, and names the property and its range, as the Properties form does. The
   same goes for an alarm's properties. A create or a JSON import also refuses a value its named data type cannot hold.
-  Numbers in an XML import are not checked. Neither is a value that a create or an import sends without a data type: it
-  may override a UDT member of another type (GAS-650).
+  Numbers in an XML import are not checked (GAS-650).
 - A number sent as text was rounded or dropped where a whole number is kept: "4.7" for an Int4 was stored as 5. It is now
   refused in the same way, and "7" is still taken as 7 (GAS-650).
 - Text that is not a plain whole number was also kept as another number: "1e3" and "true" as 1, "0x10" and empty text
@@ -36,6 +35,12 @@ Numbers a tag cannot hold, and overriding what a project inherits (GAS-650).
   create or a JSON import that left no value, or a save that left another number, is not called a success any more: the
   message says what was not kept. The same goes for a changed UDT parameter that makes a member's value no longer fit
   (GAS-650).
+- A new UDT instance, created or imported, whose document gave a member a number its type cannot hold was answered with a
+  success: 3000000000 for an Int4 was stored as no value, or as 3.0E9 and read as 0. The gateway now reads the type from
+  the UDT definition and refuses it, naming the range. Where the definition cannot say, for example because it comes in
+  the same import, the answer after the write names each value that was not kept. That goes for every choice of what to do
+  with a tag that already exists. With "Skip tags that already exist" the platform leaves out all of a new instance's own
+  values, and that is now said too. So is a new tag or a UDT parameter whose value was lost for want of a data type (GAS-650).
 
 Overriding what a project inherits (GAS-650).
 

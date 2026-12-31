@@ -685,8 +685,14 @@ validate_tag_editor.py	...and the stale write changed nothing
 validate_tag_editor.py	...and the tree shows it
 validate_tag_editor.py	...and the {label} tab closes in this page
 validate_tag_editor.py	...and then closes the tab
+validate_tag_editor.py	...and values that fit, 3000000000 in the Int8 the instance's parameter gives included, are kept and read as they are
+validate_tag_editor.py	...and where the type is not known before the write, the page says which value was not kept and never that it was imported
+validate_tag_editor.py	...and with Ignore, where the platform leaves out a new instance's own values even when they fit, the one that differs is named
+validate_tag_editor.py	...and with Rename the tag that got the new name is the one judged and named
+validate_tag_editor.py	...both messages are shown whole at 1366x640 and 1920x1080 with no page scroll or stray scroll bar
 validate_tag_editor.py	...inherited carries the definition's value and dataType; resolved has the override over them
 validate_tag_editor.py	...leaving the pasted copies alone
+validate_tag_editor.py	...one whose type is not known before the write is not called a success by a create or an import, with Abort and Ignore too: the member is named, and reads another value
 validate_tag_editor.py	...the row is no longer dimmed and now has a Reset button
 validate_tag_editor.py	...the tab is clean again and the notice says Saved
 validate_tag_editor.py	...the tree shows the new name and the open tab followed it
@@ -775,6 +781,7 @@ validate_tag_editor.py	a UDT definition (parameter, member, alarm) survives XML 
 validate_tag_editor.py	a UDT definition shows a Parameters section with its existing parameter
 validate_tag_editor.py	a UDT parameter of type Double is shown as Double with a note that the gateway treats it as Integer, only the gateway's types are offered, and one picked from them is saved
 validate_tag_editor.py	a child folder row is level 2
+validate_tag_editor.py	a create and an import of a new UDT instance with a child value its type cannot hold are a 400 naming the range, and make nothing
 validate_tag_editor.py	a create and an import over an instance's members answer ok: false when the gateway stored no value, and say so
 validate_tag_editor.py	a delete whose outcome is unknown says so in the gateway's words and re-reads the tree
 validate_tag_editor.py	a folder cannot be dropped into itself or its children
@@ -786,6 +793,7 @@ validate_tag_editor.py	a mode that needs a second setpoint shows High Setpoint
 validate_tag_editor.py	a move of two tags under Abort where one name is taken says so, overwrites nothing and loses neither
 validate_tag_editor.py	a move of two tags where only one moves takes along the tab of the one that moved, leaves the other's, and each saves where its tag is
 validate_tag_editor.py	a new parameter changed to Integer and saved with no value is on the gateway with none, not 0
+validate_tag_editor.py	a new tag, and an instance's parameter, given a value without the data type it needs are not called a success either
 validate_tag_editor.py	a new-tag name with / is refused as you type and Create stays disabled
 validate_tag_editor.py	a pre-8 flat XML import lands under the base path, nested
 validate_tag_editor.py	a read with no paths is a 400
@@ -822,6 +830,8 @@ validate_tag_editor.py	an atomic tag row shows its value and quality inline
 validate_tag_editor.py	an edit on the JSON tab marks it dirty and the Properties tab reflects it
 validate_tag_editor.py	an event script gets a CodeMirror editor with its def signature shown
 validate_tag_editor.py	an expression tag shows Expression (with its text) and Execution Mode
+validate_tag_editor.py	an import that brings the definition with the instance judges each value by it: the one that fits is kept, the other named
+validate_tag_editor.py	an import that skips an instance already there does not blame it for the values that were not written
 validate_tag_editor.py	an open tag is read-only with a note and Save disabled
 validate_tag_editor.py	an outside write appears inline on the next poll (~5 s)
 validate_tag_editor.py	an overridden field has a Reset button; the Name has none
@@ -883,6 +893,7 @@ validate_tag_editor.py	import of broken JSON never 500s
 validate_tag_editor.py	import under an unknown provider is a 404
 validate_tag_editor.py	import with a bad format is a 400
 validate_tag_editor.py	import with blank content is a 400
+validate_tag_editor.py	importing a file with a new instance whose member cannot hold its value is refused on the page, naming the range, and makes nothing
 validate_tag_editor.py	importing again with Abort reports ok:false
 validate_tag_editor.py	importing the same file again with Abort is reported as refused
 validate_tag_editor.py	invalid JSON shows an alert in the editor

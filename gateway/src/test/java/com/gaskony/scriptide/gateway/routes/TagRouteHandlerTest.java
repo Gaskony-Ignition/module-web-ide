@@ -276,6 +276,11 @@ class TagRouteHandlerTest {
         "{\"value\":3000000000,\"dataType\":{}} | {\"value\":\"3000000000\"} | ``",
         "{\"value\":null} | {\"value\":null} | ``",
         "{\"value\":5} | {} | ``",
+        "{\"parameters\":{\"n\":{\"value\":4.7}}} | {\"parameters\":{\"N\":{\"value\":4}}} "
+            + "| 4.7 was not kept: the gateway stored 4 for parameter \"n\" of 'v'",
+        "{\"parameters\":{\"k\":{\"value\":\"Int8\"}}} | {\"parameters\":{\"k\":{\"value\":null}}} "
+            + "| \"Int8\" was not kept: the gateway stored no value for parameter \"k\" of 'v'",
+        "{\"parameters\":{\"n\":{\"value\":4},\"gone\":{\"value\":1}}} | {\"parameters\":{\"n\":{\"value\":4}}} | ``",
         "{\"tags\":[{\"name\":\"a\",\"value\":9}]} | {\"tags\":[{\"name\":\"A\",\"value\":null}]} "
             + "| 9 was not kept: the gateway stored no value for 'v/a'"})
     @DisplayName("what the gateway did not keep of a value is said")

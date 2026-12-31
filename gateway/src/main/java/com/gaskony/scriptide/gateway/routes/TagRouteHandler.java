@@ -84,7 +84,7 @@ public final class TagRouteHandler {
 
     private static final Logger logger = LoggerFactory.getLogger(TagRouteHandler.class);
 
-    private static final long TIMEOUT_SECONDS = 10;
+    static final long TIMEOUT_SECONDS = 10;
 
     /** Bound on how many children one browse returns. */
     static final int MAX_CHILDREN = 2000;
@@ -385,11 +385,11 @@ public final class TagRouteHandler {
         if (base == null) {
             return badPath(resp);
         }
-        String problem = newTagsRangeProblem(body.json);
+        CollisionPolicy policy = collisionPolicy(body.collision);
+        String problem = NewTags.rangeProblem(manager.getTagProvider(base.getSource()), base, body.json, policy);
         if (problem != null) {
             return HandlerSupport.error(resp, HttpServletResponse.SC_BAD_REQUEST, problem);
         }
-        CollisionPolicy policy = collisionPolicy(body.collision);
         audit(req, "tag-create:" + body.basePath, body.json);
         try {
             // The raw JSON text: toTagConfiguration parses a String with the tag
@@ -401,12 +401,13 @@ public final class TagRouteHandler {
                 return HandlerSupport.error(resp, HttpServletResponse.SC_NOT_FOUND,
                     "No tag provider '" + base.getSource() + "'");
             }
+            NewTags sent = NewTags.of(provider, base, body.json, policy);
             // The write timeout, not the read one: a pasted config can hold
             // thousands of tags.
             List<QualityCode> codes = provider.saveTagConfigsAsync(configs, policy)
                 .get(HandlerSupport.PUSH_TIMEOUT_SECONDS, TimeUnit.SECONDS);
             JsonObject result = (JsonObject) qualityResult(resp, codes);
-            checkKept(result, provider, base, body.json, policy);
+            sent.checkKept(result, codes);
             return result;
         } catch (TimeoutException e) {
             return outcomeUnknown(resp, "The create under '" + body.basePath + "'", NO_PUSH_ANSWER, e);
@@ -898,7 +899,8 @@ public final class TagRouteHandler {
             return noProvider(resp, base);
         }
         // JSON only, as for the names below: an XML document's numbers are not checked.
-        String problem = "json".equals(format) ? newTagsRangeProblem(body.content) : null;
+        CollisionPolicy policy = collisionPolicy(body.collision);
+        String problem = "json".equals(format) ? NewTags.rangeProblem(provider, base, body.content, policy) : null;
         if (problem != null) {
             return HandlerSupport.error(resp, HttpServletResponse.SC_BAD_REQUEST, problem);
         }
@@ -908,11 +910,11 @@ public final class TagRouteHandler {
             if ("xml".equals(format) && !TagXml.isCurrentFormat(content)) {
                 content = TagXml.rebaseLegacy(content, base.toStringPartial());
             }
-            CollisionPolicy policy = collisionPolicy(body.collision);
             // The platform skips an Abort-refused tag and returns no codes at all, the same as for a
             // successful import, so a refusal is found beforehand. JSON only: XML names are not listed here.
             List<String> refused = policy == CollisionPolicy.Abort && "json".equals(format)
                 ? collidingNames(manager, base, content) : List.of();
+            NewTags sentTags = "json".equals(format) ? NewTags.of(provider, base, content, policy) : null;
             List<QualityCode> codes = provider
                 .importTagsAsync(base, content, format, policy, SecurityContext.systemContext())
                 .get(HandlerSupport.PUSH_TIMEOUT_SECONDS, TimeUnit.SECONDS);
@@ -925,8 +927,8 @@ public final class TagRouteHandler {
                     results.add("Aborted: '" + name + "' already exists");
                 }
             }
-            if ("json".equals(format)) {
-                checkKept((JsonObject) result, provider, base, content, policy);
+            if (sentTags != null) {
+                sentTags.checkKept((JsonObject) result, codes);
             }
             return result;
         } catch (TimeoutException e) {
@@ -1067,7 +1069,7 @@ public final class TagRouteHandler {
     }
 
     /** The tag's configuration, or {@code null} when the platform returns none. */
-    private static TagConfigurationModel fetch(TagProvider provider, TagPath path, boolean recursive,
+    static TagConfigurationModel fetch(TagProvider provider, TagPath path, boolean recursive,
                                                boolean localOnly) throws Exception {
         // Mutable: the platform sorts the list in place.
         List<TagPath> one = new ArrayList<>();
@@ -1078,7 +1080,7 @@ public final class TagRouteHandler {
     }
 
     /** What the tag inherits from its UDT definition as config JSON, without the identity keys; empty if nothing. */
-    private static JsonObject inheritedJson(TagPath path, TagConfigurationModel effective) {
+    static JsonObject inheritedJson(TagPath path, TagConfigurationModel effective) {
         if (effective == null || effective.getInheritedConfiguration() == null) {
             return new JsonObject();
         }
@@ -1108,7 +1110,7 @@ public final class TagRouteHandler {
         return out;
     }
 
-    private static String toJson(TagConfigurationModel model) throws Exception {
+    static String toJson(TagConfigurationModel model) throws Exception {
         return TagUtilities.jsonToString(TagUtilities.toJsonObject(model));
     }
 
@@ -1125,7 +1127,7 @@ public final class TagRouteHandler {
     }
 
     /** A path with no tag behind it comes back as a model of type Unknown, not as null. */
-    private static boolean isUnknown(String json) {
+    static boolean isUnknown(String json) {
         return "Unknown".equals(tagTypeOf(json));
     }
 
@@ -1210,9 +1212,7 @@ public final class TagRouteHandler {
             TagPath property = parse(path.toStringFull() + ".DataType");
             List<QualifiedValue> read = provider.readAsync(new ArrayList<>(List.of(property)),
                 SecurityContext.systemContext()).get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
-            QualifiedValue type = read == null || read.isEmpty() ? null : read.get(0);
-            return type == null || !type.getQuality().isGood() || type.getValue() == null
-                ? null : type.getValue().toString();
+            return read == null || read.isEmpty() ? null : goodText(read.get(0));
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return null;
@@ -1221,6 +1221,10 @@ public final class TagRouteHandler {
             logger.debug("Could not read the data type of '{}': {}", path, e.toString());
             return null;
         }
+    }
+
+    static String goodText(QualifiedValue read) {
+        return read == null || !read.getQuality().isGood() || read.getValue() == null ? null : read.getValue().toString();
     }
 
     /**
@@ -1240,17 +1244,45 @@ public final class TagRouteHandler {
                 out.add(mine + " was not kept: the gateway stored " + theirs + " for '" + at + "'");
             }
         }
-        if (sent.get("tags") instanceof JsonArray children && stored.get("tags") instanceof JsonArray now) {
-            for (JsonElement child : children) {
-                String name = nameIn(child);
-                for (JsonElement each : now) {
-                    if (name != null && name.equalsIgnoreCase(nameIn(each))) {
-                        out.addAll(valuesNotKept(child.getAsJsonObject(), each.getAsJsonObject(), at + "/" + name));
+        if (sent.get("parameters") instanceof JsonObject given && stored.get("parameters") instanceof JsonObject held) {
+            for (var entry : given.entrySet()) {
+                // One the definition does not have is left out by the platform, and is not judged.
+                if (entry.getValue() instanceof JsonObject parameter && parameter.get("value") instanceof JsonPrimitive value
+                    && ignoringCase(held, entry.getKey()) instanceof JsonObject kept) {
+                    JsonElement now = kept.get("value");
+                    if (now == null || now.isJsonNull()) {
+                        out.add(value + " was not kept: the gateway stored no value for parameter \"" + entry.getKey()
+                            + "\" of '" + at + "'");
+                    } else if (isOtherNumber(value, now)) {
+                        out.add(value + " was not kept: the gateway stored " + now + " for parameter \"" + entry.getKey()
+                            + "\" of '" + at + "'");
                     }
                 }
             }
         }
+        for (JsonObject child : children(sent)) {
+            JsonObject now = child(stored, nameIn(child));
+            if (now != null) {
+                out.addAll(valuesNotKept(child, now, at + "/" + nameIn(child)));
+            }
+        }
         return out;
+    }
+
+    static List<JsonObject> children(JsonObject tag) {
+        return tag.get("tags") instanceof JsonArray tags ? StreamSupport.stream(tags.spliterator(), false)
+            .filter(JsonObject.class::isInstance).map(JsonElement::getAsJsonObject).toList() : List.of();
+    }
+
+    /** The child of that name, whatever its case, as the platform finds it. */
+    static JsonObject child(JsonObject tag, String name) {
+        return name == null ? null : children(tag).stream().filter(each -> name.equalsIgnoreCase(nameIn(each)))
+            .findFirst().orElse(null);
+    }
+
+    static JsonElement ignoringCase(JsonObject object, String key) {
+        return object.entrySet().stream().filter(each -> each.getKey().equalsIgnoreCase(key))
+            .map(Map.Entry::getValue).findFirst().orElse(null);
     }
 
     /**
@@ -1272,13 +1304,13 @@ public final class TagRouteHandler {
         return stored == null ? List.of() : valuesNotKept(sent, stored, path.getItemName());
     }
 
-    private static String nameIn(JsonElement tag) {
+    static String nameIn(JsonElement tag) {
         return tag instanceof JsonObject object && object.get("name") instanceof JsonPrimitive name
             ? name.getAsString() : null;
     }
 
     /** A number, or text that is one, kept as another number; not one that only lost the digits a Float4 has no room for. */
-    private static boolean isOtherNumber(JsonElement mine, JsonElement theirs) {
+    static boolean isOtherNumber(JsonElement mine, JsonElement theirs) {
         if (!(mine instanceof JsonPrimitive a) || !(theirs instanceof JsonPrimitive b) || a.isBoolean() || !b.isNumber()) {
             return false;
         }
@@ -1290,62 +1322,26 @@ public final class TagRouteHandler {
         }
     }
 
-    /**
-     * The same for tags just created or imported under {@code base}. Read back only when the document gives a tag a
-     * value that not every type holds and names no data type for it: it was sent unjudged.
-     */
-    private static List<String> newValuesNotKept(TagProvider provider, TagPath base, String document) throws Exception {
-        JsonObject root = named(parseObject(document));
-        if (root == null || !holdsUnjudgedValue(root)) {
-            return List.of();
-        }
-        List<String> out = new ArrayList<>();
-        List<JsonElement> tags = new ArrayList<>();
-        if (!root.has("name") && root.get("tags") instanceof JsonArray several) {
-            several.forEach(tags::add);
-        } else {
-            tags.add(root);
-        }
-        for (JsonElement tag : tags) {
-            String name = nameIn(tag);
-            TagPath path = name == null ? null
-                : parse(base.toStringFull() + (base.toStringPartial().isEmpty() ? "" : "/") + name);
-            TagConfigurationModel stored = path == null ? null : fetch(provider, path, true, true);
-            if (stored != null) {
-                out.addAll(valuesNotKept(tag.getAsJsonObject(), parseObject(toJson(stored)), name));
-            }
-        }
-        return out;
-    }
-
-    private static boolean holdsUnjudgedValue(JsonObject typed) {
+    static boolean holdsUnjudgedValue(JsonObject typed) {
         JsonObject tag = named(typed);
-        return !(tag.get("dataType") instanceof JsonPrimitive) && misfit(tag.get("value"), INT1) != null
-            || tag.get("tags") instanceof JsonArray children && StreamSupport.stream(children.spliterator(), false)
-                .anyMatch(each -> each instanceof JsonObject child && holdsUnjudgedValue(child));
+        return isUnjudged(tag) || holdsUntypedParameter(tag)
+            || children(tag).stream().anyMatch(TagRouteHandler::holdsUnjudgedValue);
     }
 
-    /** Whether tags with a colliding name are written over: with any other policy what is there need not be what was sent. */
-    private static boolean overwrites(CollisionPolicy policy) {
-        return policy == CollisionPolicy.Overwrite || policy == CollisionPolicy.MergeOverwrite;
+    /** Whether it holds a value that not every type holds, and names no data type for it. */
+    static boolean isUnjudged(JsonObject tag) {
+        return !(tag.get("dataType") instanceof JsonPrimitive) && misfit(tag.get("value"), INT1) != null;
     }
 
-    /** Add what the gateway did not keep to a create's or an import's answer; the write itself has happened. */
-    private static void checkKept(JsonObject result, TagProvider provider, TagPath base, String document,
-                                  CollisionPolicy policy) {
-        if (!overwrites(policy)) {
-            return;
-        }
-        try {
-            sayNotKept(result, newValuesNotKept(provider, base, document));
-        } catch (Exception e) {
-            logger.warn("Wrote tags under '{}', but reading them back failed", base, e);
-            result.addProperty("warning", "Reading them back afterwards failed: " + rootMessage(e));
-        }
+    /** The platform takes a parameter with a value and no data type for an Integer, whatever the definition says. */
+    private static boolean holdsUntypedParameter(JsonObject tag) {
+        return tag.get("parameters") instanceof JsonObject parameters && parameters.entrySet().stream()
+            .anyMatch(each -> each.getValue() instanceof JsonObject parameter
+                && parameter.get("value") instanceof JsonPrimitive && isUnnamed(parameter.get("dataType")));
     }
 
     /** Answer {@code ok: false} with these sentences among the results, for a write the platform called Good. */
-    private static void sayNotKept(JsonObject result, List<String> lost) {
+    static void sayNotKept(JsonObject result, List<String> lost) {
         if (lost.isEmpty()) {
             return;
         }
@@ -1358,16 +1354,13 @@ public final class TagRouteHandler {
         return rangeProblem(config, true);
     }
 
-    /**
-     * The same for tags about to be made, their children included. What they would inherit is not read, so a value
-     * is judged only where the document names its data type.
-     */
+    /** The same for tags about to be made, their children included, where the document names a value's data type. */
     static String newTagsRangeProblem(String document) {
         JsonObject config = parseObject(document);
         return config == null ? null : newTagsRangeProblem(config);
     }
 
-    private static String newTagsRangeProblem(JsonObject typed) {
+    static String newTagsRangeProblem(JsonObject typed) {
         JsonObject config = named(typed);
         String problem = propertyRangeProblem(config);
         if (problem == null) {
@@ -1381,7 +1374,7 @@ public final class TagRouteHandler {
      * The configuration with its own keys spelled as the platform's, which reads them whatever their case and keeps
      * the last of two that differ only in it.
      */
-    private static JsonObject named(JsonObject typed) {
+    static JsonObject named(JsonObject typed) {
         if (typed == null) {
             return null;
         }
@@ -1466,12 +1459,15 @@ public final class TagRouteHandler {
         String type = isUnnamed(dataType) ? inherited ? "Int4" : null
             // One bound to a UDT parameter is an object, and here nothing could say what it comes to.
             : dataType instanceof JsonPrimitive named ? named.getAsString() : null;
-        // Text for an array as a whole is no number to judge; the text in one is.
-        if (type == null || type.endsWith("Array") && value instanceof JsonPrimitive text && text.isString()) {
-            return null;
-        }
-        Range range = WHOLE_NUMBERS.get(type.replace("Array", ""));
+        Range range = type == null ? null : wholeRange(type, value);
         return range == null ? null : rangeProblem(value, range);
+    }
+
+    /** What a tag of this type holds; {@code null} when it is not a whole number, or the value not one to judge. */
+    static Range wholeRange(String type, JsonElement value) {
+        // Text for an array as a whole is no number to judge; the text in one is.
+        return type.endsWith("Array") && value instanceof JsonPrimitive text && text.isString()
+            ? null : WHOLE_NUMBERS.get(type.replace("Array", ""));
     }
 
     /** Whether the platform keeps the parameter as an Integer, which is 64 bits. */
@@ -1492,7 +1488,7 @@ public final class TagRouteHandler {
         }
     }
 
-    private static boolean isUnnamed(JsonElement dataType) {
+    static boolean isUnnamed(JsonElement dataType) {
         return dataType == null || dataType.isJsonNull();
     }
 
@@ -1507,16 +1503,16 @@ public final class TagRouteHandler {
     }
 
     /** The least and the most a whole-number type holds. */
-    private record Range(BigDecimal min, BigDecimal max) {
+    record Range(BigDecimal min, BigDecimal max) {
         static Range of(long min, long max) {
             return new Range(BigDecimal.valueOf(min), BigDecimal.valueOf(max));
         }
     }
 
-    private static final Range INT1 = Range.of(Byte.MIN_VALUE, Byte.MAX_VALUE);
+    static final Range INT1 = Range.of(Byte.MIN_VALUE, Byte.MAX_VALUE);
     private static final Range INT8 = Range.of(Long.MIN_VALUE, Long.MAX_VALUE);
 
-    private static final Map<String, Range> WHOLE_NUMBERS = Map.of(
+    static final Map<String, Range> WHOLE_NUMBERS = Map.of(
         "Int1", INT1,
         "Int2", Range.of(Short.MIN_VALUE, Short.MAX_VALUE),
         "Int4", Range.of(Integer.MIN_VALUE, Integer.MAX_VALUE),
@@ -1529,7 +1525,7 @@ public final class TagRouteHandler {
         Long.class, INT8);
 
     /** The first number or text in it that is not a whole number in the range, or {@code null}. */
-    private static JsonPrimitive misfit(JsonElement element, Range range) {
+    static JsonPrimitive misfit(JsonElement element, Range range) {
         // Only what gson-2.8.9 has (no asMap, no asList): the gateway's own gson is the one this class runs against.
         if (element instanceof JsonObject object) {
             return firstMisfit(object.entrySet().stream().map(Map.Entry::getValue), range);
@@ -1683,7 +1679,7 @@ public final class TagRouteHandler {
         return HandlerSupport.error(resp, HttpServletResponse.SC_NOT_FOUND, "No tag at '" + path + "'");
     }
 
-    private static String rootMessage(Throwable e) {
+    static String rootMessage(Throwable e) {
         Throwable root = e;
         while (root.getCause() != null && root.getCause() != root) {
             root = root.getCause();
@@ -1722,7 +1718,7 @@ public final class TagRouteHandler {
     }
 
     /** {@code null} when the text does not parse, never an exception. */
-    private static TagPath parse(String text) {
+    static TagPath parse(String text) {
         if (text == null || text.isBlank()) {
             return null;
         }

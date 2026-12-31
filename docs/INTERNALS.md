@@ -227,6 +227,11 @@ then spins; the repeat is what makes a Stop reliable. It stops being sent when t
 - **A tag's bound data type is read from the running tag** (its `DataType` property), which has every parameter filled in,
   also through nested instances. Where that cannot answer, the write is compared with what was stored
   (`TagRouteHandler.valuesNotKept`), since the platform answers Good and stores null.
+- **A new UDT instance's own values are judged by the definition, then by the running tag** (`NewTags`). Before the write the
+  definition's member gives the type, with a binding filled in from the instance's String parameters. That is skipped when
+  the document brings definitions of its own, and does not reach into an instance inside another. After the write the
+  running tag's `DataType` is there at once: the platform stores 3.0E9 in a bound Int4 member and reads 0, so comparing
+  the stored configuration is not enough. Rename answers `Good("folder/new name")`, which is how the renamed tag is found.
 - **Each browser window keeps its own drafts and clears only those** (`workspace/drafts.ts`). A page load is a new window
   with a new id, which is part of the key. The drafts of a window that is gone wait in the Restore bar until a tab holds
   their text or the user discards them. Which windows are open is asked on a BroadcastChannel (it works over plain HTTP,

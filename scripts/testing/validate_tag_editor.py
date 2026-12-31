@@ -615,6 +615,7 @@ def api_checks():
     delete(FP + "/bound1")
     delete(f"{TYPES}/{UDT}_bound")
     bound_member_checks()
+    new_instance_checks()
 
     # ---- export / import round trip
     ex = call("GET", "/api/tags/export?path=" + q(FP + "/sub"))
@@ -793,6 +794,105 @@ def bound_member_checks():
            after.get("value", "absent") is None and ok(r) is False
            and "was not kept: the gateway stored no value for 'eight/v'" in r["text"], [r["text"], after])
     drop_bound("four", "two", "eight", "real")
+
+
+def import_json(base, tags, collision="Abort"):
+    return call("POST", "/api/tags/import", {"basePath": base, "format": "json", "collision": collision,
+                                             "content": json.dumps({"tags": tags})})
+
+
+def new_instance(name, *tags, kind=None, type_id=UDT + "_kind", **more):
+    """A new instance of make_bound's UDT with these values given to its members."""
+    given = {"parameters": {"kind": {"dataType": "String", "value": kind}}} if kind else {}
+    return {"name": name, "tagType": "UdtInstance", "typeId": type_id, **given, **more,
+            "tags": [{"name": tag, "tagType": "AtomicTag", "value": value} for tag, value in tags]}
+
+
+def new_instance_checks():
+    """A new UDT instance whose document gives a member a value its type cannot hold, created and imported."""
+    make_bound()
+    made, big = FP + "/made", 3000000000
+    held = "the range is "
+    int4, int2 = held + "-2147483648 to 2147483647", held + "-32768 to 32767"
+    cases = [(new_instance("made", ("keep", big)), int4), (new_instance("made", ("keep", 4.7)), int4),
+             (new_instance("made", ("keep", str(big))), int4), (new_instance("made", ("v", big)), int4),
+             (new_instance("made", ("v", 40000), kind="Int2"), int2),
+             ({"name": "made", "tagType": "Folder", "tags": [new_instance("one", ("v", 40000), kind="Int2")]}, int2)]
+    seen = []
+    for config, said in cases:
+        for r in (create(FP, config, "Abort"), create(FP, config), import_json(FP, [config]), import_json(FP, [config], "Overwrite")):
+            seen.append([r["status"], r["text"], said in r["text"], exists(made)])
+            if exists(made):
+                delete(made)
+    record("a create and an import of a new UDT instance with a child value its type cannot hold are a 400 naming the range, and make nothing",  # noqa: E501 - one literal, read by check_inventory.py
+           len(seen) == 24 and all(status == 400 and said and not there for status, _, said, there in seen),
+           [each for each in seen if each[0] != 400 or not each[2] or each[3]] or seen[0])
+
+    fits = new_instance("made", ("keep", 2147483647), ("v", big), kind="Int8")
+    seen = []
+    for how in (lambda: create(FP, fits, "Abort"), lambda: import_json(FP, [fits])):
+        r = how()
+        seen.append([ok(r), [v["value"] for v in read_values(made + "/keep", made + "/v")]])
+        delete(made)
+    record("...and values that fit, 3000000000 in the Int8 the instance's parameter gives included, are kept and read as they are",
+           seen == [[True, [2147483647, big]]] * 2, seen)
+
+    # The type is not known before these: the parameter comes through another instance, names no data type, or the
+    # definition is in the same document.
+    nested = {"name": "made", "tagType": "UdtInstance", "typeId": UDT + "_nest", "parameters": {"outer": {"dataType": "String", "value": "Int2"}},
+              "tags": [{"name": "in", "tagType": "UdtInstance", "tags": [{"name": "v", "tagType": "AtomicTag", "value": 40000}]}]}
+    seen = []
+    for config, member in ((nested, "in/v"), (new_instance("made", ("v", big), kind="Double"), "v")):
+        # With Ignore the platform leaves the value out, so the member reads the definition's.
+        for how, reads in ((lambda c: create(FP, c, "Abort"), 0), (lambda c: create(FP, c), 0),
+                           (lambda c: import_json(FP, [c]), 0), (lambda c: import_json(FP, [c], "Ignore"), 5)):
+            r = how(config)
+            seen.append([r["status"], ok(r), " was not kept: " in r["text"] and f"made/{member}'" in r["text"], r["text"],
+                         read_values(f"{made}/{member}")[0]["value"] == reads])
+            delete(made)
+    record("...one whose type is not known before the write is not called a success by a create or an import, with Abort and Ignore too: the member is named, and reads another value",  # noqa: E501 - one literal, read by check_inventory.py
+           len(seen) == 8 and all(each[:3] == [200, False, True] and each[4] for each in seen),
+           [each for each in seen if each[:3] != [200, False, True] or not each[4]] or seen[0])
+
+    seen = []
+    for how in (lambda c: create(FP, c, "Ignore"), lambda c: import_json(FP, [c], "Ignore")):
+        r = how(new_instance("made", ("keep", 7), ("v", 5)))
+        seen.append([ok(r), r["text"], [v["value"] for v in read_values(made + "/keep", made + "/v")]])
+        delete(made)
+    record("...and with Ignore, where the platform leaves out a new instance's own values even when they fit, the one that differs is named",
+           all(each[0] is False and "7 was not kept: the gateway reads 5 for 'made/keep'" in each[1] and "made/v" not in each[1]
+               and each[2] == [5, 5] for each in seen), seen)
+
+    create(FP, new_instance("made"), "Abort")
+    renamed = import_json(FP, [nested], "Rename")
+    fresh = [name for name in names(FP) if name not in ("nested", "made") and exists(f"{FP}/{name}/in/v")]
+    record("...and with Rename the tag that got the new name is the one judged and named",
+           ok(renamed) is False and len(fresh) == 1 and f"'{fresh[0]}/in/v' is Int2" in renamed["text"]
+           and read_values(made + "/v")[0]["value"] == 5, [renamed["text"], fresh])
+    left = import_json(FP, [new_instance("made", ("v", 40000), kind="Double")], "Ignore")
+    record("an import that skips an instance already there does not blame it for the values that were not written",
+           ok(left) is True and read_values(made + "/v")[0]["value"] == 5, [left["text"], read_values(made + "/v")])
+    delete(made, *[f"{FP}/{name}" for name in fresh])
+
+    own = {"name": "_types_", "tagType": "Folder", "tags": [
+        {"name": UDT + "_own", "tagType": "UdtType", "tags": [atomic("wide", "Int8", 5), atomic("four", value=5)]}]}
+    both = import_json(ROOT, [own, {**new_instance(PFX + "own", ("wide", big), ("four", big), type_id=UDT + "_own")}], "Overwrite")
+    wide = read_values(f"{ROOT}{PFX}own/wide")[0]["value"]
+    record("an import that brings the definition with the instance judges each value by it: the one that fits is kept, the other named",
+           ok(both) is False and wide == big and f"'{PFX}own/four'" in both["text"] and "/wide" not in both["text"], [both["text"], wide])
+    delete(f"{ROOT}{PFX}own", f"{TYPES}/{UDT}_own")
+
+    # No data type at all: the platform makes the tag an Int4, and a parameter an Integer.
+    plain = create(FP, {"name": "made", "tagType": "AtomicTag", "value": big}, "Abort")
+    reads = read_values(made)[0]["value"]
+    delete(made)
+    typed = create(FP, new_instance("made", parameters={"kind": {"value": "Int8"}}), "Abort")
+    parameter = (edit(made) or {"local_obj": {}})["local_obj"].get("parameters")
+    delete(made)
+    record("a new tag, and an instance's parameter, given a value without the data type it needs are not called a success either",
+           [ok(plain), reads, ok(typed)] == [False, 0, False] and "'made' is Int4" in plain["text"]
+           and "stored no value for parameter" in typed["text"], [plain["text"], reads, typed["text"], parameter])
+    drop_bound()
 
 
 def xml_roundtrip():
@@ -2288,6 +2388,34 @@ def editor_checks():
     record("...and the corrected value then saves with no conflict",
            bool(ok) and page.locator("[role=dialog]").count() == 0 and not dirty_tab(), [notice(), edit(member)["local_obj"]])
     close_all_tabs()
+
+    # the same for a new instance, which the page makes from a file
+    def import_file(config):
+        path = Path(tempfile.mkdtemp()) / "new.json"
+        path.write_text(json.dumps(config))
+        while page.locator(".workspace-notice-dismiss").count():   # what the last save or import said
+            page.locator(".workspace-notice-dismiss").first.click()
+        with page.expect_file_chooser(timeout=8000) as chooser:
+            ctx(FP, "Import…")
+        chooser.value.set_files(str(path))
+        dialog().wait_for(state="visible", timeout=8000)
+        dialog().locator("button[type=submit]").click()
+        until(lambda: notice(), 8)
+        told = notice()
+        seen = at_each_size(page, lambda: in_view(page.locator(".workspace-notice").first), SCROLL_WHITELIST)
+        if dialog().count():
+            dialog().get_by_role("button", name="Cancel", exact=True).click()
+        return told, seen
+
+    said, seen = import_file(new_instance("made", ("keep", 3000000000)))
+    record("importing a file with a new instance whose member cannot hold its value is refused on the page, naming the range, and makes nothing",
+           "the range is -2147483648 to 2147483647" in said and "Imported" not in said and not exists(FP + "/made"), said)
+    told, looked = import_file(new_instance("made", ("v", 3000000000), kind="Double"))
+    record("...and where the type is not known before the write, the page says which value was not kept and never that it was imported",
+           "3000000000 was not kept" in told and "made/v" in told and "Imported" not in told, told)
+    record("...both messages are shown whole at 1366x640 and 1920x1080 with no page scroll or stray scroll bar",
+           all(not faults and shown for each in (seen, looked) for faults, shown in each.values()), [seen, looked])
+    delete(FP + "/made")
     drop_bound("two")
 
 
