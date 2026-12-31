@@ -666,7 +666,7 @@ final class NewTags {
         }
         boolean isSure = isComparable(sent, kept);
         String said = TagRouteHandler.brief(sent) + " was not kept: '" + at + "' has " + TagRouteHandler.brief(kept);
-        if (before != null && (isText && isItsText || was != null && isSameValue(was, kept) || isAnotherSort(before, stored))) {
+        if (before != null && (isText && isItsText || was != null && (isSameValue(was, kept) || !fits(was, kept, stored)) || isAnotherSort(before, stored))) {
             JsonObject again = new JsonObject();
             again.add("name", stored.get("name"));
             again.add("tagType", stored.get("tagType"));

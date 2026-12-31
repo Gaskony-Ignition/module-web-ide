@@ -74,9 +74,6 @@ final class ValueTypes {
 
     /** Whether the stored value is the sent one in the form that its type has: true for 1, a date's milliseconds for its text. */
     static boolean isConverted(JsonElement sent, JsonElement kept) {
-        if (sent instanceof JsonArray && kept instanceof JsonPrimitive text && text.isString()) {
-            return sent.equals(NewTags.parsed(text.getAsString()));
-        }
         if (!(sent instanceof JsonPrimitive mine) || !(kept instanceof JsonPrimitive theirs)) {
             return false;
         }
