@@ -37,6 +37,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
@@ -324,7 +325,8 @@ class TagRouteHandlerTest {
             .when(provider).getTagConfigsAsync(anyList(), anyBoolean(), anyBoolean());
         doReturn(CompletableFuture.completedFuture(List.of(QualityCode.Good))).when(provider)
             .saveTagConfigsAsync(any(), any(CollisionPolicy.class), any(SecurityContext.class));
-        doReturn(CompletableFuture.completedFuture(List.of(new BasicQualifiedValue(null, QualityCode.Bad_Disabled)))).when(provider)
+        doAnswer(asked -> CompletableFuture.completedFuture(asked.<List<?>>getArgument(0).stream()
+            .map(each -> new BasicQualifiedValue(null, QualityCode.Bad_Disabled)).toList())).when(provider)
             .readAsync(anyList(), any(SecurityContext.class));
         var beforeJson = TagUtilities.stringToJson(before).getAsJsonObject();
         var afterJson = TagUtilities.stringToJson(after).getAsJsonObject();

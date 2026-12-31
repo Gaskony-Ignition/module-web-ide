@@ -373,17 +373,19 @@ final class NewTags {
     }
 
     /**
-     * What a tag just saved has instead of the value it was sent, after another try. {@code before} and {@code sent}: its own
-     * configurations, without those of the tags in it.
+     * What a tag just saved has instead of the value it was sent, after another try; the tags in it are left out.
      */
     static List<String> stayedAfterSave(TagProvider provider, TagPath path, JsonObject before, JsonObject sent, long written)
             throws Exception {
-        NewTags one = new NewTags(provider, path.getParentPath(), List.of(new Tag(path, sent, before)), CollisionPolicy.Overwrite);
+        JsonObject own = sent.deepCopy();
+        own.remove("tags");
+        NewTags one = new NewTags(provider, path.getParentPath(), List.of(new Tag(path, own, before)), CollisionPolicy.Overwrite);
         Found found = one.found(List.of());
         if (one.saveStayed(found, written)) {
             found = one.found(List.of());
         }
         found.lost().clear();
+        found.lost().addAll(one.misread(found.values()));
         one.sayStayed(found);
         return found.lost();
     }
@@ -637,10 +639,14 @@ final class NewTags {
         JsonElement sent = tag.get("value");
         JsonElement kept = stored.get("value");
         JsonElement was = before == null ? null : before.get("value");
+        if (kept == null) {
+            return;
+        }
         String type = text(stored.get("dataType"));
-        // An XML file's Document can be stored as its text.
-        boolean isItsText = isText && "Document".equals(type) && kept instanceof JsonPrimitive && !(asTyped(sent, kept, type) instanceof JsonPrimitive);
-        if (kept == null || sent != null && !isItsText && isSameValue(sent, kept)) {
+        // A Document and its text are two values; an XML file has the text of both.
+        boolean isItsText = "Document".equals(type) && sent != null && (isText
+            ? kept instanceof JsonPrimitive && !(asTyped(sent, kept, type) instanceof JsonPrimitive) : !HandlerSupport.sameJson(sent, kept));
+        if (sent != null && !isItsText && isSameValue(sent, kept)) {
             return;
         }
         if (sent == null) {
@@ -655,7 +661,7 @@ final class NewTags {
         }
         boolean isSure = isComparable(sent, kept);
         String said = TagRouteHandler.brief(sent) + " was not kept: '" + at + "' has " + TagRouteHandler.brief(kept);
-        if (before != null && (isItsText || was != null && isSameValue(was, kept) || isAnotherSort(before, stored))) {
+        if (before != null && (isText && isItsText || was != null && isSameValue(was, kept) || isAnotherSort(before, stored))) {
             JsonObject again = new JsonObject();
             again.add("name", stored.get("name"));
             again.add("tagType", stored.get("tagType"));
@@ -770,7 +776,7 @@ final class NewTags {
         JsonElement sent = tag.get("value");
         JsonElement kept = stored.get("value");
         // With another value stored, or none, valuesNotKept has said so.
-        if (sent != null && kept != null && !kept.isJsonNull() && !(tag.get("dataType") instanceof JsonPrimitive) && !isOther(sent, kept)) {
+        if (sent != null && kept != null && !kept.isJsonNull() && !(isText && isEmptyText(sent)) && !(tag.get("dataType") instanceof JsonPrimitive) && !isOther(sent, kept)) {
             found.values().add(new Value(path, at, sent, kept));
         }
         JsonObject left = new JsonObject();

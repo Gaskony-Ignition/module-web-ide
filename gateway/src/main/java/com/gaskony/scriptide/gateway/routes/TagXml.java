@@ -227,10 +227,6 @@ final class TagXml {
         for (Element property : inside(tag, "Property")) {
             String name = property.getAttribute("name");
             List<Element> tables = inside(property, "Dataset");
-            if (!properties && "value".equals(name) && "null".equals(property.getTextContent())) {
-                // A Document without a value, or a text: the file does not say which.
-                continue;
-            }
             boolean empty = tables.isEmpty() && property.getTextContent().isEmpty();
             if (!properties && !KEPT_AT_ALL.contains(name) && !empty) {
                 continue;

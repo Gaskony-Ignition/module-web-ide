@@ -1610,6 +1610,16 @@ def as_sent_checks():
     record("...and an import of XML, which is not checked before, names the one it did not keep and not the 1 that is true",
            ok(r) is False and stored("x1") is True and "'x2'" in r["text"] and "'x1'" not in r["text"], [r["text"], stored("x1")])
 
+    # A String can hold the text null, which is also how XML has a Document without a value
+    create(TYPES, {"name": name + "_text", "tagType": "UdtType", "tags": [atomic("m", "String", "d")]})
+    create(box, folder("texts", atomic("t", "String", "12"), {"name": "i", "tagType": "UdtInstance", "typeId": name + "_text", "tags": [member("m", "12")]}))
+    given = '<Property name="value">null</Property><Property name="enabled">true</Property>'
+    r = import_xml(box + "/texts", f'''<Tags MinVersion="8.0.0" locale="en_US"><Tag name="t" type="AtomicTag"><Property name="valueSource">memory</Property>
+        <Property name="dataType">String</Property>{given}</Tag><Tag name="i" type="UdtInstance"><Property name="typeId">{name}_text</Property>
+        <Tags><Tag name="m" type="AtomicTag">{given}</Tag></Tags></Tag></Tags>''', "Overwrite")
+    record("the text null in an XML file is stored as that text by an import with Overwrite, for a tag and for an instance's member that had another",
+           ok(r) is True and [stored("texts/t"), stored("texts/i/m")] == ["null", "null"], [r["text"], stored("texts/t"), stored("texts/i/m")])
+
     # A definition's member gets another data type, under the instances' own values
     seen = []
     for how in ("save", "Overwrite", "MergeOverwrite"):
@@ -1640,7 +1650,7 @@ def as_sent_checks():
            [r["text"] for r in seen])
     r = import_json(box, [atomic("named"), {"name": None, "tagType": "AtomicTag"}], "Abort")
     record("...and a tag without a name beside others is said to be left out", ok(r) is False and "without a name" in r["text"] and exists(f"{box}/named"), r["text"])
-    delete(box, *[f"{TYPES}/{name}{end}" for end in ("", "_save", "_Overwrite", "_MergeOverwrite", "_bound")])
+    delete(box, *[f"{TYPES}/{name}{end}" for end in ("", "_text", "_save", "_Overwrite", "_MergeOverwrite", "_bound")])
 
 
 def random_documents():

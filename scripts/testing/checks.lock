@@ -1063,6 +1063,7 @@ validate_tag_editor.py	the roving tabindex: exactly one row is a tab stop
 validate_tag_editor.py	the run reached its end
 validate_tag_editor.py	the tag import file input is named, and the tree is the 'Tag providers' list
 validate_tag_editor.py	the tag moved to the right pane
+validate_tag_editor.py	the text null in an XML file is stored as that text by an import with Overwrite, for a tag and for an instance's member that had another
 validate_tag_editor.py	the theme picker lists every theme in themes.ts (10)
 validate_tag_editor.py	the tree's expansion survived switching views
 validate_tag_editor.py	the {len(expected)} screenshots of the sections that ran were written this run
