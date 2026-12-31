@@ -729,7 +729,8 @@ def t_locked_by_the_parent(page):
     why = f"The parent project does not allow 'edinh/own' to be overridden, so nothing was written. The gateway uses the parent's copy, not the one in {CHILD}"  # noqa: E501
     expect("locked: saving a tab on the project's own copy, locked by the parent since, is refused, says the gateway uses "
            "the parent's copy, and keeps the text",
-           [first.status, toolbar_notice(page), page.locator("[role=dialog]").count(), code.inner_text(),
+           [first.status, " ".join(page.locator(".workspace-notice").all_inner_texts()),
+            page.locator("[role=dialog]").count(), code.inner_text(),
             read_disk(CHILD, "edinh/own"), child_source(page, own)],
            [409, f"Could not save edinh/own: {why}", 0, "x = 'typed'", "x = 'child'", "x = 'parent'"])
     note.wait_for(timeout=15000)

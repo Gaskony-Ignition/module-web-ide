@@ -686,10 +686,13 @@ def locked_by_the_parent(page, csrf):
     description = page.get_by_label("Description")
     description.fill("typed here")
     said = save("settings")
-    record("Locked query: saving the settings of Template's own copy, locked by the parent since, is refused, says the gateway uses the parent's copy, and keeps them",  # noqa: E501 - one literal, read by check_inventory.py
+    typed = description.input_value()
+    page.get_by_role("tab", name="Authoring").click()
+    text = sql_editor(page).inner_text()   # the parent's, had the page merged its copy in
+    record("Locked query: saving the settings of Template's own copy, locked by the parent since, is refused, says the gateway uses the parent's copy, and keeps them and the tab's own SQL",  # noqa: E501 - one literal, read by check_inventory.py
            said == [409, f"Could not save the settings of Mine: {reason}", 0]
-           and description.input_value() == "typed here" and on_gateway() == untouched,
-           [said, description.input_value(), on_gateway()])
+           and typed == "typed here" and text == "SELECT 'child' AS who" and on_gateway() == untouched,
+           [said, typed, text, on_gateway()])
     page.get_by_label("Dismiss message").click()
     set_sql(page, "SELECT 'typed' AS who")
     said = save("content")
