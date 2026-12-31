@@ -6,34 +6,43 @@ import static com.gaskony.scriptide.gateway.routes.TagRouteHandler.nameIn;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
+import com.inductiveautomation.ignition.common.browsing.BrowseFilter;
+import com.inductiveautomation.ignition.common.tags.browsing.NodeDescription;
+import com.inductiveautomation.ignition.common.tags.model.SecurityContext;
 import com.inductiveautomation.ignition.common.tags.model.TagPath;
 import com.inductiveautomation.ignition.common.tags.model.TagProvider;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * An import with the Rename policy. For a folder whose name is taken, the platform's import makes an empty folder with a
- * new name, puts the folder's instances and nested folders in the one that was there, and drops its other tags. So such
- * a folder gets its new name here, in the document, and the import then finds nothing taken. The platform's save does
- * rename a whole folder, but it needs every definition to come before what uses it, and a file promises no order.
+ * A write with the Rename policy. Every tag of the document whose name is taken gets its new name here, in the document,
+ * and the platform then finds nothing taken. Its own renaming cannot be relied on: an import makes an empty folder and
+ * puts what was in it in the old one, can give one new name to two numbered instances, and leaves an instance with the
+ * old definition when the document's own got a new name.
  */
 final class KeepBoth {
 
     private static final Pattern NUMBERED = Pattern.compile("(.*?)(\\d{1,9})");
+    private static final Pattern TYPE_ID = Pattern.compile("^(\\[[^]]*])?(_types_/)?", Pattern.CASE_INSENSITIVE);
 
     private final TagProvider provider;
     private final TagPath base;
-    /** How many tags of the document want each name, and which of the names have been seen. */
-    private final Map<String, Integer> wanted = new HashMap<>();
+    /** The names on the gateway, by folder; those the document wants or was given; and those it has used. */
+    private final Map<String, Set<String>> taken = new HashMap<>();
+    private final Set<String> wanted = new HashSet<>();
     private final Set<String> seen = new HashSet<>();
-    /** The folders of UDT definitions given a new name: a type ID under the first is one under the second. */
+    /** For a name found taken, the last one after it that is too, so many numbered tags do not each count them all. */
+    private final Map<String, String> after = new HashMap<>();
+    /** The document's definitions that got a new path under {@code _types_}, in lower case, and that path. */
     private final Map<String, String> definitions = new HashMap<>();
 
     KeepBoth(TagProvider provider, TagPath base) {
@@ -41,19 +50,39 @@ final class KeepBoth {
         this.base = base;
     }
 
-    /** Give every folder of the document whose name is taken a free one, in place, and a tag that is in it twice. */
-    void rename(JsonObject document) throws Exception {
+    /** Give every tag of the document whose name is taken a free one, in place; whether anything changed. */
+    boolean rename(JsonObject document) throws Exception {
         List<NewTags.Top> tops = NewTags.tops(base, document);
-        tops.forEach(top -> reserve(top.parent(), nameIn(top.json())));
+        tops.forEach(top -> reserve(top.parent(), nameOf(top.json())));
+        boolean changed = false;
         for (NewTags.Top top : tops) {
-            boolean folder = "Folder".equalsIgnoreCase(NewTags.text(ignoringCase(top.json(), "tagType")));
-            String name = newName(top.parent(), nameIn(top.json()), folder, false);
-            if (name != null) {
-                set(top.json(), "name", name);
+            String name = nameOf(top.json());
+            String free = newName(top.parent(), name);
+            if (free != null) {
+                List<String> inside = new ArrayList<>();
+                definitionsIn(top.json(), "", inside);
+                moved(top.parent(), name, free, inside);
+                set(top.json(), "name", free);
+                changed = true;
             }
         }
         if (!definitions.isEmpty()) {
             tops.forEach(top -> followDefinitions(top.json()));
+        }
+        return changed;
+    }
+
+    private static String nameOf(JsonObject tag) {
+        return nameIn(TagRouteHandler.named(tag));
+    }
+
+    /** The paths of the definitions in this tag, from it on: "" for itself, "/a/b" for one in a folder. */
+    private static void definitionsIn(JsonObject typed, String at, List<String> out) {
+        JsonObject tag = TagRouteHandler.named(typed);
+        if ("UdtType".equalsIgnoreCase(NewTags.text(tag.get("tagType")))) {
+            out.add(at);
+        } else {
+            TagRouteHandler.children(tag).forEach(each -> definitionsIn(each, at + "/" + nameOf(each), out));
         }
     }
 
@@ -76,57 +105,67 @@ final class KeepBoth {
 
     void reserve(TagPath parent, String name) {
         if (name != null) {
-            wanted.merge(key(parent, name), 1, Integer::sum);
+            wanted.add(key(parent, name));
         }
     }
 
     /**
-     * The name to give a tag of the document that goes under {@code parent}; {@code null} to leave its own. The platform
-     * renames a tag that is no folder well enough ({@code all} asks for those too), but of two with one name in the
-     * document it drops the second. Two folders with one name it merges.
+     * The name to give a tag of the document that goes under {@code parent}; {@code null} to leave its own. The second
+     * of two with one name gets one as well.
      */
-    String newName(TagPath parent, String name, boolean folder, boolean all) throws Exception {
-        if (name == null) {
+    String newName(TagPath parent, String name) throws Exception {
+        if (name == null || seen.add(key(parent, name)) && !isTaken(parent, name)) {
             return null;
         }
-        boolean again = !seen.add(key(parent, name));
-        boolean ours = folder || all || wanted.getOrDefault(key(parent, name), 0) > 1;
-        if (!ours || !(again && !folder || isTaken(parent, name))) {
-            return null;
+        List<String> tried = new ArrayList<>();
+        String free = next(name);
+        while (wanted.contains(key(parent, free)) || isTaken(parent, free)) {
+            tried.add(key(parent, free));
+            free = next(after.getOrDefault(key(parent, free), free));
         }
-        String free = name;
-        do {
-            free = next(free);
-        } while (wanted.containsKey(key(parent, free)) || isTaken(parent, free));
+        String last = free;
+        tried.forEach(each -> after.put(each, last));
+        after.put(key(parent, free), free);
         reserve(parent, free);
+        return free;
+    }
+
+    /** Keep the new paths of the definitions in a tag that got a new name. */
+    void moved(TagPath parent, String name, String free, List<String> inside) {
         String under = parent.toStringPartial();
         if (under.toLowerCase(Locale.ROOT).startsWith(NewTags.TYPES)) {
             String in = under.substring(NewTags.TYPES.length()).replaceFirst("^/", "");
             String prefix = in.isEmpty() ? "" : in + "/";
-            definitions.put(prefix + name + "/", prefix + free + "/");
+            inside.forEach(each -> definitions.putIfAbsent((prefix + name + each).toLowerCase(Locale.ROOT), prefix + free + each));
         }
-        return free;
     }
 
-    /** What a type ID becomes when the document's definition it names is in a folder with a new name, or {@code null}. */
+    /** What a type ID becomes when the document's definition it names has a new path, or {@code null}. */
     String movedType(String typeId) {
         if (typeId == null) {
             return null;
         }
-        Matcher lead = Pattern.compile("^(\\[[^]]*])?(_types_/)?", Pattern.CASE_INSENSITIVE).matcher(typeId);
+        Matcher lead = TYPE_ID.matcher(typeId);
         String front = lead.find() ? lead.group() : "";
-        String type = typeId.substring(front.length());
-        for (Map.Entry<String, String> each : definitions.entrySet()) {
-            String from = each.getKey();
-            if (type.regionMatches(true, 0, from, 0, from.length())) {
-                return front + each.getValue() + type.substring(from.length());
-            }
-        }
-        return null;
+        String now = definitions.get(typeId.substring(front.length()).toLowerCase(Locale.ROOT));
+        return now == null ? null : front + now;
     }
 
     private boolean isTaken(TagPath parent, String name) throws Exception {
-        return NewTags.isThere(provider, NewTags.childPath(parent, name));
+        String folder = parent.toStringFull().toLowerCase(Locale.ROOT);
+        Set<String> names = taken.get(folder);
+        if (names == null) {
+            names = new HashSet<>();
+            var results = provider.browseAsync(parent, BrowseFilter.NONE, SecurityContext.systemContext())
+                .get(TagRouteHandler.TIMEOUT_SECONDS, TimeUnit.SECONDS);
+            if (results != null && results.getResults() != null) {
+                for (NodeDescription node : results.getResults()) {
+                    names.add(node.getName().toLowerCase(Locale.ROOT));
+                }
+            }
+            taken.put(folder, names);
+        }
+        return names.contains(name.toLowerCase(Locale.ROOT));
     }
 
     private static String key(TagPath parent, String name) {
@@ -136,6 +175,12 @@ final class KeepBoth {
     /** As the platform counts: Area, Area 1, Area 2. */
     static String next(String name) {
         Matcher numbered = NUMBERED.matcher(name);
-        return numbered.matches() ? numbered.group(1) + (Long.parseLong(numbered.group(2)) + 1) : name + " 1";
+        return numbered.matches()
+            ? numbered.group(1) + padded(Long.parseLong(numbered.group(2)) + 1, numbered.group(2).length()) : name + " 1";
+    }
+
+    private static String padded(long number, int width) {
+        String digits = Long.toString(number);
+        return "0".repeat(Math.max(0, width - digits.length())) + digits;
     }
 }

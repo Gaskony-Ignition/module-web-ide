@@ -45,6 +45,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 from gateway_session import CONFIG, GATEWAY_URL, assert_authenticated, login  # noqa: E402
 from scroll_audit import JS_SCROLL_AUDIT, at_each_size, in_view  # noqa: E402
+from tag_documents import CHOICES, Rounds  # noqa: E402
 from playwright.sync_api import sync_playwright  # noqa: E402
 
 SPA = CONFIG.get("spa_path", "/data/scriptide/").rstrip("/")
@@ -620,6 +621,10 @@ def api_checks():
     exact_number_checks()
     skip_checks()
     stop_checks()
+    null_checks()
+    new_name_checks()
+    whole_truth_checks()
+    random_documents()
 
     # ---- export / import round trip
     ex = call("GET", "/api/tags/export?path=" + q(FP + "/sub"))
@@ -913,10 +918,12 @@ def folder(name, *tags):
     return {"name": name, "tagType": "Folder", "tags": list(tags)}
 
 
-def tree(path):
-    """What is under a path, read back from the gateway: {name: value, or the same for a tag with tags in it}."""
+def tree(path, own=False):
+    """What is under a path, read back from the gateway: {name: value, or the same for a tag with tags in it}. `own`:
+    without the members of an instance that have nothing of their own."""
     def of(tag):
-        return {t["name"]: of(t) if "tags" in t or t["tagType"] == "Folder" else t.get("value") for t in tag.get("tags", [])}
+        return {t["name"]: of(t) if "tags" in t or t["tagType"] == "Folder" else t.get("value") for t in tag.get("tags", [])
+                if not (own and tag["tagType"] == "UdtInstance" and len(t) == 2)}
     r = call("GET", "/api/tags/export?path=" + q(path))
     return of(json.loads(r["json"]["json"])) if r["status"] == 200 else None
 
@@ -1279,6 +1286,229 @@ def stop_checks():
            ok(r) is False and f"'_types_/{group}/K' was there already and was not imported" in r["json"]["results"]
            and "Bad_Unsupported" in r["text"] and "everything else" not in r["text"], r["text"])
     gone(group, lone, top)
+
+
+def null_checks():
+    """An explicit null is an override: without it a member has its definition's value again."""
+    name = UDT + "_null"
+    create(TYPES, {"name": name, "tagType": "UdtType", "tags": [
+        atomic("m", value=5, documentation="ours", engUnit="kW"), atomic("s", "String", "abc"), atomic("big", "Int8", 5)]})
+    document = {"a": None, "b": 1, "c": {"d": [None]}}
+
+    def instance(at, **more):
+        return {"name": at, "tagType": "UdtInstance", "typeId": name, "tags": [
+            {"name": "m", "tagType": "AtomicTag", "value": None, "documentation": None, "engUnit": None},
+            {"name": "s", "tagType": "AtomicTag", "value": None}, {"name": "big", "tagType": "AtomicTag", "value": 9007199254740993}], **more}
+
+    def held(at):
+        m = edit(f"{FP}/{at}/n/m")["local_obj"]
+        return [m.get("value", "none"), m.get("documentation", "none"), m.get("engUnit", "none"),
+                *[each["value"] for each in read_values(f"{FP}/{at}/n/m", f"{FP}/{at}/n/s")], edit(f"{FP}/{at}/doc")["local_obj"].get("value")]
+
+    kept = [None, None, None, None, None, document]
+    file = lambda at: folder(at, instance("n"), {**atomic("doc", "Document"), "value": document})  # noqa: E731
+    seen = []
+    for choice in ("Abort", "Overwrite", "Rename", "MergeOverwrite"):
+        at = "null" + choice
+        for how, r in (("import", import_json(FP, [file(at)], choice)), ("create", create(FP, file(at + "c"), choice))):
+            seen.append([ok(r) is True and held(at + "c" * (how == "create")) == kept, choice, how, r["text"], held(at + "c" * (how == "create"))])
+    # Taken: the file is written again with the new name.
+    r = import_json(FP, [file("nullRename")], "Rename")
+    seen.append([ok(r) is True and held("nullRename 1") == kept, "Rename, taken", r["text"], held("nullRename 1")])
+    record("an explicit null in a member's value and settings and in a Document is kept by an import and a create with every choice that writes it, beside a large number too",  # noqa: E501 - one literal, read by check_inventory.py
+           len(seen) == 9 and all(each[0] for each in seen), [each for each in seen if not each[0]] or seen[0])
+    r = import_json(FP, [instance("nullSkip")], "Ignore")
+    reads = [v["value"] for v in read_values(FP + "/nullSkip/m", FP + "/nullSkip/s")]
+    record("...and with Ignore, which leaves it out, it is named",
+           reads == [5, "abc"] and ok(r) is False and all(f"null was not kept: the gateway reads {has} for 'nullSkip/{tag}'" in each
+                                                         for tag, has, each in (("m", 5, "".join(r["json"]["results"])), ("s", '"abc"', "".join(r["json"]["results"]))))
+           and "documentation" in r["text"] and "engUnit" in r["text"], [reads, r["text"]])
+
+    out = call("GET", "/api/tags/export?path=" + q(FP + "/nullAbort"))["json"]["json"]
+    back = import_json(FP, [{**json.loads(out), "name": "nullBack"}])
+    record("the JSON export writes every null, and importing it gives the same",
+           ok(back) is True and held("nullBack") == kept and '"documentation": null' in out and '"a": null' in out, [back["text"], held("nullBack"), out])
+    at = FP + "/nullAbort/n"
+    seen = []
+    for path in (at + "/m", at):
+        now = edit(path)
+        r = save(path, {**now["local_obj"], "enabled": False}, now["signature"])
+        seen.append([ok(r), "signature" in r["json"], held("nullAbort") == kept, edit(path)["local_obj"].get("enabled"), r["text"]])
+    record("a save of a member with a null, and of its instance, for another setting keeps every null", all(each[:4] == [True, True, True, False] for each in seen), seen)
+    create(TYPES, {"name": name + "2", "tagType": "UdtType", "tags": [atomic("list", "Int4Array", [5])]})
+    r = create(FP, {"name": "holes", "tagType": "UdtInstance", "typeId": name + "2", "tags": [{"name": "list", "tagType": "AtomicTag", "value": [1, None]}]})
+    stored = edit(FP + "/holes/list")["local_obj"].get("value")
+    record("a null in a member's list of whole numbers, which the gateway stores as 0, is named", stored == [1, 0] and ok(r) is False and "without the null" in r["text"],
+           [stored, r["text"]])
+    delete(*[f"{FP}/null{choice}{more}" for choice in ("Abort", "Overwrite", "Rename", "MergeOverwrite") for more in ("", "c")],
+           FP + "/nullRename 1", FP + "/nullSkip", FP + "/nullBack", FP + "/holes", f"{TYPES}/{name}", f"{TYPES}/{name}2")
+
+
+def new_name_checks():
+    """Keep both with numbered names, one definition, and other imports at the same time."""
+    name, box = UDT + "_names", FP + "/names"
+    create(TYPES, {"name": name, "tagType": "UdtType", "parameters": {"p": {"dataType": "String", "value": "x"}}, "tags": [atomic("m", value=5)]})
+
+    def motor(at, value):
+        return {"name": at, "tagType": "UdtInstance", "typeId": name, "tags": [{"name": "m", "tagType": "AtomicTag", "value": value}]}
+
+    motors = [f"Motor{n}" for n in range(1, 11)]
+    seen = []
+    for n in range(5):
+        create(FP, folder(f"names{n}", *[motor(at, 1) for at in motors]))
+        r = import_json(box + str(n), [motor(at, 101 + i) for i, at in enumerate(motors)], "Rename")
+        now = tree(box + str(n))
+        seen.append([ok(r) is True and now == {**{at: {"m": 1} for at in motors}, **{f"Motor{n}": {"m": 90 + n} for n in range(11, 21)}},
+                     r["text"], now])
+        delete(box + str(n))
+    record("ten numbered instances whose names are taken are all made with Rename, each with its own value, five times over",
+           all(each[0] for each in seen), [each for each in seen if not each[0]] or seen[0])
+    create(FP, folder("names", motor("Motor1", 1), atomic("Pump", value=1)))
+    r = import_json(box, [motor("Motor1", 100), motor("Motor2", 200), atomic("Pump", value=3), atomic("Pump 1", value=4)], "Rename")
+    record("...and where only some are taken every tag is made and nothing is said to be lost",
+           ok(r) is True and tree(box) == {"Motor1": {"m": 1}, "Pump": 1, "Motor3": {"m": 100}, "Motor2": {"m": 200}, "Pump 2": 3, "Pump 1": 4},
+           [r["text"], tree(box)])
+    delete(box)
+
+    one, group = PFX + "own_a", PFX + "own_g"
+    seen = []
+    for letter, how in (("j", "json"), ("x", "xml")):
+        lone, both, use = f"{one}{letter}", f"{group}{letter}", f"{PFX}use_{letter}"
+        file = [folder("_types_", folder(both, {"name": "K", "tagType": "UdtType", "tags": [atomic("m", value=60)]}),
+                       {"name": lone, "tagType": "UdtType", "tags": [atomic("m", value=50)]}),
+                folder(use, {"name": "i", "tagType": "UdtInstance", "typeId": lone}, {"name": "j", "tagType": "UdtInstance", "typeId": f"[default]_types_/{both}/K"},
+                       {"name": "other", "tagType": "UdtInstance", "typeId": f"{both}/Other"})]
+        there = [folder("_types_", folder(both, *[{"name": at, "tagType": "UdtType", "tags": [atomic("m", value=6)]} for at in ("K", "Other")]),
+                        {"name": lone, "tagType": "UdtType", "tags": [atomic("m", value=5)]})]
+        if how == "xml":
+            # Exported while the gateway has the file's own; `Other` is there for the instance only.
+            import_json(ROOT, [*there, *file], "Overwrite")
+            import_json(ROOT, file, "Overwrite")
+            delete(f"{TYPES}/{both}/Other")
+            content = xml_of(f"{TYPES}/{both}", f"{TYPES}/{lone}", ROOT + use)
+            delete(ROOT + use, f"{TYPES}/{both}", f"{TYPES}/{lone}")
+        import_json(ROOT, there, "Overwrite")
+        r = import_json(ROOT, file, "Rename") if how == "json" else import_xml(ROOT, content, "Rename")
+        seen.append([ok(r), [(edit(f"{ROOT}{use}/{at}") or {"local_obj": {}})["local_obj"].get("typeId", "").replace("[default]_types_/", "") for at in ("i", "j", "other")]
+                     == [f"{lone} 1", f"{both} 1/K", f"{both}/Other"],
+                     [v["value"] for v in read_values(*[f"{ROOT}{use}/{at}/m" for at in ("i", "j", "other")])], r["text"]])
+        delete(ROOT + use, *[f"{TYPES}/{at}" for at in (both, both + " 1", lone, lone + " 1")])
+    record("with Rename a taken definition gets a new name too, and the file's instances go by the file's own; one it does not have stays the gateway's",
+           all(each[:3] == [True, True, [50, 60, 6]] for each in seen), seen)
+
+    create(FP, folder("names", folder("Area", atomic("a", value=1))))
+    file = [folder("Area", atomic("a", value=100), motor("one", 600), folder("sub", atomic("d", value=7)))]
+    body = {"basePath": box, "format": "json", "collision": "Rename", "content": json.dumps({"tags": file})}
+    answers = C.page.evaluate("""async ([url, body, csrf]) => Promise.all([1, 2, 3, 4].map(() => fetch(url, {method: 'POST', credentials: 'include',
+        headers: {'Content-Type': 'application/json', 'X-CSRF-Token': csrf}, body: JSON.stringify(body)}).then((r) => r.json())))""",
+                              [SPA + "/api/tags/import", body, C.csrf])
+    whole = {"a": 100, "one": {"m": 600}, "sub": {"d": 7}}
+    record("four imports of one file at the same time, with Rename, each make a whole folder of their own",
+           [each.get("ok") for each in answers] == [True] * 4 and tree(box) == {"Area": {"a": 1}, **{f"Area {n}": whole for n in range(1, 5)}},
+           [answers, tree(box)])
+    delete(box, f"{TYPES}/{name}")
+
+
+def whole_truth_checks():
+    """What the platform answers Good for, and does otherwise."""
+    name, box = UDT + "_truth", FP + "/truth"
+    create(TYPES, {"name": name, "tagType": "UdtType", "tags": [atomic("m", value=5), atomic("d", "Document"), atomic("n", "Int8", 9007199254740992),
+                                                               {**atomic("t", "DataSet"), "value": {"columns": [{"name": "a", "type": "java.lang.Integer"}], "rows": [[1], [2]]}}]})
+    member = lambda tag, **given: {"name": tag, "tagType": "AtomicTag", **given}  # noqa: E731
+    made = lambda at, *tags, **more: {"name": at, "tagType": "UdtInstance", "typeId": name, "tags": list(tags), **more}  # noqa: E731
+
+    create(FP, folder("truth", folder("sub", atomic("old", value=1)), made("i", member("m", value=6)), atomic("plain", value=1)))
+    r = import_json(box, [atomic("sub", value=4), atomic("i", value=4), folder("plain")], "MergeOverwrite")
+    record("an import with MergeOverwrite of one kind of tag over another, which the gateway leaves as it is, names each and is not called a success",
+           ok(r) is False and tree(box, own=True) == {"sub": {"old": 1}, "i": {"m": 6}, "plain": 1}
+           and all(f"'{at}' was not made: what is there is {kind}" in r["text"] for at, kind in (("sub", "a folder"), ("i", "a UDT instance"), ("plain", "a tag"))),
+           [r["text"], tree(box)])
+    nested = [[9007199254740993, 1], [1, 2]]
+    r = import_json(box, [made("list", member("d", value=nested))])
+    record("a large whole number in a list in a list, which only a Document holds, stays a number",
+           ok(r) is True and edit(box + "/list/d")["local_obj"].get("value") == nested, [r["text"], edit(box + "/list/d")["local_obj"]])
+    seen = []
+    for choice in ("Abort", "Overwrite", "Ignore", "MergeOverwrite"):
+        r = import_json(box, [folder("twice" + choice, atomic("x", value=1), atomic("X", value=2))], choice)
+        seen.append([ok(r) is False and f"'twice{choice}/X' is in the file twice" in r["text"], r["text"], tree(f"{box}/twice{choice}")])
+    record("a tag that is in a folder of the file twice is named, with every choice but Rename, which keeps the first",
+           all(each[0] for each in seen) and ok(import_json(box, [folder("twiceRename", atomic("x", value=1), atomic("x", value=2))], "Rename")) is False, seen)
+
+    # An Overwrite keeps the old value when only one of the two tags says "enabled": true.
+    seen = []
+    for n, (there, sent) in enumerate((({}, {"enabled": True}), ({"enabled": True}, {}))):
+        for how in ("import", "create", "save"):
+            for path, first, second in ((f"on{n}{how}", atomic(f"on{n}{how}", value=1, **there), atomic(f"on{n}{how}", "String", "new", **sent)),
+                                        (f"in{n}{how}/m", made(f"in{n}{how}", member("m", value=6, **there)), made(f"in{n}{how}", member("m", value=7, **sent)))):
+                create(box, first)
+                if how == "save":
+                    now = edit(f"{box}/{path}")
+                    one = {key: each for key, each in now["local_obj"].items() if key != "enabled"}
+                    r = save(f"{box}/{path}", {**one, **(second if "/" not in path else second["tags"][0])}, now["signature"])
+                else:
+                    r = import_json(box, [second], "Overwrite") if how == "import" else create(box, second)
+                has = edit(f"{box}/{path}")["local_obj"].get("value")
+                seen.append([ok(r) is True and has == (7 if "/" in path else "new"), path, has, r["text"]])
+    record("a new value that comes with, or without, an explicit enabled: true is stored by an import with Overwrite, a create and a save",
+           len(seen) == 12 and all(each[0] for each in seen), [each for each in seen if not each[0]] or seen[0])
+
+    other = {"name": name + "2", "tagType": "UdtType", "tags": [atomic("m", "Boolean", True)]}
+    create(TYPES, other)
+    create(box, made("moves", member("m", value=9, documentation="mine")))
+    r = import_json(box, [{**made("moves"), "typeId": name + "2"}], "MergeOverwrite")
+    record("a merge that gives an instance another definition says that its members' own values are not kept",
+           edit(box + "/moves")["local_obj"]["typeId"] == name + "2" and ok(r) is False and "'moves' goes by another definition now" in r["text"], r["text"])
+
+    # Ignore: a definition that is there gets the file's new members, and their overrides are left out.
+    create(TYPES, {"name": name + "3", "tagType": "UdtType", "tags": [atomic("x")]})
+    r = import_json(TYPES, [{"name": name + "3", "tagType": "UdtType", "tags": [atomic("x"), made("in", member("m", value=9))]}], "Ignore")
+    record("...and one with Ignore that adds a member to a definition names what that member was given and did not get",
+           ok(r) is False and edit(f"{TYPES}/{name}3/in/m")["local_obj"].get("value") is None and f"9 was not kept: the gateway reads 5 for '{name}3/in/m'" in r["text"], r["text"])
+    r = import_json(box, [made("digit", member("n", value=9007199254740993))], "Ignore")
+    record("...and a whole number that differs from the definition's in its last digit is named by an import with Ignore",
+           ok(r) is False and "9007199254740993 was not kept: the gateway reads 9007199254740992 for 'digit/n'" in r["text"], r["text"])
+
+    table = {"columns": [{"name": "a", "type": "java.lang.Integer"}], "rows": [[1], [2]]}
+    create(FP, folder("source", made("tabled", member("t", value=table), member("m", value=1234567)), made("null", member("m", value=30000))))
+    xml = [xml_of(f"{FP}/source/{at}") for at in ("tabled", "null")]
+    r = import_xml(box, xml[0], "Ignore")
+    record("an import of XML with Ignore does not name a table that is the definition's, and does name a large number, which such a file writes with commas",
+           "1,234,567" in xml[0] and ok(r) is False and "tabled/t" not in r["text"] and "'tabled/m'" in r["text"], [r["text"], xml[0]])
+    seen = [import_xml(box, xml[0].replace("tabled", "commas")), import_xml(box, xml[1].replace(">30,000<", ">3,000,000,000<").replace('"null"', '"nulled"'))]
+    record("...and one with Abort takes that number as it is, and does not say that everything was made where a value became none",
+           ok(seen[0]) is True and edit(box + "/commas/m")["local_obj"].get("value") == 1234567
+           and edit(box + "/nulled/m")["local_obj"].get("value") is None and ok(seen[1]) is False and "stored no value for 'nulled/m'" in seen[1]["text"],
+           [each["text"] for each in seen])
+    delete(box, FP + "/source", *[f"{TYPES}/{name}{n}" for n in ("", "2", "3")])
+
+    # The platform's import takes a folder without a tag for one of definitions.
+    root, seen = PFX + "bare", []
+    empty = folder(root, folder("in", folder("deep")), folder("beside"))
+    create(FP, folder("source", empty))
+    xml = xml_of(f"{FP}/source/{root}")
+    for how in (lambda: import_json(ROOT, [empty]), lambda: import_xml(ROOT, xml), lambda: import_json(ROOT, [empty], "Rename")):
+        r = how()
+        seen.append([ok(r), tree(ROOT + root), tree(f"{ROOT}{root} 1"), exists(f"{TYPES}/{root}"), r["text"]])
+    beside = import_json(FP + "/source", [folder("bare", folder("in")), atomic("tag", value=3)])
+    under = tree(FP + "/source")
+    delete(ROOT + root, f"{ROOT}{root} 1", FP + "/source")
+    bare = {"in": {"deep": {}}, "beside": {}}
+    record("a folder without a tag in it that is imported into the provider itself is made there, not among the definitions, from JSON and from XML",
+           [each[:4] for each in seen] == [[True, bare, None, False], [True, bare, None, False], [True, bare, bare, False]], seen)
+    record("...and into another folder it is made as well, with what is beside it in the file",
+           ok(beside) is True and under.get("bare") == {"in": {}} and under.get("tag") == 3, [beside["text"], under])
+
+
+def random_documents():
+    """Files made up from fixed seeds, on a gateway that has part of them; see tag_documents.py."""
+    rounds, wrong = Rounds(sys.modules[__name__]), []
+    for seed in range(1, 25):
+        for choice in CHOICES:
+            problem = rounds.run(seed, choice)
+            if problem:
+                wrong.append([seed, choice, *problem])
+    record("24 made-up files, each imported with all five choices onto a gateway that has part of it: what is stored is what the choice promises, or the answer says what is not",  # noqa: E501 - one literal, read by check_inventory.py
+           not wrong, [len(wrong), wrong[:2]])
 
 
 def xml_roundtrip():
@@ -1838,7 +2068,7 @@ def tree_checks():
            == ["Abort", "Overwrite", "Rename", "Ignore", "MergeOverwrite"]
            and pg().locator("#tag-dialog-choice option").all_inner_texts()
            == ["Stop at each tag that exists, and make the rest", "Replace the existing tag", "Keep both (the new tag gets a new name)",
-               "Skip tags that already exist", "Merge into the existing tag (the imported values win)"])
+               "Skip tags that exist, and add what they do not have", "Merge into the existing tag (the imported values win)"])
     dialog().locator("button[type=submit]").click()
     record("Import (file chooser) creates the tag under the chosen folder", until(lambda: exists(FP + "/sub/n_imported"), 8) is True)
     with page.expect_file_chooser(timeout=8000) as fc2:
@@ -2866,6 +3096,49 @@ def editor_checks():
            all(not faults and shown for each in (seen, looked) for faults, shown in each.values()), [seen, looked])
     delete(FP + "/skipped")
     drop_bound("two")
+
+    # Keep both, for ten numbered instances that are there; one has a null where its definition has 5
+    name = UDT + "_page"
+    create(TYPES, {"name": name, "tagType": "UdtType", "tags": [atomic("m", value=5, documentation="ours")]})
+
+    def motors(first, last=0):
+        return [{"name": f"Motor{n}", "tagType": "UdtInstance", "typeId": name,
+                 "tags": [{"name": "m", "tagType": "AtomicTag", "value": last if n == 10 else first + n}]} for n in range(1, 11)]
+
+    create(FP, folder("motors", *motors(0)))
+    page.get_by_role("button", name="Refresh", exact=True).click()
+    expand(FP)
+    until(lambda: row(FP + "/motors").count() == 1, 6)
+    told, _ = import_file({"tags": motors(100, None)}, "Rename", into=FP + "/motors")
+    reads = [v["value"] for v in read_values(*[f"{FP}/motors/Motor{n}/m" for n in range(1, 21)])]
+    record("Keep both on the page, for ten numbered instances that are there, makes ten more, each with its own value and one with none",
+           told.startswith("Imported new.json") and reads == [*range(1, 10), 0, *range(101, 110), None], [told, reads])
+
+    # A save beside a null, and one of a value together with an explicit enabled: true
+    member = FP + "/motors/Motor20/m"
+    page.get_by_role("button", name="Refresh", exact=True).click()
+    expand(FP + "/motors")
+    expand(FP + "/motors/Motor20")
+    open_tag(member)
+    field("Documentation", "Metadata").fill("typed beside a null")
+    page.locator(".workspace-save").click()
+    done = wait_saved(member, lambda e: e["local_obj"].get("documentation") == "typed beside a null")
+    record("a Documentation typed and saved on the page leaves the tag's null, where its definition has 5",
+           bool(done) and edit(member)["local_obj"].get("value", "none") is None and read_values(member)[0]["value"] is None, [notice(), edit(member)["local_obj"]])
+    until(lambda: not dirty_tab(), 6)
+    json_tab()
+    set_json(json.dumps({**json.loads(json_buffer()), "value": 77, "enabled": True}, indent=2))
+    page.locator(".workspace-save").click()
+    done = wait_saved(member, lambda e: e["local_obj"].get("enabled") is True)
+    set_json(json.dumps({key: each for key, each in {**json.loads(json_buffer()), "value": 78}.items() if key != "enabled"}, indent=2))
+    first = edit(member)["local_obj"].get("value")
+    page.locator(".workspace-save").click()
+    wait_saved(member, lambda e: "enabled" not in e["local_obj"])
+    record("a value saved on the page together with enabled: true, and one with it taken out, are both stored",
+           [first, edit(member)["local_obj"].get("value")] == [77, 78] and not dirty_tab() and page.locator("[role=dialog]").count() == 0,
+           [first, notice(), edit(member)["local_obj"]])
+    close_all_tabs()
+    delete(FP + "/motors", f"{TYPES}/{name}")
 
     # a whole number no double holds, in an instance's member
     big = 9007199254740993

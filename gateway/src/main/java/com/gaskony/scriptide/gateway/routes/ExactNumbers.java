@@ -47,12 +47,13 @@ final class ExactNumbers {
         return tag;
     }
 
+    /** For a list its own numbers: only a Document has a list in a list, and that keeps every digit and the kind. */
     private static JsonElement text(JsonElement value) {
         if (value instanceof JsonArray array) {
             JsonArray out = new JsonArray();
             boolean same = true;
             for (JsonElement each : array) {
-                JsonElement text = text(each);
+                JsonElement text = each instanceof JsonArray ? each : text(each);
                 same &= text == each;
                 out.add(text);
             }
@@ -77,6 +78,12 @@ final class ExactNumbers {
             return false;
         }
         return new BigDecimal(primitive.getAsString().strip()).toBigInteger().abs().compareTo(DOUBLE) > 0;
+    }
+
+    /** Whether text that is a number and a number say the same. */
+    static boolean isSameNumber(JsonElement mine, JsonElement theirs) {
+        return mine instanceof JsonPrimitive a && theirs instanceof JsonPrimitive b && a.isString() && b.isNumber()
+            && TagRouteHandler.misfit(a, TagRouteHandler.INT8) == null && !isOther(a, b);
     }
 
     /**

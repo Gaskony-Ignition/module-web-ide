@@ -103,7 +103,7 @@ const COLLISION_LABELS: Record<TagCollision, string> = {
   Abort: 'Stop at each tag that exists, and make the rest',
   Overwrite: 'Replace the existing tag',
   Rename: 'Keep both (the new tag gets a new name)',
-  Ignore: 'Skip tags that already exist',
+  Ignore: 'Skip tags that exist, and add what they do not have',
   MergeOverwrite: 'Merge into the existing tag (the imported values win)',
 };
 

@@ -656,9 +656,11 @@ validate_tag_editor.py	...and 7 sent as text is kept as 7
 validate_tag_editor.py	...and Copy, Copy Path, Export and Refresh stay enabled
 validate_tag_editor.py	...and Script Console is pressed again, Query not
 validate_tag_editor.py	...and a Float8 takes the same number
+validate_tag_editor.py	...and a whole number that differs from the definition's in its last digit is named by an import with Ignore
 validate_tag_editor.py	...and again: dup3
 validate_tag_editor.py	...and an open tab on the dragged tag follows it
 validate_tag_editor.py	...and fills the right pane's height
+validate_tag_editor.py	...and into another folder it is made as well, with what is beside it in the file
 validate_tag_editor.py	...and its header names the path and the tag type
 validate_tag_editor.py	...and keeps its member overrides
 validate_tag_editor.py	...and keeps its members (and their values)
@@ -669,6 +671,8 @@ validate_tag_editor.py	...and nothing of mine was written yet
 validate_tag_editor.py	...and nothing was changed
 validate_tag_editor.py	...and nothing was written
 validate_tag_editor.py	...and one that fits what the parameter gives, 3000000000 in an Int8 and 4.7 in a Float8 included, is saved as it is
+validate_tag_editor.py	...and one with Abort takes that number as it is, and does not say that everything was made where a value became none
+validate_tag_editor.py	...and one with Ignore that adds a member to a definition names what that member was given and did not get
 validate_tag_editor.py	...and removes them all
 validate_tag_editor.py	...and saving makes the gateway agree
 validate_tag_editor.py	...and saving reverts the override on the gateway (deadband gone from local, resolved 0.5)
@@ -695,8 +699,10 @@ validate_tag_editor.py	...and two such folders in one file, one of them spelled 
 validate_tag_editor.py	...and two tags with one name in the file are both made
 validate_tag_editor.py	...and values that fit, 3000000000 in the Int8 the instance's parameter gives included, are kept and read as they are
 validate_tag_editor.py	...and where one definition is there, says that this one was not imported and everything else was made
+validate_tag_editor.py	...and where only some are taken every tag is made and nothing is said to be lost
 validate_tag_editor.py	...and where the type is not known before the write, the page says which value was not kept and never that it was imported
 validate_tag_editor.py	...and with Ignore, where the platform leaves out a new instance's own values even when they fit, the one that differs is named
+validate_tag_editor.py	...and with Ignore, which leaves it out, it is named
 validate_tag_editor.py	...and with Rename the tag that got the new name is the one judged and named
 validate_tag_editor.py	...and with nine such values, the first three and how many more there are
 validate_tag_editor.py	...and with something else refused as well it does not say that the rest was made
@@ -714,6 +720,7 @@ validate_tag_editor.py	...the tree shows the new name and the open tab followed 
 validate_tag_editor.py	...then the tab is clean
 validate_tag_editor.py	...while every read route (incl. edit, export, model) still works
 validate_tag_editor.py	...while one that meets a definition and a tag that are there names those two and no other, says the rest was made, and leaves them as they were
+validate_tag_editor.py	24 made-up files, each imported with all five choices onto a gateway that has part of it: what is stored is what the choice promises, or the answer says what is not
 validate_tag_editor.py	3000000000 and 4.7 typed as an Int4's value are refused, saying what fits, and saving leaves the value it had
 validate_tag_editor.py	3000000000 typed on the JSON tab for a whole-number property is refused on saving, naming the property and the range, and the tag on the gateway is unchanged
 validate_tag_editor.py	4.7 typed in the Value box of a tag whose data type is bound to a UDT parameter is saved as typed, with no error
@@ -757,6 +764,7 @@ validate_tag_editor.py	History sub-properties are hidden until History Enabled i
 validate_tag_editor.py	Home goes to the first row
 validate_tag_editor.py	Import (file chooser) creates the tag under the chosen folder
 validate_tag_editor.py	Keep both on the page, for a folder that is there, makes the new folder with everything in it, from a JSON and an XML file, and says it was imported
+validate_tag_editor.py	Keep both on the page, for ten numbered instances that are there, makes ten more, each with its own value and one with none
 validate_tag_editor.py	New Folder creates a Folder (and opens no tab)
 validate_tag_editor.py	New UDT Definition is disabled outside Data Types
 validate_tag_editor.py	New UDT Definition is enabled on Data Types
@@ -797,6 +805,7 @@ validate_tag_editor.py	XML export -> XML import into another folder: recursive c
 validate_tag_editor.py	XML export of a missing tag is a 404
 validate_tag_editor.py	XML import of broken XML never 500s
 validate_tag_editor.py	XML import under a base path succeeds
+validate_tag_editor.py	a Documentation typed and saved on the page leaves the tag's null, where its definition has 5
 validate_tag_editor.py	a JSON and an XML import with Rename of a folder whose name is taken make the new folder complete, its instances and folders in it, and leave the old one as it was
 validate_tag_editor.py	a UDT definition (parameter, member, alarm) survives XML export then import into _types_
 validate_tag_editor.py	a UDT definition shows a Parameters section with its existing parameter
@@ -810,15 +819,20 @@ validate_tag_editor.py	a create with Rename that brings _types_ is a 400 and cha
 validate_tag_editor.py	a delete whose outcome is unknown says so in the gateway's words and re-reads the tree
 validate_tag_editor.py	a folder cannot be dropped into itself or its children
 validate_tag_editor.py	a folder expands to its tags, an instance to its members, Data Types to the definitions
+validate_tag_editor.py	a folder without a tag in it that is imported into the provider itself is made there, not among the definitions, from JSON and from XML
 validate_tag_editor.py	a freshly opened tag is clean
+validate_tag_editor.py	a large whole number in a list in a list, which only a Document holds, stays a number
 validate_tag_editor.py	a memory tag has no OPC fields
 validate_tag_editor.py	a memory tag's Properties tab (the default) shows Basic, Value, Numeric, Metadata, Security, Scripting, Alarms and History
+validate_tag_editor.py	a merge that gives an instance another definition says that its members' own values are not kept
 validate_tag_editor.py	a mode that needs a second setpoint shows High Setpoint
 validate_tag_editor.py	a move of two tags under Abort where one name is taken says so, overwrites nothing and loses neither
 validate_tag_editor.py	a move of two tags where only one moves takes along the tab of the one that moved, leaves the other's, and each saves where its tag is
 validate_tag_editor.py	a new parameter changed to Integer and saved with no value is on the gateway with none, not 0
 validate_tag_editor.py	a new tag, and an instance's parameter, given a value without the data type it needs are not called a success either
+validate_tag_editor.py	a new value that comes with, or without, an explicit enabled: true is stored by an import with Overwrite, a create and a save
 validate_tag_editor.py	a new-tag name with / is refused as you type and Create stays disabled
+validate_tag_editor.py	a null in a member's list of whole numbers, which the gateway stores as 0, is named
 validate_tag_editor.py	a pre-8 XML import with Rename gives the taken folder and tag new names under the chosen folder, and makes nothing elsewhere
 validate_tag_editor.py	a pre-8 flat XML import lands under the base path, nested
 validate_tag_editor.py	a read with no paths is a 400
@@ -827,6 +841,7 @@ validate_tag_editor.py	a save of 4.7 as text to a tag whose data type is bound t
 validate_tag_editor.py	a save of a UDT definition nobody else touched answers with the tag's signature
 validate_tag_editor.py	a save of a UDT instance nobody else touched answers with the tag's signature
 validate_tag_editor.py	a save of a folder nobody else touched answers with the tag's signature
+validate_tag_editor.py	a save of a member with a null, and of its instance, for another setting keeps every null
 validate_tag_editor.py	a save of a number an instance's member cannot hold, its data type bound to a UDT parameter, is a 400 naming the range of the type the parameter gives, and leaves the member
 validate_tag_editor.py	a save of an instance whose changed parameter makes the gateway drop a member's value says so, and is not called a success
 validate_tag_editor.py	a save of an instance's member nobody else touched answers with the tag's signature
@@ -840,7 +855,9 @@ validate_tag_editor.py	a save, a write, a create and an import of a tag property
 validate_tag_editor.py	a second tag opens in the left pane
 validate_tag_editor.py	a tag rename asked for while a save is under way waits for it: the edit is on the renamed tag and the old one does not come back
 validate_tag_editor.py	a tag rename that lands only after the page reported no answer is followed by the next save, which writes the new path and brings nothing back
+validate_tag_editor.py	a tag that is in a folder of the file twice is named, with every choice but Rename, which keeps the first
 validate_tag_editor.py	a tag with no alarms says so
+validate_tag_editor.py	a value saved on the page together with enabled: true, and one with it taken out, are both stored
 validate_tag_editor.py	a value the gateway did not keep is said on the page, not called saved, and what was typed stays in the tab
 validate_tag_editor.py	a whole number sent as text with a space after it is kept as that number by a save, a write and a create
 validate_tag_editor.py	a write and a save of 3000000000 and of 4.7 to an Int4 are a 400 saying what fits, and leave its value
@@ -856,13 +873,16 @@ validate_tag_editor.py	an OPC tag shows OPC Server and OPC Item Path with their 
 validate_tag_editor.py	an atomic tag row shows its value and quality inline
 validate_tag_editor.py	an edit on the JSON tab marks it dirty and the Properties tab reflects it
 validate_tag_editor.py	an event script gets a CodeMirror editor with its def signature shown
+validate_tag_editor.py	an explicit null in a member's value and settings and in a Document is kept by an import and a create with every choice that writes it, beside a large number too
 validate_tag_editor.py	an expression tag shows Expression (with its text) and Execution Mode
+validate_tag_editor.py	an import of XML with Ignore does not name a table that is the definition's, and does name a large number, which such a file writes with commas
 validate_tag_editor.py	an import that brings the definition with the instance judges each value by it: the one that fits is kept, the other named
 validate_tag_editor.py	an import that skips an instance already there does not blame it for the values that were not written
 validate_tag_editor.py	an import whose UDT definition the gateway leaves out of an ordinary folder is not called a success, and names it
 validate_tag_editor.py	an import with Abort of a file with _types_ and a folder beside it, none of it there, is a success: JSON, XML and the export of a whole provider
 validate_tag_editor.py	an import with Ignore of 6000 tags that are there takes no more than four times as long as one that writes them all
 validate_tag_editor.py	an import with Ignore of a definition that is there adds the member that only the file's has, and names nothing
+validate_tag_editor.py	an import with MergeOverwrite of one kind of tag over another, which the gateway leaves as it is, names each and is not called a success
 validate_tag_editor.py	an open tag is read-only with a note and Save disabled
 validate_tag_editor.py	an outside write appears inline on the next poll (~5 s)
 validate_tag_editor.py	an overridden field has a Reset button; the Name has none
@@ -918,6 +938,7 @@ validate_tag_editor.py	export with an unknown format is a 400
 validate_tag_editor.py	export with no path is a 400
 validate_tag_editor.py	fixing the JSON clears the alert and re-enables Save
 validate_tag_editor.py	fixtures are gone after cleanup
+validate_tag_editor.py	four imports of one file at the same time, with Rename, each make a whole folder of their own
 validate_tag_editor.py	history sub-properties appear only when historyEnabled
 validate_tag_editor.py	import accepts the {\
 validate_tag_editor.py	import of an export recreates it, and re-exporting gives the same configuration (round trip)
@@ -986,12 +1007,14 @@ validate_tag_editor.py	scaleMode other than Off adds the scaling properties
 validate_tag_editor.py	self-test A: with a tab forced 1px taller than the strip, the shipped CSS (overflow-y: hidden) shows no scroll bar there
 validate_tag_editor.py	self-test B: ...and with the pre-fix CSS (overflow-y: auto) the same audit flags a vertical scroll bar on the strip
 validate_tag_editor.py	splitting a tag tab opens a second pane
+validate_tag_editor.py	ten numbered instances whose names are taken are all made with Rename, each with its own value, five times over
 validate_tag_editor.py	text a number field refuses, typed over a member's overridden Deadband (0.25), is marked invalid
 validate_tag_editor.py	text that is no plain whole number, typed on the JSON tab for one, is refused in the same way, and the tag on the gateway is unchanged
 validate_tag_editor.py	text with a plus sign in front, which the gateway would drop, is a 400 on a save, a create and an import, and changes nothing
 validate_tag_editor.py	the 20-item context menu fits inside the 1366x640 window (every item reachable)
 validate_tag_editor.py	the CSRF-refused requests changed nothing
 validate_tag_editor.py	the Delete key (then confirm) deletes the selected tag
+validate_tag_editor.py	the JSON export writes every null, and importing it gives the same
 validate_tag_editor.py	the JSON tab shows the tag's own configuration as JSON
 validate_tag_editor.py	the Name field is read-only with a hint to rename from the tree
 validate_tag_editor.py	the Properties tab explains it cannot show unparseable JSON
@@ -1027,6 +1050,7 @@ validate_tag_editor.py	the tree's expansion survived switching views
 validate_tag_editor.py	the {len(expected)} screenshots of the sections that ran were written this run
 validate_tag_editor.py	while shown it reads about every 5 s
 validate_tag_editor.py	with Ignore a value is named too where the definition has none, or another list: a number, text, a Boolean and an array, from JSON and from XML
+validate_tag_editor.py	with Rename a taken definition gets a new name too, and the file's instances go by the file's own; one it does not have stays the gateway's
 validate_tag_editor.py	with a script tab active the outline is back
 validate_tag_editor.py	with a tag tab active neither tool button is pressed and the outline is gone
 validate_tag_editor.py	with execution off every changing item is disabled

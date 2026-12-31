@@ -15,6 +15,8 @@ class KeepBothTest {
         assertThat(KeepBoth.next("Area 1")).isEqualTo("Area 2");
         assertThat(KeepBoth.next("Pump9")).isEqualTo("Pump10");
         assertThat(KeepBoth.next("A2b")).isEqualTo("A2b 1");
+        assertThat(KeepBoth.next("C07")).isEqualTo("C08");
+        assertThat(KeepBoth.next("C99")).isEqualTo("C100");
         // Longer than a counter: only its last digits count.
         assertThat(KeepBoth.next("20261231235959")).isEqualTo("20261231235960");
     }

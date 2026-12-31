@@ -297,8 +297,11 @@ class TagRouteHandlerTest {
         "{\"value\":\"3000000000 \"} | {\"value\":3000000000} | ``",
         // A number every type holds is stored as it is: another one there is somebody else's save.
         "{\"value\":2} | {\"value\":3} | ``",
-        "{\"tags\":[{\"name\":\"a\",\"value\":9}]} | {\"tags\":[{\"name\":\"A\",\"value\":null}]} "
-            + "| 9 was not kept: the gateway stored no value for 'v/a'"})
+        // An explicit null, and one in a list, which a list of whole numbers has as 0.
+        "{\"value\":null} | {\"value\":5} | null was not kept: the gateway stored 5 for 'v'",
+        "{\"value\":[1,null]} | {\"value\":[1,0]} | [1,null] was not kept: the gateway stored [1,0] for 'v', without the null",
+        "{\"parameters\":{\"k\":{\"value\":null}}} | {\"parameters\":{\"k\":{\"value\":\"x\"}}} "
+            + "| null was not kept: the gateway stored \"x\" for parameter \"k\" of 'v'"})
     @DisplayName("what the gateway did not keep of a value is said")
     void valuesNotKept(String sent, String stored, String said) {
         List<String> found = TagRouteHandler.valuesNotKept(

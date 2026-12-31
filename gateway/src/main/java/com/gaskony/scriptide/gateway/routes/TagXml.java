@@ -1,7 +1,10 @@
 package com.gaskony.scriptide.gateway.routes;
 
 import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonPrimitive;
 import com.inductiveautomation.ignition.common.tags.model.TagPath;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -24,6 +27,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
@@ -87,9 +91,8 @@ final class TagXml {
     }
 
     /**
-     * Gives every folder of the document whose name is taken a free one ({@link KeepBoth}). In a pre-8 document, whose
-     * paths count from {@code base} here, every tag whose name is taken gets one: there the platform's own renaming
-     * renames the folders above the base path as well.
+     * Gives every tag of the document whose name is taken a free one ({@link KeepBoth}); the text itself when none is.
+     * A pre-8 document's paths count from {@code base} here.
      */
     static String renameTaken(String xml, TagPath base, KeepBoth names) throws Exception {
         Document doc = parse(xml);
@@ -99,7 +102,7 @@ final class TagXml {
             boolean atRoot = !legacy && base.toStringPartial().isEmpty();
             if (atRoot && NewTags.TYPES.equalsIgnoreCase(tag.getAttribute("name"))) {
                 tags(tag).forEach(each -> tops.put(each, NewTags.childPath(base, NewTags.TYPES)));
-            } else if (atRoot && isOnlyTypes(tag)) {
+            } else if (atRoot && NewTags.isOnlyTypes(outline(tag, false))) {
                 tops.put(tag, NewTags.childPath(base, NewTags.TYPES));
             } else if (tag.getAttribute("path").isEmpty()) {
                 tops.put(tag, base);
@@ -111,10 +114,11 @@ final class TagXml {
         for (var top : tops.entrySet()) {
             Element tag = top.getKey();
             String name = tag.getAttribute("name");
-            boolean folder = "Folder".equalsIgnoreCase(tag.getAttribute("type"));
-            String free = legacy && NewTags.TYPES.equalsIgnoreCase(name) ? null
-                : names.newName(top.getValue(), name, folder, legacy);
+            String free = legacy && NewTags.TYPES.equalsIgnoreCase(name) ? null : names.newName(top.getValue(), name);
             if (free != null) {
+                List<String> inside = new ArrayList<>();
+                definitionsIn(tag, "", inside);
+                names.moved(top.getValue(), name, free, inside);
                 tag.setAttribute("name", free);
                 moved.put(name, free);
             }
@@ -124,7 +128,7 @@ final class TagXml {
             String folder = ((Element) all.item(i)).getAttribute("path").split("/", 2)[0];
             String free = folder.isEmpty() || moved.containsKey(folder) || NewTags.TYPES.equalsIgnoreCase(folder)
                 || tops.keySet().stream().anyMatch(top -> folder.equals(top.getAttribute("name")))
-                ? null : names.newName(base, folder, true, true);
+                ? null : names.newName(base, folder);
             if (free != null) {
                 moved.put(folder, free);
             }
@@ -146,9 +150,18 @@ final class TagXml {
         return write(doc);
     }
 
+    private static void definitionsIn(Element tag, String at, List<String> out) {
+        if ("UdtType".equalsIgnoreCase(tag.getAttribute("type"))) {
+            out.add(at);
+        } else {
+            tags(tag).forEach(each -> definitionsIn(each, at + "/" + each.getAttribute("name"), out));
+        }
+    }
+
     /**
      * The document's tags as a JSON configuration, to look for on the gateway: names, types and nesting.
-     * {@code properties}: their properties too, as the document's text. {@code null} when it cannot be read here.
+     * {@code properties}: all their properties too, as the document's text, and otherwise only what tells whether a value
+     * was kept at all. {@code null} when it cannot be read here.
      */
     static JsonObject outline(String xml, boolean properties) {
         Document doc;
@@ -182,20 +195,67 @@ final class TagXml {
         return out;
     }
 
+    private static final Set<String> KEPT_AT_ALL = Set.of("value", "dataType", "typeId");
+
+    /** A list, which is written as a table with one column of that name, or a table as the platform's JSON has it. */
+    private static JsonElement table(Element dataset) {
+        JsonArray columns = new JsonArray();
+        inside(dataset, "columns").forEach(all -> inside(all, "col").forEach(each -> {
+            JsonObject column = new JsonObject();
+            column.addProperty("name", each.getAttribute("name"));
+            columns.add(column);
+        }));
+        JsonArray rows = new JsonArray();
+        inside(dataset, "rows").forEach(all -> inside(all, "row").forEach(each -> {
+            JsonArray row = new JsonArray();
+            inside(each, "cell").forEach(cell -> row.add(cell.getTextContent()));
+            rows.add(row);
+        }));
+        if (columns.size() == 1 && "VALUES".equals(columns.get(0).getAsJsonObject().get("name").getAsString())) {
+            JsonArray list = new JsonArray();
+            rows.forEach(row -> list.add(row.getAsJsonArray().size() == 0 ? JsonNull.INSTANCE : row.getAsJsonArray().get(0)));
+            return list;
+        }
+        JsonObject out = new JsonObject();
+        out.add("columns", columns);
+        out.add("rows", rows);
+        return out;
+    }
+
     private static JsonObject outline(Element tag, boolean properties) {
         JsonObject out = new JsonObject();
         for (Element property : inside(tag, "Property")) {
-            NodeList cells = property.getElementsByTagName("cell");
-            if (properties && !inside(property, "Dataset").isEmpty()) {
-                // A list is written as a table with one column.
-                JsonArray list = new JsonArray();
-                for (int i = 0; i < cells.getLength(); i++) {
-                    list.add(cells.item(i).getTextContent());
-                }
-                out.add(property.getAttribute("name"), list);
-            } else if (properties && !property.getTextContent().isEmpty()) {
-                out.addProperty(property.getAttribute("name"), property.getTextContent());
+            String name = property.getAttribute("name");
+            List<Element> tables = inside(property, "Dataset");
+            if (!properties && "value".equals(name) && "null".equals(property.getTextContent())) {
+                // A Document without a value, or a text: the file does not say which.
+                continue;
             }
+            boolean empty = tables.isEmpty() && property.getTextContent().isEmpty();
+            if (!properties && !KEPT_AT_ALL.contains(name) && !empty) {
+                continue;
+            }
+            if (!property.getAttribute("boundValueType").isEmpty()) {
+                JsonObject binding = new JsonObject();
+                binding.addProperty("bindType", property.getAttribute("boundValueType"));
+                binding.addProperty("binding", property.getTextContent());
+                out.add(name, binding);
+            } else if (!tables.isEmpty()) {
+                out.add(name, table(tables.get(0)));
+            } else {
+                // A null and an empty text look the same here, and to the platform.
+                out.add(name, empty ? JsonNull.INSTANCE : new JsonPrimitive(property.getTextContent()));
+            }
+        }
+        for (Element list : properties ? inside(tag, "CompoundProperty") : List.<Element>of()) {
+            // Alarms and event scripts.
+            JsonArray sets = new JsonArray();
+            for (Element set : inside(list, "PropertySet")) {
+                JsonObject one = new JsonObject();
+                inside(set, "Property").forEach(each -> one.addProperty(each.getAttribute("name"), each.getTextContent()));
+                sets.add(one);
+            }
+            out.add(list.getAttribute("name"), sets);
         }
         out.addProperty("name", tag.getAttribute("name"));
         out.addProperty("tagType", tag.getAttribute("type"));
@@ -217,9 +277,20 @@ final class TagXml {
         return out;
     }
 
-    private static boolean isOnlyTypes(Element tag) {
-        return "UdtType".equals(tag.getAttribute("type"))
-            || !tags(tag).isEmpty() && tags(tag).stream().allMatch(TagXml::isOnlyTypes);
+    /** The document without the folders that {@link BareFolders} makes, which go into {@code out}. */
+    static String takeOutFolders(String xml, TagPath base, List<JsonObject> out) throws Exception {
+        if (BareFolders.isInTypes(base) || !isCurrentFormat(xml)) {
+            return xml;
+        }
+        Document doc = parse(xml);
+        for (Element tag : topTags(doc)) {
+            JsonObject json = outline(tag, true);
+            if (BareFolders.isOne(base, json)) {
+                out.add(json);
+                tag.getParentNode().removeChild(tag);
+            }
+        }
+        return out.isEmpty() ? xml : write(doc);
     }
 
     /** The tags directly in the document's root, or in a tag's own {@code <Tags>}. */

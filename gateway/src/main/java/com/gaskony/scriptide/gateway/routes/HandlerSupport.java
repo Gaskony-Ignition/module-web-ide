@@ -41,6 +41,9 @@ final class HandlerSupport {
     /** Shared, thread-safe Gson instance. */
     static final Gson GSON = new Gson();
 
+    /** For a document that goes on: without {@code serializeNulls} an explicit null is left out, and says nothing. */
+    static final Gson WHOLE_GSON = new com.google.gson.GsonBuilder().serializeNulls().disableHtmlEscaping().create();
+
     /**
      * For writing a JSON DATA FILE back to a resource.
      *

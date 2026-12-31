@@ -30,7 +30,8 @@ class ExactNumbersTest {
     void leftAlone() {
         for (String same : List.of("{\"value\":9007199254740992}", "{\"value\":4.7}", "{\"value\":\"9007199254740993\"}",
             "{\"value\":9007199254740993,\"dataType\":\"Int8\"}", "{\"value\":1e300}", "{\"value\":9223372036854775808}",
-            "{\"value\":{\"a\":9007199254740993}}", "{\"value\":null,\"tags\":[]}")) {
+            "{\"value\":{\"a\":9007199254740993}}",
+            "{\"value\":[[9007199254740993],1]}", "{\"value\":null,\"tags\":[]}")) {
             JsonObject document = json(same);
             assertThat(ExactNumbers.asText(document)).as(same).isSameAs(document).hasToString(same);
         }

@@ -3,8 +3,10 @@ package com.gaskony.scriptide.gateway.routes;
 import com.gaskony.scriptide.gateway.exec.ExecAudit;
 import com.gaskony.scriptide.gateway.exec.ExecPolicy;
 import com.gaskony.scriptide.gateway.security.SessionSecurity;
+import com.google.gson.Gson;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
+import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
@@ -55,8 +57,10 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
@@ -92,6 +96,12 @@ public final class TagRouteHandler {
 
     /** Bound on how many paths one read may ask for. */
     static final int MAX_READ_PATHS = 500;
+
+    /** As the platform's own export: an explicit null is an override, and leaving it out would undo it. */
+    private static final Gson WHOLE_PRETTY = HandlerSupport.PRETTY_GSON.newBuilder().serializeNulls().create();
+
+    /** One create or import into a provider at a time: each looks at the names that are there before it writes. */
+    private static final Map<String, ReentrantLock> WRITING = new ConcurrentHashMap<>();
 
     private final GatewayContext context;
     private final Supplier<ExecAudit> audits;
@@ -397,30 +407,55 @@ public final class TagRouteHandler {
             return HandlerSupport.error(resp, HttpServletResponse.SC_BAD_REQUEST,
                 "A create cannot give the UDT definitions in '_types_' new names; import the document instead");
         }
+        ReentrantLock turn = turnIn(base);
+        if (turn == null) {
+            return notItsTurn(resp, "create");
+        }
         audit(req, "tag-create:" + body.basePath, body.json);
         try {
             // The raw JSON text: toTagConfiguration parses a String with the tag
             // Gson itself, and rejects both a JsonElement and a plain Map as an
             // "unknown type".
-            List<TagConfiguration> configs = TagUtilities.toTagConfiguration(exact(body.json), base);
             TagProvider provider = manager.getTagProvider(base.getSource());
             if (provider == null) {
                 return HandlerSupport.error(resp, HttpServletResponse.SC_NOT_FOUND,
                     "No tag provider '" + base.getSource() + "'");
             }
+            String json = policy == CollisionPolicy.Rename && document != null && new KeepBoth(provider, base).rename(document)
+                ? HandlerSupport.WHOLE_GSON.toJson(document) : body.json;
             NewTags sent = NewTags.of(provider, base, document, policy);
             // The write timeout, not the read one: a pasted config can hold
             // thousands of tags.
-            List<QualityCode> codes = provider.saveTagConfigsAsync(configs, policy)
+            NewTags.Write write = () -> provider.saveTagConfigsAsync(TagUtilities.toTagConfiguration(exact(json), base), policy)
                 .get(HandlerSupport.PUSH_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+            List<QualityCode> codes = write.run();
             JsonObject result = (JsonObject) qualityResult(resp, codes);
-            sent.checkKept(result, codes);
+            sent.checkKept(result, codes, write);
             return result;
         } catch (TimeoutException e) {
             return outcomeUnknown(resp, "The create under '" + body.basePath + "'", NO_PUSH_ANSWER, e);
         } catch (Exception e) {
             return failure(resp, "Could not create tags under '" + body.basePath + "'", e);
+        } finally {
+            turn.unlock();
         }
+    }
+
+    /** The turn of a create or an import into this provider, held; {@code null} when the one before takes too long. */
+    private static ReentrantLock turnIn(TagPath base) {
+        ReentrantLock turn = WRITING.computeIfAbsent(String.valueOf(base.getSource()).toLowerCase(Locale.ROOT),
+            each -> new ReentrantLock(true));
+        try {
+            return turn.tryLock(HandlerSupport.PUSH_TIMEOUT_SECONDS, TimeUnit.SECONDS) ? turn : null;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return null;
+        }
+    }
+
+    private static Object notItsTurn(HttpServletResponse resp, String what) {
+        return HandlerSupport.error(resp, HttpServletResponse.SC_SERVICE_UNAVAILABLE,
+            "Another create or import into this tag provider is still running. This " + what + " was not sent; try again");
     }
 
     // ==================== POST /api/tags/delete  {paths} ====================
@@ -520,7 +555,7 @@ public final class TagRouteHandler {
             JsonObject resolved = merge(inherited, parseObject(localJson));
             JsonObject body = new JsonObject();
             body.addProperty("local", localJson);
-            body.addProperty("resolved", HandlerSupport.PRETTY_GSON.toJson(resolved));
+            body.addProperty("resolved", WHOLE_PRETTY.toJson(resolved));
             body.add("inherited", inherited);
             body.addProperty("signature", signature(localJson));
             body.addProperty("tagType", tagTypeOf(localJson));
@@ -599,7 +634,7 @@ public final class TagRouteHandler {
             audit(req, "tag-save:" + body.path, body.json);
             List<TagConfiguration> configs;
             try {
-                configs = TagUtilities.toTagConfiguration(HandlerSupport.GSON.toJson(ExactNumbers.asText(edited)),
+                configs = TagUtilities.toTagConfiguration(HandlerSupport.WHOLE_GSON.toJson(ExactNumbers.asText(edited)),
                     path.getParentPath());
             } catch (Exception e) {
                 return HandlerSupport.error(resp, HttpServletResponse.SC_BAD_REQUEST,
@@ -613,6 +648,15 @@ public final class TagRouteHandler {
             // The write has answered: whatever happens to this read, the save happened.
             try {
                 TagConfigurationModel after = fetch(provider, path, false, true);
+                if (after != null && isOldValue(edited, parseObject(currentJson), parseObject(toJson(after)))) {
+                    // The platform leaves a tag with its old value when only one of the two says "enabled": true. The
+                    // same write once more sets it.
+                    provider.saveTagConfigsAsync(TagUtilities.toTagConfiguration(
+                            HandlerSupport.WHOLE_GSON.toJson(ExactNumbers.asText(edited)), path.getParentPath()),
+                        CollisionPolicy.Overwrite, SecurityContext.systemContext())
+                        .get(HandlerSupport.PUSH_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+                    after = fetch(provider, path, false, true);
+                }
                 // Another user's save can land before this read. Their signature handed back as ours would let
                 // the next save overwrite them; with none, that save is refused and the page merges.
                 String now = after == null ? null : toJson(after);
@@ -872,6 +916,10 @@ public final class TagRouteHandler {
         if (problem != null) {
             return HandlerSupport.error(resp, HttpServletResponse.SC_BAD_REQUEST, problem);
         }
+        ReentrantLock turn = turnIn(base);
+        if (turn == null) {
+            return notItsTurn(resp, "import");
+        }
         audit(req, "tag-import:" + body.basePath, format + " " + body.content.length() + " chars");
         try {
             boolean xml = "xml".equals(format);
@@ -886,19 +934,27 @@ public final class TagRouteHandler {
                     // Every taken name is a free one now, and the folders above the base path must not get one.
                     sentPolicy = legacy ? CollisionPolicy.Abort : policy;
                 } else if (document != null) {
-                    names.rename(document);
-                    content = HandlerSupport.GSON.toJson(document);
+                    content = names.rename(document) ? HandlerSupport.WHOLE_GSON.toJson(document) : content;
                 }
             }
             NewTags sentTags = NewTags.of(provider, base,
                 xml ? TagXml.outline(content, policy == CollisionPolicy.Ignore) : document, sentPolicy)
-                .namingThose(policy == CollisionPolicy.Abort);
-            List<QualityCode> codes = provider
-                .importTagsAsync(base, legacy ? TagXml.rebaseLegacy(content, base.toStringPartial())
-                    : xml ? content : exact(content), format, sentPolicy, SecurityContext.systemContext())
+                .namingThose(policy == CollisionPolicy.Abort).fromText(xml);
+            List<JsonObject> folders = new ArrayList<>();
+            if (xml) {
+                content = TagXml.takeOutFolders(content, base, folders);
+            } else if (document != null) {
+                JsonObject rest = BareFolders.takeOut(base, document, folders);
+                content = rest == document ? content : HandlerSupport.WHOLE_GSON.toJson(rest);
+            }
+            List<QualityCode> codes = new ArrayList<>(BareFolders.make(provider, base, folders, sentPolicy));
+            String sent = legacy ? TagXml.rebaseLegacy(content, base.toStringPartial()) : xml ? content : exact(content);
+            CollisionPolicy how = sentPolicy;
+            NewTags.Write write = () -> provider.importTagsAsync(base, sent, format, how, SecurityContext.systemContext())
                 .get(HandlerSupport.PUSH_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+            codes.addAll(write.run());
             Object result = qualityResult(resp, codes);
-            sentTags.checkKept((JsonObject) result, codes);
+            sentTags.checkKept((JsonObject) result, codes, write);
             return result;
         } catch (org.xml.sax.SAXException e) {
             return HandlerSupport.error(resp, HttpServletResponse.SC_BAD_REQUEST, "Not valid XML: " + rootMessage(e));
@@ -906,6 +962,8 @@ public final class TagRouteHandler {
             return outcomeUnknown(resp, "The import under '" + body.basePath + "'", NO_PUSH_ANSWER, e);
         } catch (Exception e) {
             return failure(resp, "Could not import tags under '" + body.basePath + "'", e);
+        } finally {
+            turn.unlock();
         }
     }
 
@@ -954,11 +1012,11 @@ public final class TagRouteHandler {
             }
             JsonObject body = new JsonObject();
             if (tags.size() == 1) {
-                body.addProperty("json", HandlerSupport.PRETTY_GSON.toJson(tags.get(0)));
+                body.addProperty("json", WHOLE_PRETTY.toJson(tags.get(0)));
             } else {
                 JsonObject wrapper = new JsonObject();
                 wrapper.add("tags", tags);
-                body.addProperty("json", HandlerSupport.PRETTY_GSON.toJson(wrapper));
+                body.addProperty("json", WHOLE_PRETTY.toJson(wrapper));
             }
             return body;
         } catch (Exception e) {
@@ -1099,7 +1157,7 @@ public final class TagRouteHandler {
         JsonObject copy = config.deepCopy();
         copy.remove("tags");
         JsonObject own = ExactNumbers.asText(copy);
-        List<TagConfiguration> parsed = TagUtilities.toTagConfiguration(HandlerSupport.GSON.toJson(own), parent);
+        List<TagConfiguration> parsed = TagUtilities.toTagConfiguration(HandlerSupport.WHOLE_GSON.toJson(own), parent);
         JsonObject read = parsed == null || parsed.isEmpty() ? null
             : parseObject(TagUtilities.jsonToString(TagUtilities.toJsonObject(parsed.get(0))));
         return read == null ? null : ExactNumbers.asText(read);
@@ -1109,7 +1167,7 @@ public final class TagRouteHandler {
     private static String exact(String document) {
         JsonObject typed = parseObject(document);
         JsonObject sent = typed == null ? null : ExactNumbers.asText(typed);
-        return sent == typed ? document : HandlerSupport.GSON.toJson(sent);
+        return sent == typed ? document : HandlerSupport.WHOLE_GSON.toJson(sent);
     }
 
     /** A path with no tag behind it comes back as a model of type Unknown, not as null. */
@@ -1251,12 +1309,16 @@ public final class TagRouteHandler {
         JsonObject sent = named(typed);
         JsonElement mine = sent.get("value");
         JsonElement theirs = stored.get("value");
-        if (mine != null && !mine.isJsonNull() && !mine.isJsonObject() && theirs != null) {
+        if (mine != null && mine.isJsonNull() && theirs != null && !theirs.isJsonNull()) {
+            out.add("null was not kept: the gateway stored " + brief(theirs) + " for '" + at + "'");
+        } else if (mine != null && !mine.isJsonNull() && theirs != null) {
             if (theirs.isJsonNull()) {
                 out.add(brief(mine) + " was not kept: the gateway stored no value for '" + at + "'");
             } else if ((sent.get("dataType") instanceof JsonObject || isUnjudged(sent)) && ExactNumbers.isOther(mine, theirs)) {
                 // Any other number is stored as it is, so another one there is somebody else's save.
                 out.add(brief(mine) + " was not kept: the gateway stored " + brief(theirs) + " for '" + at + "'");
+            } else if (holdsNull(mine) && theirs instanceof JsonArray && !holdsNull(theirs)) {
+                out.add(brief(mine) + " was not kept: the gateway stored " + brief(theirs) + " for '" + at + "', without the null");
             }
         }
         if (sent.get("parameters") instanceof JsonObject given) {
@@ -1266,6 +1328,10 @@ public final class TagRouteHandler {
                     && ignoringCase(held, entry.getKey()) == null) {
                     out.add("parameter \"" + entry.getKey() + "\" of '" + at
                         + "' was not kept: its UDT definition has no such parameter");
+                } else if (entry.getValue() instanceof JsonObject parameter && parameter.get("value") instanceof JsonNull
+                    && ignoringCase(held, entry.getKey()) instanceof JsonObject kept && kept.get("value") instanceof JsonPrimitive now) {
+                    out.add("null was not kept: the gateway stored " + brief(now) + " for parameter \"" + entry.getKey()
+                        + "\" of '" + at + "'");
                 } else if (entry.getValue() instanceof JsonObject parameter && parameter.get("value") instanceof JsonPrimitive value
                     && ignoringCase(held, entry.getKey()) instanceof JsonObject kept) {
                     JsonElement now = kept.get("value");
@@ -1279,14 +1345,35 @@ public final class TagRouteHandler {
                 }
             }
         }
+        return out;
+    }
+
+    private static boolean holdsNull(JsonElement value) {
+        return value instanceof JsonArray list && StreamSupport.stream(list.spliterator(), false).anyMatch(JsonElement::isJsonNull);
+    }
+
+    /** The same for the tags in it too: those that are there under the same name. */
+    private static List<String> allNotKept(JsonObject typed, JsonObject stored, String at) {
+        List<String> out = new ArrayList<>(valuesNotKept(typed, stored, at));
         Map<String, JsonObject> there = byName(stored);
-        for (JsonObject child : children(sent)) {
+        for (JsonObject child : children(named(typed))) {
             JsonObject now = nameIn(child) == null ? null : there.get(nameIn(child).toLowerCase(Locale.ROOT));
             if (now != null) {
-                out.addAll(valuesNotKept(child, now, at + "/" + nameIn(child), skipped));
+                out.addAll(allNotKept(child, now, at + "/" + nameIn(child)));
             }
         }
         return out;
+    }
+
+    /** The tag's own settings as the platform's parser reads them; what it was given when that cannot be done. */
+    static JsonObject asRead(JsonObject tag) {
+        try {
+            JsonObject read = asStored(tag, parse("[default]"));
+            return read == null ? tag : read;
+        } catch (Exception e) {
+            logger.debug("Could not read '{}' again to compare it: {}", nameIn(tag), e.toString());
+            return tag;
+        }
     }
 
     static List<JsonObject> children(JsonObject tag) {
@@ -1325,10 +1412,32 @@ public final class TagRouteHandler {
      */
     private static List<String> savedValuesNotKept(TagProvider provider, TagPath path, JsonObject edited, String now)
             throws Exception {
-        boolean instance = now != null && "UdtInstance".equals(tagTypeOf(now)) && holdsUnjudgedValue(edited);
+        boolean instance = now != null && "UdtInstance".equals(tagTypeOf(now))
+            && (holdsUnjudgedValue(edited) || holdsNullValue(edited));
         JsonObject stored = now == null ? null
             : instance ? parseObject(toJson(fetch(provider, path, true, true))) : parseObject(now);
-        return stored == null ? List.of() : valuesNotKept(edited, stored, path.getItemName());
+        if (stored == null) {
+            return List.of();
+        }
+        List<String> out = new ArrayList<>(allNotKept(edited, stored, path.getItemName()));
+        out.addAll(holdsNullValue(edited) ? NewTags.nullsNotKept(provider, path, edited, stored) : List.of());
+        return out;
+    }
+
+    /** Whether the tag still has the value it had, and not the one it was sent. */
+    private static boolean isOldValue(JsonObject sent, JsonObject before, JsonObject after) {
+        JsonElement mine = sent.get("value");
+        JsonElement now = after.get("value");
+        boolean newType = sent.has("dataType") && before.has("dataType")
+            && !HandlerSupport.sameJson(sent.get("dataType"), before.get("dataType"));
+        return mine != null && now != null && before.has("value")
+            && (newType || HandlerSupport.sameJson(now, before.get("value")))
+            && !HandlerSupport.sameJson(mine, now) && !ExactNumbers.isSameNumber(mine, now);
+    }
+
+    private static boolean holdsNullValue(JsonObject typed) {
+        JsonObject tag = named(typed);
+        return tag.get("value") instanceof JsonNull || children(tag).stream().anyMatch(TagRouteHandler::holdsNullValue);
     }
 
     static String nameIn(JsonElement tag) {
