@@ -252,6 +252,10 @@ then spins; the repeat is what makes a Stop reliable. It stops being sent when t
 - **An Overwrite can leave the old value**: when only one of the two configurations says `"enabled": true`, the platform stores
   every other setting and goes on with the value the tag had. The same write once more sets it, so an import, a create and a
   save compare the value and repeat the write.
+- **A DataSet can hold a Document, and the platform cannot write that as JSON.** A Document's value that stays in a tag which
+  becomes a DataSet, by a merge or through its definition, is a table with one cell of type `Document`. `TagUtilities.toJsonObject`
+  then ends in a `StackOverflowError`. Read a tag's JSON through `TagJson` only: it writes such a cell as text. The stored
+  value stays as it is until the tag is saved, so anything else that uses that writer still fails on it.
 - **A folder without a tag in it is taken for one of definitions** by the platform's import. `BareFolders` takes it out of the
   document and saves it.
 - **An XML export writes a member's number with commas** (`1,234,567`), a list as a table, and a null and an empty text alike.

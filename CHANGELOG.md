@@ -56,6 +56,9 @@ Numbers a tag cannot hold, and overriding what a project inherits (GAS-650).
   only one of the two had, and said "Imported" or "Saved". The new value is now stored (GAS-650).
 - An import of a folder with no tag in it was made among the UDT definitions, and into a folder it was refused with everything
   else in the file. It is now made where the file has it (GAS-650).
+- A tag with a Document that became a DataSet, by a merge or because the UDT definition of an instance's member was changed,
+  could not be opened or exported any more, nor could a folder it was in: an error 500. The gateway keeps the Document as
+  the one cell of a table. The tag now opens with the Document as text in that table, and can be saved (GAS-650).
 - Imports and creates into one tag provider now take turns: two "Keep both" at the same time could give a folder one name and
   mix their tags (GAS-650).
 - An import that did not make every tag in the file is not called "Imported" any more: the message names what is missing. That

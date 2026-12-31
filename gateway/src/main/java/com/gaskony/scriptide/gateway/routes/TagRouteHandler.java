@@ -363,7 +363,7 @@ public final class TagRouteHandler {
                     "No tag at '" + req.getParameter("path") + "'");
             }
             JsonObject body = new JsonObject();
-            body.addProperty("json", TagUtilities.jsonToString(TagUtilities.toJsonObject(models.get(0))));
+            body.addProperty("json", TagJson.of(models.get(0)));
             return body;
         } catch (Exception e) {
             return failure(resp, "Could not read the configuration of '" + req.getParameter("path") + "'", e);
@@ -1121,7 +1121,7 @@ public final class TagRouteHandler {
         }
         List<TagConfiguration> configs = TagUtilities.toTagConfiguration(path, effective.getInheritedConfiguration());
         JsonObject out = configs == null || configs.isEmpty() ? null
-            : parseObject(TagUtilities.jsonToString(TagUtilities.toJsonObject(configs.get(0))));
+            : parseObject(TagJson.of(configs.get(0)));
         if (out == null) {
             return new JsonObject();
         }
@@ -1146,7 +1146,7 @@ public final class TagRouteHandler {
     }
 
     static String toJson(TagConfigurationModel model) throws Exception {
-        return TagUtilities.jsonToString(TagUtilities.toJsonObject(model));
+        return TagJson.of(model);
     }
 
     /**
@@ -1159,7 +1159,7 @@ public final class TagRouteHandler {
         JsonObject own = ExactNumbers.asText(copy);
         List<TagConfiguration> parsed = TagUtilities.toTagConfiguration(HandlerSupport.WHOLE_GSON.toJson(own), parent);
         JsonObject read = parsed == null || parsed.isEmpty() ? null
-            : parseObject(TagUtilities.jsonToString(TagUtilities.toJsonObject(parsed.get(0))));
+            : parseObject(TagJson.of(parsed.get(0)));
         return read == null ? null : ExactNumbers.asText(read);
     }
 

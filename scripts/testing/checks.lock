@@ -822,6 +822,7 @@ validate_tag_editor.py	a folder expands to its tags, an instance to its members,
 validate_tag_editor.py	a folder without a tag in it that is imported into the provider itself is made there, not among the definitions, from JSON and from XML
 validate_tag_editor.py	a freshly opened tag is clean
 validate_tag_editor.py	a large whole number in a list in a list, which only a Document holds, stays a number
+validate_tag_editor.py	a member whose definition went from Document to DataSet opens on the page and is saved there, its value kept in the table
 validate_tag_editor.py	a memory tag has no OPC fields
 validate_tag_editor.py	a memory tag's Properties tab (the default) shows Basic, Value, Numeric, Metadata, Security, Scripting, Alarms and History
 validate_tag_editor.py	a merge that gives an instance another definition says that its members' own values are not kept
@@ -856,6 +857,7 @@ validate_tag_editor.py	a second tag opens in the left pane
 validate_tag_editor.py	a tag rename asked for while a save is under way waits for it: the edit is on the renamed tag and the old one does not come back
 validate_tag_editor.py	a tag rename that lands only after the page reported no answer is followed by the next save, which writes the new path and brings nothing back
 validate_tag_editor.py	a tag that is in a folder of the file twice is named, with every choice but Rename, which keeps the first
+validate_tag_editor.py	a tag with a Document that becomes a DataSet, by a merge or because its definition did, is still read, saved and exported, with the Document as text in the table
 validate_tag_editor.py	a tag with no alarms says so
 validate_tag_editor.py	a value saved on the page together with enabled: true, and one with it taken out, are both stored
 validate_tag_editor.py	a value the gateway did not keep is said on the page, not called saved, and what was typed stays in the tab

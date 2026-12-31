@@ -1460,6 +1460,24 @@ def whole_truth_checks():
     record("a merge that gives an instance another definition says that its members' own values are not kept",
            edit(box + "/moves")["local_obj"]["typeId"] == name + "2" and ok(r) is False and "'moves' goes by another definition now" in r["text"], r["text"])
 
+    # A Document in a tag that becomes a DataSet: the platform makes it a table with the Document in its one cell, which its own
+    # JSON writer never gets to the end of.
+    was = {"a": [1, None]}
+    create(TYPES, {"name": name + "4", "tagType": "UdtType", "tags": [member("m", valueSource="memory", dataType="Document")]})
+    create(box, folder("tables", atomic("merged", "Document", was), {**made("i", member("m", value=was)), "typeId": name + "4"}))
+    seen = [import_json(box + "/tables", [{"name": "merged", "tagType": "AtomicTag", "dataType": "DataSet"}], "MergeOverwrite")]
+    definition = edit(f"{TYPES}/{name}4/m")
+    seen.append(save(f"{TYPES}/{name}4/m", {**definition["local_obj"], "dataType": "DataSet"}, definition["signature"]))
+    cells = []
+    for at in ("merged", "i/m"):
+        now = edit(f"{box}/tables/{at}") or {"local_obj": {}, "signature": ""}
+        saved = save(f"{box}/tables/{at}", {**now["local_obj"], "documentation": "typed"}, now["signature"])
+        table = json.loads((edit(f"{box}/tables/{at}") or {"local_obj": {}})["local_obj"].get("value") or "{}")
+        cells.append([ok(saved), [json.loads(each) for line in table.get("rows", []) for each in line]])
+    out = [call("GET", f"/api/tags/export?format={form}&path=" + q(box + "/tables"))["status"] for form in ("json", "xml")]
+    record("a tag with a Document that becomes a DataSet, by a merge or because its definition did, is still read, saved and exported, with the Document as text in the table",  # noqa: E501 - one literal, read by check_inventory.py
+           [ok(r) for r in seen] == [True, True] and cells == [[True, [was]]] * 2 and out == [200, 200], [[r["text"][:200] for r in seen], cells, out])
+
     # Ignore: a definition that is there gets the file's new members, and their overrides are left out.
     create(TYPES, {"name": name + "3", "tagType": "UdtType", "tags": [atomic("x")]})
     r = import_json(TYPES, [{"name": name + "3", "tagType": "UdtType", "tags": [atomic("x"), made("in", member("m", value=9))]}], "Ignore")
@@ -3114,6 +3132,21 @@ def editor_checks():
     reads = [v["value"] for v in read_values(*[f"{FP}/motors/Motor{n}/m" for n in range(1, 21)])]
     record("Keep both on the page, for ten numbered instances that are there, makes ten more, each with its own value and one with none",
            told.startswith("Imported new.json") and reads == [*range(1, 10), 0, *range(101, 110), None], [told, reads])
+
+    # A definition's Document that becomes a DataSet, under an instance's own value
+    create(TYPES, {"name": name + "2", "tagType": "UdtType", "tags": [atomic("m", "Document")]})
+    create(FP, {"name": "tabled", "tagType": "UdtInstance", "typeId": name + "2", "tags": [{"name": "m", "tagType": "AtomicTag", "value": {"a": 1}}]})
+    now = edit(f"{TYPES}/{name}2/m")
+    save(f"{TYPES}/{name}2/m", {**now["local_obj"], "dataType": "DataSet"}, now["signature"])
+    page.get_by_role("button", name="Refresh", exact=True).click()
+    expand(FP)
+    expand(FP + "/tabled")
+    open_tag(FP + "/tabled/m")
+    field("Documentation", "Metadata").fill("typed beside a table")
+    page.locator(".workspace-save").click()
+    done = wait_saved(FP + "/tabled/m", lambda e: e["local_obj"].get("documentation") == "typed beside a table")
+    record("a member whose definition went from Document to DataSet opens on the page and is saved there, its value kept in the table",
+           bool(done) and '{\\"a\\":1}' in edit(FP + "/tabled/m")["local_obj"].get("value", "") and notice() == "Saved m.", [notice(), edit(FP + "/tabled/m")])
 
     # A save beside a null, and one of a value together with an explicit enabled: true
     member = FP + "/motors/Motor20/m"
