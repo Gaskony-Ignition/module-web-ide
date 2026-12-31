@@ -90,10 +90,8 @@ final class ValueTypes {
         if (isNumber(mine.getAsString())) {
             return !ExactNumbers.isOther(mine, theirs);
         }
-        // An XML file writes a date without its milliseconds.
         Long date = asDate(mine.getAsString());
-        return date != null && (date == theirs.getAsBigDecimal().longValue()
-            || date % 1000 == 0 && date / 1000 == Math.floorDiv(theirs.getAsBigDecimal().longValue(), 1000L));
+        return date != null && date == theirs.getAsBigDecimal().longValue();
     }
 
     private static Boolean asBoolean(JsonPrimitive value) {

@@ -46,7 +46,8 @@ class ValueTypesTest {
 
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {"1 | true | true", "\"True\" | true | true", "0 | true | false", "\"yes\" | true | false", "true | 1 | true", "\"6 \" | 6 | true",
-        "\"6\" | 7 | false", "[1,2] | \"[1, 2]\" | true", "[\"a\",\"b\"] | \"[a]\" | false", "\"abc\" | 5 | false"})
+        "\"6\" | 7 | false", "[1,2] | \"[1, 2]\" | true", "[\"a\",\"b\"] | \"[a]\" | false", "\"abc\" | 5 | false",
+        "\"2026-01-01 00:00:00.000\" | 1767225600000 | true", "\"2026-01-01 00:00:00\" | 1767225600003 | false"})
     void isConverted(String sent, String kept, boolean same) {
         assertThat(ValueTypes.isConverted(json(sent), json(kept))).isEqualTo(same);
     }
