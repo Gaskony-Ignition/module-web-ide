@@ -280,7 +280,23 @@ class TagRouteHandlerTest {
             + "| 4.7 was not kept: the gateway stored 4 for parameter \"n\" of 'v'",
         "{\"parameters\":{\"k\":{\"value\":\"Int8\"}}} | {\"parameters\":{\"k\":{\"value\":null}}} "
             + "| \"Int8\" was not kept: the gateway stored no value for parameter \"k\" of 'v'",
+        // An instance's parameter that the definition does not have; a definition's own are not judged by another.
+        "{\"parameters\":{\"n\":{\"value\":4},\"gone\":{\"value\":1}}} "
+            + "| {\"tagType\":\"UdtInstance\",\"typeId\":\"T\",\"parameters\":{\"N\":{\"value\":4}}} "
+            + "| parameter \"gone\" of 'v' was not kept: its UDT definition has no such parameter",
         "{\"parameters\":{\"n\":{\"value\":4},\"gone\":{\"value\":1}}} | {\"parameters\":{\"n\":{\"value\":4}}} | ``",
+        // Beyond 2^53 to the last digit, in a list and as text too; a Float4 keeps fewer.
+        "{\"value\":9007199254740993} | {\"value\":9007199254740992} "
+            + "| 9007199254740993 was not kept: the gateway stored 9007199254740992 for 'v'",
+        "{\"value\":\"-9007199254740993\"} | {\"value\":-9007199254740992} "
+            + "| \"-9007199254740993\" was not kept: the gateway stored -9007199254740992 for 'v'",
+        "{\"value\":[1,9007199254740993]} | {\"value\":[1,9007199254740992]} "
+            + "| [1,9007199254740993] was not kept: the gateway stored [1,9007199254740992] for 'v'",
+        "{\"value\":9007199254740993} | {\"value\":9007199254740993} | ``",
+        "{\"value\":9007199254740993} | {\"value\":9.0071993E15} | ``",
+        "{\"value\":\"3000000000 \"} | {\"value\":3000000000} | ``",
+        // A number every type holds is stored as it is: another one there is somebody else's save.
+        "{\"value\":2} | {\"value\":3} | ``",
         "{\"tags\":[{\"name\":\"a\",\"value\":9}]} | {\"tags\":[{\"name\":\"A\",\"value\":null}]} "
             + "| 9 was not kept: the gateway stored no value for 'v/a'"})
     @DisplayName("what the gateway did not keep of a value is said")
@@ -632,6 +648,7 @@ class TagRouteHandlerTest {
      * "+7"    7        taken
      * "07"    7        taken
      * "7.0"   7        taken
+     * "7 "    7        taken
      * </pre>
      */
     @Test
@@ -653,7 +670,7 @@ class TagRouteHandlerTest {
                 assertThat(range("{\"dataType\":\"" + type + "\",\"value\":" + text + "}")).isNull();
             }
         }
-        for (String kept : List.of("7", "-7", "+7", "07", "7.0")) {
+        for (String kept : List.of("7", "-7", "+7", "07", "7.0", "7 ")) {
             assertThat(range("{\"dataType\":\"Int4\",\"historyMaxAge\":\"" + kept + "\",\"value\":\"" + kept + "\"}"))
                 .isNull();
         }

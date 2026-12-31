@@ -177,6 +177,18 @@ export function qualityCode(quality: string): string {
   return paren > 0 ? quality.slice(0, paren) : quality;
 }
 
+const SHOWN_PROBLEMS = 3;
+
+/**
+ * What went wrong, out of the results of a change to many tags: the first few and how many more. Every result that
+ * starts with Good is left out: `Good("Ignored: Tag already present…")` is one for a tag that was skipped as asked.
+ */
+export function tagProblems(results: string[], separator = '. ', say = (result: string) => result): string {
+  const problems = results.filter((each) => !each.startsWith('Good'));
+  const more = problems.length - SHOWN_PROBLEMS;
+  return problems.slice(0, SHOWN_PROBLEMS).map(say).join(separator) + (more > 0 ? ` (and ${more} more)` : '');
+}
+
 /** `[provider]a/b` from a provider and a slash path with no leading slash. */
 export function tagPath(provider: string, path: string): string {
   return `[${provider}]${path}`;

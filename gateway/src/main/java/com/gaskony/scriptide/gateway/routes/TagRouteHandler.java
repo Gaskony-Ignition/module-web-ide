@@ -46,6 +46,7 @@ import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
@@ -390,18 +391,24 @@ public final class TagRouteHandler {
         if (problem != null) {
             return HandlerSupport.error(resp, HttpServletResponse.SC_BAD_REQUEST, problem);
         }
+        JsonObject document = parseObject(body.json);
+        if (policy == CollisionPolicy.Rename && document != null && NewTags.bringsTypes(base, document)) {
+            // The platform's save then replaces definitions that are there.
+            return HandlerSupport.error(resp, HttpServletResponse.SC_BAD_REQUEST,
+                "A create cannot give the UDT definitions in '_types_' new names; import the document instead");
+        }
         audit(req, "tag-create:" + body.basePath, body.json);
         try {
             // The raw JSON text: toTagConfiguration parses a String with the tag
             // Gson itself, and rejects both a JsonElement and a plain Map as an
             // "unknown type".
-            List<TagConfiguration> configs = TagUtilities.toTagConfiguration(body.json, base);
+            List<TagConfiguration> configs = TagUtilities.toTagConfiguration(exact(body.json), base);
             TagProvider provider = manager.getTagProvider(base.getSource());
             if (provider == null) {
                 return HandlerSupport.error(resp, HttpServletResponse.SC_NOT_FOUND,
                     "No tag provider '" + base.getSource() + "'");
             }
-            NewTags sent = NewTags.of(provider, base, body.json, policy);
+            NewTags sent = NewTags.of(provider, base, document, policy);
             // The write timeout, not the read one: a pasted config can hold
             // thousands of tags.
             List<QualityCode> codes = provider.saveTagConfigsAsync(configs, policy)
@@ -592,7 +599,8 @@ public final class TagRouteHandler {
             audit(req, "tag-save:" + body.path, body.json);
             List<TagConfiguration> configs;
             try {
-                configs = TagUtilities.toTagConfiguration(HandlerSupport.GSON.toJson(edited), path.getParentPath());
+                configs = TagUtilities.toTagConfiguration(HandlerSupport.GSON.toJson(ExactNumbers.asText(edited)),
+                    path.getParentPath());
             } catch (Exception e) {
                 return HandlerSupport.error(resp, HttpServletResponse.SC_BAD_REQUEST,
                     "Not a valid tag configuration: " + rootMessage(e));
@@ -906,17 +914,31 @@ public final class TagRouteHandler {
         }
         audit(req, "tag-import:" + body.basePath, format + " " + body.content.length() + " chars");
         try {
+            boolean xml = "xml".equals(format);
+            boolean legacy = xml && !TagXml.isCurrentFormat(body.content);
             String content = body.content;
-            if ("xml".equals(format) && !TagXml.isCurrentFormat(content)) {
-                content = TagXml.rebaseLegacy(content, base.toStringPartial());
+            JsonObject document = xml ? null : parseObject(content);
+            CollisionPolicy sentPolicy = policy;
+            if (policy == CollisionPolicy.Rename) {
+                KeepBoth names = new KeepBoth(provider, base);
+                if (xml) {
+                    content = TagXml.renameTaken(content, base, names);
+                    // Every taken name is a free one now, and the folders above the base path must not get one.
+                    sentPolicy = legacy ? CollisionPolicy.Abort : policy;
+                } else if (document != null) {
+                    names.rename(document);
+                    content = HandlerSupport.GSON.toJson(document);
+                }
             }
             // The platform skips an Abort-refused tag and returns no codes at all, the same as for a
             // successful import, so a refusal is found beforehand. JSON only: XML names are not listed here.
-            List<String> refused = policy == CollisionPolicy.Abort && "json".equals(format)
+            List<String> refused = policy == CollisionPolicy.Abort && !xml
                 ? collidingNames(manager, base, content) : List.of();
-            NewTags sentTags = "json".equals(format) ? NewTags.of(provider, base, content, policy) : null;
+            NewTags sentTags = NewTags.of(provider, base,
+                xml ? TagXml.outline(content, policy == CollisionPolicy.Ignore) : document, sentPolicy);
             List<QualityCode> codes = provider
-                .importTagsAsync(base, content, format, policy, SecurityContext.systemContext())
+                .importTagsAsync(base, legacy ? TagXml.rebaseLegacy(content, base.toStringPartial())
+                    : xml ? content : exact(content), format, sentPolicy, SecurityContext.systemContext())
                 .get(HandlerSupport.PUSH_TIMEOUT_SECONDS, TimeUnit.SECONDS);
             Object result = qualityResult(resp, codes);
             if (!refused.isEmpty()) {
@@ -927,10 +949,10 @@ public final class TagRouteHandler {
                     results.add("Aborted: '" + name + "' already exists");
                 }
             }
-            if (sentTags != null) {
-                sentTags.checkKept((JsonObject) result, codes);
-            }
+            sentTags.checkKept((JsonObject) result, codes);
             return result;
+        } catch (org.xml.sax.SAXException e) {
+            return HandlerSupport.error(resp, HttpServletResponse.SC_BAD_REQUEST, "Not valid XML: " + rootMessage(e));
         } catch (TimeoutException e) {
             return outcomeUnknown(resp, "The import under '" + body.basePath + "'", NO_PUSH_ANSWER, e);
         } catch (Exception e) {
@@ -1071,12 +1093,17 @@ public final class TagRouteHandler {
     /** The tag's configuration, or {@code null} when the platform returns none. */
     static TagConfigurationModel fetch(TagProvider provider, TagPath path, boolean recursive,
                                                boolean localOnly) throws Exception {
-        // Mutable: the platform sorts the list in place.
-        List<TagPath> one = new ArrayList<>();
-        one.add(path);
-        List<TagConfigurationModel> models = tagConfigs(provider, one, recursive, localOnly)
+        List<TagConfigurationModel> models = tagConfigs(provider, new ArrayList<>(List.of(path)), recursive, localOnly)
             .get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
         return models == null || models.isEmpty() ? null : models.get(0);
+    }
+
+    /** The tags' own configurations with everything under them, in one read; not in the order asked. */
+    static List<TagConfigurationModel> fetchAll(TagProvider provider, Collection<TagPath> paths) throws Exception {
+        // Mutable: the platform sorts the list in place.
+        List<TagConfigurationModel> models = paths.isEmpty() ? null
+            : tagConfigs(provider, new ArrayList<>(paths), true, true).get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        return models == null ? List.of() : models.stream().filter(Objects::nonNull).toList();
     }
 
     /** What the tag inherits from its UDT definition as config JSON, without the identity keys; empty if nothing. */
@@ -1119,11 +1146,20 @@ public final class TagRouteHandler {
      * that differ only in how they were typed compare equal. {@code null} when it holds no tag.
      */
     private static JsonObject asStored(JsonObject config, TagPath parent) throws Exception {
-        JsonObject own = config.deepCopy();
-        own.remove("tags");
+        JsonObject copy = config.deepCopy();
+        copy.remove("tags");
+        JsonObject own = ExactNumbers.asText(copy);
         List<TagConfiguration> parsed = TagUtilities.toTagConfiguration(HandlerSupport.GSON.toJson(own), parent);
-        return parsed == null || parsed.isEmpty() ? null
+        JsonObject read = parsed == null || parsed.isEmpty() ? null
             : parseObject(TagUtilities.jsonToString(TagUtilities.toJsonObject(parsed.get(0))));
+        return read == null ? null : ExactNumbers.asText(read);
+    }
+
+    /** The document with the numbers the platform would round written as text; unchanged when it has none. */
+    private static String exact(String document) {
+        JsonObject typed = parseObject(document);
+        JsonObject sent = typed == null ? null : ExactNumbers.asText(typed);
+        return sent == typed ? document : HandlerSupport.GSON.toJson(sent);
     }
 
     /** A path with no tag behind it comes back as a model of type Unknown, not as null. */
@@ -1184,7 +1220,8 @@ public final class TagRouteHandler {
         if (problem != null) {
             return problem;
         }
-        if (misfit(config.get("value"), INT1) == null && misfit(config.get("parameters"), INT1) == null) {
+        JsonElement value = config.get("value");
+        if (misfit(value, INT1) == null && plus(value) == null && misfit(config.get("parameters"), INT1) == null) {
             return null;
         }
         TagConfigurationModel effective = fetch(provider, path, false, false);
@@ -1199,7 +1236,29 @@ public final class TagRouteHandler {
                 merged.addProperty("dataType", type);
             }
         }
-        return rangeProblem(merged);
+        // Named beside the value, the platform reads the value by it.
+        String plus = config.get("dataType") instanceof JsonPrimitive || !(merged.get("dataType") instanceof JsonPrimitive type)
+            ? null : plusProblem(type.getAsString(), value);
+        return plus != null ? plus : rangeProblem(merged);
+    }
+
+    /**
+     * What is wrong with "+5" for a tag of this type whose document does not name it: the platform then stores no value.
+     * {@code null} when nothing is, or when the type is not a number.
+     */
+    static String plusProblem(String type, JsonElement value) {
+        JsonPrimitive plus = WHOLE_NUMBERS.containsKey(type.replace("Array", "")) || type.startsWith("Float")
+            ? plus(value) : null;
+        return plus == null ? null : plus + " starts with a plus sign, which the gateway does not read here: leave it out";
+    }
+
+    /** The first text in it that starts with a plus sign, or {@code null}. */
+    private static JsonPrimitive plus(JsonElement value) {
+        if (value instanceof JsonArray array) {
+            return StreamSupport.stream(array.spliterator(), false).map(TagRouteHandler::plus).filter(Objects::nonNull)
+                .findFirst().orElse(null);
+        }
+        return value instanceof JsonPrimitive text && text.isString() && text.getAsString().startsWith("+") ? text : null;
     }
 
     /**
@@ -1233,37 +1292,48 @@ public final class TagRouteHandler {
      * tag's configuration, children included. A value the stored one leaves out is not judged: the tag inherits it.
      */
     static List<String> valuesNotKept(JsonObject typed, JsonObject stored, String at) {
+        return valuesNotKept(typed, stored, at, false);
+    }
+
+    /** {@code skipped}: the policy is Ignore, which leaves out all that an instance inside another is given. */
+    static List<String> valuesNotKept(JsonObject typed, JsonObject stored, String at, boolean skipped) {
         List<String> out = new ArrayList<>();
         JsonObject sent = named(typed);
         JsonElement mine = sent.get("value");
         JsonElement theirs = stored.get("value");
         if (mine != null && !mine.isJsonNull() && !mine.isJsonObject() && theirs != null) {
             if (theirs.isJsonNull()) {
-                out.add(mine + " was not kept: the gateway stored no value for '" + at + "'");
-            } else if (sent.get("dataType") instanceof JsonObject && isOtherNumber(mine, theirs)) {
-                out.add(mine + " was not kept: the gateway stored " + theirs + " for '" + at + "'");
+                out.add(brief(mine) + " was not kept: the gateway stored no value for '" + at + "'");
+            } else if ((sent.get("dataType") instanceof JsonObject || isUnjudged(sent)) && ExactNumbers.isOther(mine, theirs)) {
+                // Any other number is stored as it is, so another one there is somebody else's save.
+                out.add(brief(mine) + " was not kept: the gateway stored " + brief(theirs) + " for '" + at + "'");
             }
         }
-        if (sent.get("parameters") instanceof JsonObject given && stored.get("parameters") instanceof JsonObject held) {
+        if (sent.get("parameters") instanceof JsonObject given) {
+            JsonObject held = stored.get("parameters") instanceof JsonObject some ? some : new JsonObject();
             for (var entry : given.entrySet()) {
-                // One the definition does not have is left out by the platform, and is not judged.
-                if (entry.getValue() instanceof JsonObject parameter && parameter.get("value") instanceof JsonPrimitive value
+                if ("UdtInstance".equals(tagType(stored)) && (!skipped || stored.has("typeId"))
+                    && ignoringCase(held, entry.getKey()) == null) {
+                    out.add("parameter \"" + entry.getKey() + "\" of '" + at
+                        + "' was not kept: its UDT definition has no such parameter");
+                } else if (entry.getValue() instanceof JsonObject parameter && parameter.get("value") instanceof JsonPrimitive value
                     && ignoringCase(held, entry.getKey()) instanceof JsonObject kept) {
                     JsonElement now = kept.get("value");
                     if (now == null || now.isJsonNull()) {
-                        out.add(value + " was not kept: the gateway stored no value for parameter \"" + entry.getKey()
+                        out.add(brief(value) + " was not kept: the gateway stored no value for parameter \"" + entry.getKey()
                             + "\" of '" + at + "'");
-                    } else if (isOtherNumber(value, now)) {
-                        out.add(value + " was not kept: the gateway stored " + now + " for parameter \"" + entry.getKey()
+                    } else if (ExactNumbers.isOther(value, now)) {
+                        out.add(brief(value) + " was not kept: the gateway stored " + now + " for parameter \"" + entry.getKey()
                             + "\" of '" + at + "'");
                     }
                 }
             }
         }
+        Map<String, JsonObject> there = byName(stored);
         for (JsonObject child : children(sent)) {
-            JsonObject now = child(stored, nameIn(child));
+            JsonObject now = nameIn(child) == null ? null : there.get(nameIn(child).toLowerCase(Locale.ROOT));
             if (now != null) {
-                out.addAll(valuesNotKept(child, now, at + "/" + nameIn(child)));
+                out.addAll(valuesNotKept(child, now, at + "/" + nameIn(child), skipped));
             }
         }
         return out;
@@ -1274,10 +1344,24 @@ public final class TagRouteHandler {
             .filter(JsonObject.class::isInstance).map(JsonElement::getAsJsonObject).toList() : List.of();
     }
 
-    /** The child of that name, whatever its case, as the platform finds it. */
-    static JsonObject child(JsonObject tag, String name) {
-        return name == null ? null : children(tag).stream().filter(each -> name.equalsIgnoreCase(nameIn(each)))
-            .findFirst().orElse(null);
+    /** Its children by name in lower case, as the platform finds one whatever its case. */
+    static Map<String, JsonObject> byName(JsonObject tag) {
+        Map<String, JsonObject> out = new HashMap<>();
+        children(tag).stream().filter(each -> nameIn(each) != null)
+            .forEach(each -> out.putIfAbsent(nameIn(each).toLowerCase(Locale.ROOT), each));
+        return out;
+    }
+
+    /** A value as a sentence can hold it. */
+    static String brief(JsonElement value) {
+        String text = value.toString();
+        return text.length() <= MAX_SHOWN ? text : text.substring(0, MAX_SHOWN) + "…";
+    }
+
+    private static final int MAX_SHOWN = 80;
+
+    private static String tagType(JsonObject config) {
+        return config.get("tagType") instanceof JsonPrimitive type ? type.getAsString() : null;
     }
 
     static JsonElement ignoringCase(JsonObject object, String key) {
@@ -1291,35 +1375,15 @@ public final class TagRouteHandler {
      */
     private static List<String> savedValuesNotKept(TagProvider provider, TagPath path, JsonObject edited, String now)
             throws Exception {
-        JsonObject sent = edited.deepCopy();
-        if (!sent.has("dataType") && misfit(sent.get("value"), INT1) != null) {
-            JsonElement type = inheritedJson(path, fetch(provider, path, false, false)).get("dataType");
-            if (type != null) {
-                sent.add("dataType", type);
-            }
-        }
-        boolean instance = now != null && "UdtInstance".equals(tagTypeOf(now)) && holdsUnjudgedValue(sent);
+        boolean instance = now != null && "UdtInstance".equals(tagTypeOf(now)) && holdsUnjudgedValue(edited);
         JsonObject stored = now == null ? null
             : instance ? parseObject(toJson(fetch(provider, path, true, true))) : parseObject(now);
-        return stored == null ? List.of() : valuesNotKept(sent, stored, path.getItemName());
+        return stored == null ? List.of() : valuesNotKept(edited, stored, path.getItemName());
     }
 
     static String nameIn(JsonElement tag) {
         return tag instanceof JsonObject object && object.get("name") instanceof JsonPrimitive name
             ? name.getAsString() : null;
-    }
-
-    /** A number, or text that is one, kept as another number; not one that only lost the digits a Float4 has no room for. */
-    static boolean isOtherNumber(JsonElement mine, JsonElement theirs) {
-        if (!(mine instanceof JsonPrimitive a) || !(theirs instanceof JsonPrimitive b) || a.isBoolean() || !b.isNumber()) {
-            return false;
-        }
-        try {
-            double sent = a.getAsDouble();
-            return Math.abs(sent - b.getAsDouble()) > Math.abs(sent) * 1e-6;
-        } catch (NumberFormatException e) {
-            return false;
-        }
     }
 
     static boolean holdsUnjudgedValue(JsonObject typed) {
@@ -1330,7 +1394,8 @@ public final class TagRouteHandler {
 
     /** Whether it holds a value that not every type holds, and names no data type for it. */
     static boolean isUnjudged(JsonObject tag) {
-        return !(tag.get("dataType") instanceof JsonPrimitive) && misfit(tag.get("value"), INT1) != null;
+        return !(tag.get("dataType") instanceof JsonPrimitive)
+            && (misfit(tag.get("value"), INT1) != null || plus(tag.get("value")) != null);
     }
 
     /** The platform takes a parameter with a value and no data type for an Integer, whatever the definition says. */
@@ -1510,7 +1575,7 @@ public final class TagRouteHandler {
     }
 
     static final Range INT1 = Range.of(Byte.MIN_VALUE, Byte.MAX_VALUE);
-    private static final Range INT8 = Range.of(Long.MIN_VALUE, Long.MAX_VALUE);
+    static final Range INT8 = Range.of(Long.MIN_VALUE, Long.MAX_VALUE);
 
     static final Map<String, Range> WHOLE_NUMBERS = Map.of(
         "Int1", INT1,
@@ -1537,7 +1602,7 @@ public final class TagRouteHandler {
             return null;
         }
         try {
-            BigDecimal number = primitive.getAsBigDecimal();
+            BigDecimal number = new BigDecimal(primitive.getAsString().strip());
             return isNotWhole(primitive) || number.compareTo(range.min()) < 0 || number.compareTo(range.max()) > 0
                 ? primitive : null;
         } catch (NumberFormatException e) {
@@ -1573,9 +1638,9 @@ public final class TagRouteHandler {
 
     /**
      * The only text the platform is sure to read as the whole number it says. It reads "1e3" as 1, "0x10" and "" as 0
-     * and "4.7" as 5, and drops " 7 ".
+     * and "4.7" as 5, and drops " 7"; what follows the digits it does not mind, so a space there is let through.
      */
-    private static final Pattern WHOLE_TEXT = Pattern.compile("[+-]?[0-9]+(\\.0*)?");
+    private static final Pattern WHOLE_TEXT = Pattern.compile("\\+[0-9]+(\\.0*)?|-?[0-9]+(\\.0*)?\\s*");
 
     /** 4.7, but not 4.0; and any other text than a whole number's digits. */
     private static boolean isNotWhole(JsonPrimitive number) {

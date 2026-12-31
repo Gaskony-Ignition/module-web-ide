@@ -1,11 +1,11 @@
 package com.gaskony.scriptide.gateway.routes;
 
-import static com.gaskony.scriptide.gateway.routes.TagRouteHandler.child;
+import static com.gaskony.scriptide.gateway.routes.ExactNumbers.isOther;
+import static com.gaskony.scriptide.gateway.routes.TagRouteHandler.byName;
 import static com.gaskony.scriptide.gateway.routes.TagRouteHandler.children;
 import static com.gaskony.scriptide.gateway.routes.TagRouteHandler.fetch;
 import static com.gaskony.scriptide.gateway.routes.TagRouteHandler.holdsUnjudgedValue;
 import static com.gaskony.scriptide.gateway.routes.TagRouteHandler.ignoringCase;
-import static com.gaskony.scriptide.gateway.routes.TagRouteHandler.isOtherNumber;
 import static com.gaskony.scriptide.gateway.routes.TagRouteHandler.isUnjudged;
 import static com.gaskony.scriptide.gateway.routes.TagRouteHandler.nameIn;
 import static com.gaskony.scriptide.gateway.routes.TagRouteHandler.named;
@@ -14,7 +14,10 @@ import static com.gaskony.scriptide.gateway.routes.TagRouteHandler.parseObject;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
+import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonParseException;
+import com.google.gson.JsonParser;
 import com.google.gson.JsonPrimitive;
 import com.inductiveautomation.ignition.common.model.values.QualifiedValue;
 import com.inductiveautomation.ignition.common.model.values.QualityCode;
@@ -26,15 +29,22 @@ import com.inductiveautomation.ignition.common.tags.model.TagProvider;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.lang.reflect.Array;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Date;
 import java.util.HashMap;
-import java.util.Iterator;
+import java.util.IdentityHashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 /**
  * The values a create or an import gives tags with no data type named for them, such as a new UDT instance's own
@@ -46,25 +56,36 @@ final class NewTags {
 
     private static final Logger logger = LoggerFactory.getLogger(NewTags.class);
 
+    static final String TYPES = "_types_";
+
+    /** What a tag's configuration says besides its own settings and value. */
+    private static final Set<String> STRUCTURE = Set.of("name", "tagType", "typeId", "tags", "value");
+
+    /** A top-level tag of the document and the folder it goes in; {@code json} is the document's own object. */
+    record Top(TagPath parent, JsonObject json) {
+    }
+
     /**
      * A top-level tag of the document, without the values the write leaves out. {@code renamed}: another tag has its
      * name and the policy is Rename, so this one gets a new name.
      */
-    private record Tag(JsonObject json, boolean renamed) {
+    private record Tag(TagPath parent, JsonObject json, boolean renamed) {
     }
 
     /** A value to look for on the gateway. {@code stored}: the tag's configuration has it as it was sent. */
-    private record Value(TagPath path, String at, JsonElement sent, boolean stored) {
+    private record Value(String path, String at, JsonElement sent, boolean stored) {
     }
 
     private final TagProvider provider;
     private final TagPath base;
     private final List<Tag> tags;
+    private final boolean skips;
 
-    private NewTags(TagProvider provider, TagPath base, List<Tag> tags) {
+    private NewTags(TagProvider provider, TagPath base, List<Tag> tags, boolean skips) {
         this.provider = provider;
         this.base = base;
         this.tags = tags;
+        this.skips = skips;
     }
 
     // ---- before the write ------------------------------------------------------------------------------------------
@@ -78,7 +99,11 @@ final class NewTags {
         // A definition in the same document can change what the one on the gateway says.
         if (config != null && provider != null && holdsUnjudgedValue(config) && !definesTypes(config)) {
             try {
-                config = new Definitions(provider, policy).fillIn(config, base);
+                Definitions definitions = new Definitions(provider, policy);
+                config = definitions.fillIn(config, base);
+                if (definitions.problem != null) {
+                    return definitions.problem;
+                }
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             } catch (Exception e) {
@@ -93,50 +118,87 @@ final class NewTags {
      * The document as it is about to be sent. Read before the write: with Abort and Ignore, what a tag that is there
      * already holds is not what was sent, and afterwards nothing tells the two apart.
      */
-    static NewTags of(TagProvider provider, TagPath base, String document, CollisionPolicy policy) {
-        JsonObject root = parseObject(document);
+    static NewTags of(TagProvider provider, TagPath base, JsonObject document, CollisionPolicy policy) {
         List<Tag> tags = new ArrayList<>();
-        // Ignore leaves out every value of a new instance's members, those that fit included: they are there as soon
-        // as the instance is.
-        if (root != null && (policy == CollisionPolicy.Ignore || holdsUnjudgedValue(root))) {
-            for (JsonObject tag : topTags(root)) {
-                JsonObject held = policy == CollisionPolicy.Overwrite || policy == CollisionPolicy.MergeOverwrite
-                    ? null : heldAt(provider, base, tag);
-                boolean renamed = policy == CollisionPolicy.Rename && held != null;
-                tags.add(new Tag(renamed ? tag : withoutHeld(tag, held), renamed));
+        List<Top> tops = document == null ? List.of() : tops(base, document);
+        Map<String, JsonObject> held = Map.of();
+        if (policy != CollisionPolicy.Overwrite && policy != CollisionPolicy.MergeOverwrite) {
+            try {
+                held = stored(provider, tops.stream().map(NewTags::path).filter(Objects::nonNull).toList());
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            } catch (Exception e) {
+                // Taken for new.
+                logger.debug("Could not read what is under '{}' before writing there: {}", base, e.toString());
             }
         }
-        return new NewTags(provider, base, tags);
-    }
-
-    private static JsonObject heldAt(TagProvider provider, TagPath base, JsonObject tag) {
-        try {
-            return nameIn(tag) == null ? null : stored(provider, childPath(base, nameIn(tag)));
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-        } catch (Exception e) {
-            // Taken for new.
-            logger.debug("Could not read '{}' before writing it: {}", nameIn(tag), e.toString());
+        Set<String> seen = new HashSet<>();
+        for (Top top : tops) {
+            TagPath path = path(top);
+            JsonObject there = path == null ? null : held.get(key(path));
+            boolean renamed = policy == CollisionPolicy.Rename && path != null && (!seen.add(key(path)) || there != null);
+            tags.add(new Tag(top.parent(), renamed ? top.json() : withoutHeld(top.json(), there), renamed));
         }
-        return null;
+        return new NewTags(provider, base, tags, policy == CollisionPolicy.Ignore);
     }
 
-    /** The document's tags: those of an export's {@code tags} list, or the one it is. */
-    private static List<JsonObject> topTags(JsonObject document) {
+    /**
+     * The document's tags: those of an export's {@code tags} list, or the one it is. The platform merges a provider's
+     * {@code _types_} into its own whatever the policy, so the definitions and folders in it count as the tags here.
+     * One that comes to the provider's root on its own, or in a folder with nothing else, goes in there as well.
+     */
+    static List<Top> tops(TagPath base, JsonObject document) {
         JsonObject root = named(document);
-        return root.has("name") ? List.of(root) : children(root);
+        List<Top> out = new ArrayList<>();
+        for (JsonObject tag : root.has("name") ? List.of(document) : children(root)) {
+            boolean atRoot = base.toStringPartial().isEmpty();
+            if (atRoot && isTypes(tag)) {
+                TagPath types = childPath(base, TYPES);
+                children(named(tag)).forEach(each -> out.add(new Top(types, each)));
+            } else {
+                out.add(new Top(atRoot && isOnlyTypes(tag) ? childPath(base, TYPES) : base, tag));
+            }
+        }
+        return out;
     }
 
-    /** {@code tag} without the values of those of its tags that {@code held} has. */
+    /** Whether the document has a provider's {@code _types_} itself among its tags. */
+    static boolean bringsTypes(TagPath base, JsonObject document) {
+        JsonObject root = named(document);
+        return base.toStringPartial().isEmpty()
+            && (root.has("name") ? List.of(root) : children(root)).stream().anyMatch(NewTags::isTypes);
+    }
+
+    private static boolean isOnlyTypes(JsonObject typed) {
+        JsonObject tag = named(typed);
+        return "UdtType".equals(text(tag.get("tagType")))
+            || !children(tag).isEmpty() && children(tag).stream().allMatch(NewTags::isOnlyTypes);
+    }
+
+    private static boolean isTypes(JsonObject tag) {
+        return TYPES.equalsIgnoreCase(nameIn(named(tag)));
+    }
+
+    private static TagPath path(Top top) {
+        String name = nameIn(named(top.json()));
+        return name == null ? null : childPath(top.parent(), name);
+    }
+
+    static boolean isThere(TagProvider provider, TagPath path) throws Exception {
+        return config(fetch(provider, path, false, true)) != null;
+    }
+
+    /** {@code tag} with nothing but the names of those of its tags that {@code held} has. */
     private static JsonObject withoutHeld(JsonObject tag, JsonObject held) {
         if (held == null) {
             return tag;
         }
         JsonObject out = named(tag);
-        out.remove("value");
-        out.remove("parameters");
+        Map<String, JsonObject> there = byName(held);
         JsonArray tags = new JsonArray();
-        children(out).forEach(each -> tags.add(withoutHeld(each, child(held, nameIn(each)))));
+        children(out).forEach(each -> tags.add(withoutHeld(each, there.get(lower(nameIn(each))))));
+        out.entrySet().removeIf(each -> !STRUCTURE.contains(each.getKey()));
+        out.remove("value");
         out.add("tags", tags);
         return out;
     }
@@ -166,41 +228,85 @@ final class NewTags {
 
     private List<String> notKept(List<QualityCode> codes) throws Exception {
         // Rename answers Good("folder/the new name") for each tag it renamed, in the document's order.
-        Iterator<String> newPaths = codes.stream().filter(QualityCode::isGood).map(QualityCode::getDiagnosticMessage)
-            .filter(Objects::nonNull).toList().iterator();
+        List<TagPath> newPaths = codes.stream().filter(QualityCode::isGood).map(QualityCode::getDiagnosticMessage)
+            .filter(Objects::nonNull).map(path -> parse("[" + base.getSource() + "]" + path)).filter(Objects::nonNull)
+            .collect(Collectors.toCollection(ArrayList::new));
+        // The platform names what it refused itself.
+        boolean good = codes.stream().allMatch(QualityCode::isGood);
+        Map<Tag, TagPath> paths = new IdentityHashMap<>();
+        for (Tag tag : tags) {
+            TagPath path = path(new Top(tag.parent(), tag.json()));
+            TagPath renamed = path == null || !tag.renamed() ? null
+                : newPaths.stream().filter(each -> isNewNameOf(path, each)).findFirst().orElse(null);
+            newPaths.remove(renamed);
+            if (path != null) {
+                paths.put(tag, renamed == null ? path : renamed);
+            }
+        }
+        Map<String, JsonObject> now = stored(provider, paths.values());
         List<String> out = new ArrayList<>();
         List<Value> values = new ArrayList<>();
         for (Tag tag : tags) {
-            String name = nameIn(tag.json());
-            TagPath path = tag.renamed() && newPaths.hasNext() ? parse("[" + base.getSource() + "]" + newPaths.next())
-                : name == null ? null : childPath(base, name);
-            JsonObject stored = stored(provider, path);
+            TagPath path = paths.get(tag);
+            JsonObject stored = path == null ? null : now.get(key(path));
             if (stored != null) {
-                out.addAll(TagRouteHandler.valuesNotKept(tag.json(), stored, path.getItemName()));
-                collect(tag.json(), stored, path, path.getItemName(), values);
+                out.addAll(TagRouteHandler.valuesNotKept(tag.json(), stored, path.getItemName(), skips));
+                collect(tag.json(), stored, path.toStringFull(), path.getItemName(), false, good, out, values);
+            } else if (path != null && good) {
+                out.add(notMade(path.getItemName()));
             }
         }
         out.addAll(misread(values));
         return out;
     }
 
-    /** The values that the comparison of the two configurations does not settle. */
-    private static void collect(JsonObject typed, JsonObject stored, TagPath path, String at, List<Value> out) {
+    /** The platform's new name differs in a number: Pump becomes Pump 1, and Pump2 becomes Pump3. */
+    private static boolean isNewNameOf(TagPath path, TagPath renamed) {
+        return key(path.getParentPath()).equals(key(renamed.getParentPath()))
+            && withoutNumbers(path).equals(withoutNumbers(renamed));
+    }
+
+    private static String withoutNumbers(TagPath path) {
+        return lower(path.getItemName()).replaceAll("[0-9 ]", "");
+    }
+
+    private static String notMade(String at) {
+        return "'" + at + "' was not made: the gateway does not have it";
+    }
+
+    /**
+     * The values that the comparison of the two configurations does not settle, and what else is missing.
+     * {@code inside}: the tag is part of a UDT, so what it leaves out it inherits.
+     */
+    private void collect(JsonObject typed, JsonObject stored, String path, String at, boolean inside, boolean good,
+                         List<String> missing, List<Value> out) {
         JsonObject tag = named(typed);
         JsonElement sent = tag.get("value");
         JsonElement kept = stored.get("value");
-        if (sent != null && !sent.isJsonNull() && !sent.isJsonObject()) {
-            // With another number stored for a bound data type, or no value, valuesNotKept has said so.
-            if (kept == null || isUnjudged(tag) && !kept.isJsonNull()
-                && !(tag.get("dataType") instanceof JsonObject && isOtherNumber(sent, kept))) {
+        if (sent != null && !sent.isJsonNull()) {
+            // With another value stored, or none, valuesNotKept has said so.
+            if (kept == null ? inside && (skips || !sent.isJsonObject())
+                : !sent.isJsonObject() && isUnjudged(tag) && !kept.isJsonNull() && !isOther(sent, kept)) {
                 out.add(new Value(path, at, sent, kept != null));
             }
         }
+        if (skips && inside) {
+            List<String> left = tag.entrySet().stream()
+                .filter(each -> !STRUCTURE.contains(each.getKey()) && !each.getValue().isJsonNull())
+                .map(Map.Entry::getKey).filter(key -> !stored.has(key)).toList();
+            if (!left.isEmpty()) {
+                missing.add(String.join(", ", left) + ": not kept for '" + at + "', which goes by its UDT definition");
+            }
+        }
+        boolean part = inside || "UdtInstance".equals(text(stored.get("tagType"))) || text(stored.get("typeId")) != null;
+        Map<String, JsonObject> now = byName(stored);
         for (JsonObject child : children(tag)) {
             String name = nameIn(child);
-            JsonObject now = child(stored, name);
-            if (now != null) {
-                collect(child, now, childPath(path, name), at + "/" + name, out);
+            JsonObject there = now.get(lower(name));
+            if (there != null) {
+                collect(child, there, path + "/" + name, at + "/" + name, part, good, missing, out);
+            } else if (name != null && good) {
+                missing.add(notMade(at + "/" + name));
             }
         }
     }
@@ -214,8 +320,8 @@ final class NewTags {
             return List.of();
         }
         List<TagPath> paths = new ArrayList<>();
-        values.forEach(each -> paths.add(parse(each.path().toStringFull() + ".DataType")));
-        values.forEach(each -> paths.add(each.path()));
+        values.forEach(each -> paths.add(parse(each.path() + ".DataType")));
+        values.forEach(each -> paths.add(parse(each.path())));
         List<QualifiedValue> read = provider.readAsync(paths, SecurityContext.systemContext())
             .get(TagRouteHandler.TIMEOUT_SECONDS, TimeUnit.SECONDS);
         List<String> out = new ArrayList<>();
@@ -226,33 +332,100 @@ final class NewTags {
             TagRouteHandler.Range range = type == null ? null : TagRouteHandler.wholeRange(type, value.sent());
             JsonPrimitive misfit = range == null ? null : TagRouteHandler.misfit(value.sent(), range);
             if (misfit != null) {
-                out.add(misfit + " was not kept: '" + value.at() + "' is " + type + ", which holds whole numbers from "
+                out.add(TagRouteHandler.brief(misfit) + " was not kept: '" + value.at() + "' is " + type + ", which holds whole numbers from "
                     + range.min() + " to " + range.max());
-            } else if ((type == null || !value.stored()) && reading.getQuality().isGood()
-                && isOther(value.sent(), TagRouteHandler.plain(reading.getValue()))) {
+            } else if (skips && !value.stored() ? isDifferent(value.sent(), json(reading.getValue()))
+                : reading.getQuality().isGood() && (type == null || !value.stored()
+                    ? isOtherPlain(value.sent(), TagRouteHandler.plain(reading.getValue()))
+                    : ExactNumbers.isBeyondDouble(value.sent()) && isOther(value.sent(), json(reading.getValue())))) {
                 // A parameter that names no data type, such as Double, or a value left out. A UDT definition's own
                 // member has no reading.
-                out.add(value.sent() + " was not kept: the gateway reads " + TagRouteHandler.plain(reading.getValue())
-                    + " for '" + value.at() + "'");
+                JsonElement now = json(reading.getValue());
+                out.add(TagRouteHandler.brief(value.sent()) + " was not kept: the gateway reads "
+                    + (now.isJsonNull() ? "no value" : TagRouteHandler.brief(now)) + " for '" + value.at() + "'");
             }
         }
         return out;
     }
 
-    private static boolean isOther(JsonElement sent, JsonElement read) {
-        return isOtherNumber(sent, read) || sent instanceof JsonPrimitive mine && read instanceof JsonPrimitive theirs
+    private static boolean isOtherPlain(JsonElement sent, JsonElement read) {
+        return isOther(sent, read) || sent instanceof JsonPrimitive mine && read instanceof JsonPrimitive theirs
             && (mine.isString() && theirs.isString() || mine.isBoolean() && theirs.isBoolean()) && !mine.equals(theirs);
+    }
+
+    /** Whether a value that is not in the tag's configuration is other than what the tag has without it. */
+    private static boolean isDifferent(JsonElement sent, JsonElement read) {
+        if (read.isJsonNull() || sent.isJsonNull()) {
+            return read.isJsonNull() != sent.isJsonNull();
+        }
+        if (sent instanceof JsonArray mine && read instanceof JsonArray theirs) {
+            boolean different = mine.size() != theirs.size();
+            for (int i = 0; i < mine.size() && !different; i++) {
+                different = isDifferent(mine.get(i), theirs.get(i));
+            }
+            return different;
+        }
+        if (!(sent instanceof JsonPrimitive mine) || !(read instanceof JsonPrimitive theirs)) {
+            // A Document reads as its own JSON text.
+            return !(read instanceof JsonPrimitive text) || !HandlerSupport.sameJson(sent, parsed(text.getAsString()));
+        }
+        return theirs.isNumber() && !mine.isBoolean() ? isOther(mine, theirs) || !isNumber(mine)
+            : !mine.getAsString().equalsIgnoreCase(theirs.getAsString());
+    }
+
+    private static boolean isNumber(JsonPrimitive value) {
+        try {
+            value.getAsBigDecimal();
+            return true;
+        } catch (NumberFormatException e) {
+            return false;
+        }
+    }
+
+    private static JsonElement parsed(String text) {
+        try {
+            return JsonParser.parseString(text);
+        } catch (JsonParseException e) {
+            return JsonNull.INSTANCE;
+        }
+    }
+
+    /** A reading as a configuration writes it: an array as a list, a date as its milliseconds. */
+    private static JsonElement json(Object value) {
+        if (value != null && value.getClass().isArray()) {
+            JsonArray out = new JsonArray();
+            for (int i = 0; i < Array.getLength(value); i++) {
+                out.add(json(Array.get(value, i)));
+            }
+            return out;
+        }
+        return TagRouteHandler.plain(value instanceof Date date ? date.getTime() : value);
     }
 
     // ---- shared ---------------------------------------------------------------------------------------------------
 
-    private static TagPath childPath(TagPath parent, String name) {
+    private static String lower(String name) {
+        return name == null ? null : name.toLowerCase(Locale.ROOT);
+    }
+
+    private static String key(TagPath path) {
+        return lower(path.toStringFull());
+    }
+
+    static TagPath childPath(TagPath parent, String name) {
         return parse(parent.toStringFull() + (parent.toStringPartial().isEmpty() ? "" : "/") + name);
     }
 
-    /** A tag's own configuration with everything under it; {@code null} when there is none. */
-    private static JsonObject stored(TagProvider provider, TagPath path) throws Exception {
-        return config(path == null ? null : fetch(provider, path, true, true));
+    /** The tags' own configurations with everything under them, by {@link #key}; without those that are not there. */
+    private static Map<String, JsonObject> stored(TagProvider provider, Collection<TagPath> paths) throws Exception {
+        Map<String, JsonObject> out = new HashMap<>();
+        for (TagConfigurationModel model : TagRouteHandler.fetchAll(provider, paths)) {
+            JsonObject config = config(model);
+            if (config != null) {
+                out.put(key(model.getPath()), config);
+            }
+        }
+        return out;
     }
 
     private static JsonObject config(TagConfigurationModel model) throws Exception {
@@ -260,7 +433,7 @@ final class NewTags {
         return json == null || TagRouteHandler.isUnknown(json) ? null : parseObject(json);
     }
 
-    private static String text(JsonElement element) {
+    static String text(JsonElement element) {
         return element instanceof JsonPrimitive primitive ? primitive.getAsString() : null;
     }
 
@@ -270,6 +443,8 @@ final class NewTags {
         private final TagProvider provider;
         private final CollisionPolicy policy;
         private final Map<String, JsonObject> read = new HashMap<>();
+        /** The first value found that only its type, known here, shows to be one the platform would drop. */
+        private String problem;
 
         Definitions(TagProvider provider, CollisionPolicy policy) {
             this.provider = provider;
@@ -315,6 +490,8 @@ final class NewTags {
                     : read(definition).get("dataType"), parameters);
                 if (type != null) {
                     tag.addProperty("dataType", type);
+                    String plus = TagRouteHandler.plusProblem(type, tag.get("value"));
+                    problem = problem != null || plus == null ? problem : "tag \"" + name + "\", " + plus;
                 }
             }
             return withChildren(tag, at, definition, given);
@@ -322,7 +499,7 @@ final class NewTags {
 
         /** Whether the write makes it from the document alone: what is there already can have data types of its own. */
         private boolean isMadeAnew(TagPath at) throws Exception {
-            return policy == CollisionPolicy.Overwrite || policy == CollisionPolicy.Rename || stored(provider, at) == null;
+            return policy == CollisionPolicy.Overwrite || policy == CollisionPolicy.Rename || !isThere(provider, at);
         }
 
         /** The instance's own parameters, and the definition's for those it does not give. */

@@ -25,6 +25,8 @@ export interface TagNameDialogProps {
   };
   /** `labels` maps an option's value to the words shown; the value still goes to the gateway. */
   choice?: { label: string; options: string[]; initial?: string; labels?: Record<string, string> };
+  /** A line under the choice. */
+  note?: string;
   submitLabel: string;
   busy?: boolean;
   error?: string | null;
@@ -45,7 +47,7 @@ export function validateTagName(name: string): string | null {
 }
 
 export default function TagNameDialog({
-  title, field, choice, submitLabel, busy = false, error = null, onSubmit, onCancel,
+  title, field, choice, note, submitLabel, busy = false, error = null, onSubmit, onCancel,
 }: TagNameDialogProps) {
   const [value, setValue] = useState(field?.initial ?? '');
   const [picked, setPicked] = useState(choice?.initial ?? choice?.options[0] ?? '');
@@ -113,6 +115,7 @@ export default function TagNameDialog({
             </select>
           </>
         )}
+        {note && <p className="tag-dialog-hint">{note}</p>}
         {problem && <p className="tag-dialog-problem" role="alert">{problem}</p>}
         {error && <p className="tag-dialog-problem" role="alert">{error}</p>}
         <div className="tag-dialog-actions">

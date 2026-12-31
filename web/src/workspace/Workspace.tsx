@@ -90,7 +90,7 @@ import type { ActiveSource } from '../components/ScriptConsole';
 import QueryBrowser from '../components/QueryBrowser';
 import TagTree, { type TagClipboard } from '../components/TagTree';
 import TagEditor from '../components/TagEditor';
-import { fetchTagEdit, saveTagConfig, type TagMutationResult } from '../api/tags';
+import { fetchTagEdit, saveTagConfig, tagProblems, type TagMutationResult } from '../api/tags';
 import StartPage from '../components/StartPage';
 import StatusFooter from '../components/StatusFooter';
 import { environmentText, useEnvironment } from '../lib/environment';
@@ -2166,7 +2166,7 @@ export default function Workspace({ session }: WorkspaceProps) {
           // as an unsaved change, so the next save is of the corrected value and not a conflict with this one.
           setNotice({
             kind: 'error',
-            text: `${doc.label}: ${result.results.filter((each) => each !== 'Good').join('. ')}. `
+            text: `${doc.label}: ${tagProblems(result.results)}. `
               + 'What you typed is still in this tab.',
           });
           setTagTreeNonce((n) => n + 1);
@@ -2174,7 +2174,7 @@ export default function Workspace({ session }: WorkspaceProps) {
           return NOT_SAVED;
         }
         if (!result.ok) {
-          setNotice({ kind: 'error', text: `The gateway refused ${doc.label}: ${result.results.join(', ')}` });
+          setNotice({ kind: 'error', text: `The gateway refused ${doc.label}: ${tagProblems(result.results, ', ')}` });
           return NOT_SAVED;
         }
         commitSaved(doc.uri, source, result.signature);

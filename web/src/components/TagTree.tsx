@@ -24,7 +24,7 @@ import {
 } from 'react';
 import {
   browseTags, createTags, deleteTags, exportTags, fetchTagProviders, importTags, moveTags,
-  parseTagInput, qualityCode, readTags, renameTag, tagInputError, writeTag,
+  parseTagInput, qualityCode, readTags, renameTag, tagInputError, tagProblems, writeTag,
   type TagCollision, type TagMutationResult, type TagNode, type TagValue,
 } from '../api/tags';
 import { ApiError } from '../api/scripts';
@@ -401,8 +401,8 @@ export default function TagTree({
       const result = await write();
       if (!result.ok) {
         noticeRef.current('error', result.notKept
-          ? `${label}: ${result.results.filter((each) => each !== 'Good').join('. ')}`
-          : `${label} refused: ${result.results.map(qualityCode).join(', ')}`);
+          ? `${label}: ${tagProblems(result.results)}`
+          : `${label} refused: ${tagProblems(result.results, ', ', qualityCode)}`);
         await refreshAll();
         return false;
       }
@@ -1042,6 +1042,8 @@ export default function TagTree({
             initial: 'Abort',
             labels: COLLISION_LABELS,
           }}
+          note={prompt.format === 'xml'
+            ? 'Numbers in an XML file are not checked. The gateway may round or drop one that does not fit.' : undefined}
           submitLabel={busy ? 'Importing…' : 'Import'}
           busy={busy}
           error={promptError}

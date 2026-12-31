@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  exportTags, fetchTagEdit, moveTags, parseTagInput, qualityCode, renameTag, saveTagConfig, tagInputError, tagPath,
+  exportTags, fetchTagEdit, moveTags, parseTagInput, qualityCode, renameTag, saveTagConfig, tagInputError, tagPath, tagProblems,
   writeTag,
 } from './tags';
 import { ApiError } from './scripts';
@@ -78,6 +78,15 @@ describe('qualityCode', () => {
   it('drops the diagnostic text so a bad quality fits on its row', () => {
     expect(qualityCode('Bad_NodeIdUnknown("CreateMonitoredItems failed")')).toBe('Bad_NodeIdUnknown');
     expect(qualityCode('Good')).toBe('Good');
+  });
+});
+
+describe('tagProblems', () => {
+  it('leaves out every result that starts with Good, and counts what it does not show', () => {
+    const skipped = Array.from({ length: 40 }, (_each, i) => `Good("Ignored: Tag already present. path=i${i}")`);
+    expect(tagProblems([...skipped, 'Good', "40000 was not kept: 'a/m' is Int2"])).toBe("40000 was not kept: 'a/m' is Int2");
+    expect(tagProblems(['a', 'Good', 'b', 'c', 'd', 'e'])).toBe('a. b. c (and 2 more)');
+    expect(tagProblems(['Good', 'Bad_Failure("x")', "Aborted: 'i'"], ', ', qualityCode)).toBe("Bad_Failure, Aborted: 'i'");
   });
 });
 
