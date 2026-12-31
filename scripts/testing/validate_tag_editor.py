@@ -619,6 +619,7 @@ def api_checks():
     keep_both_checks()
     exact_number_checks()
     skip_checks()
+    stop_checks()
 
     # ---- export / import round trip
     ex = call("GET", "/api/tags/export?path=" + q(FP + "/sub"))
@@ -984,10 +985,7 @@ def keep_both_checks():
                                  "tags": [{"name": "n", "tagType": "AtomicTag", "value": 9}]})
     import_json(ROOT, [folder("_types_", definitions(50)), user], "Overwrite")
     xml = xml_of(f"{TYPES}/{group}", ROOT + PFX + "user")
-    # In the wrapper that the export of a whole provider has.
-    start = xml.index("<Tag ")
-    xml = xml[:start] + '<Tag name="" type="Provider"><Tags>' + xml[start:]
-    xml = xml[:xml.rindex("</Tags>")] + "</Tags></Tag></Tags>"
+    xml = as_provider(xml)
     seen = []
     for how in (lambda: import_json(ROOT, [user, folder("_types_", definitions(50))], "Rename"), lambda: import_xml(ROOT, xml, "Rename")):
         delete(ROOT + PFX + "user", f"{TYPES}/{group}")
@@ -1149,6 +1147,33 @@ def skip_checks():
            [r["text"], stored])
     delete(made, f"{TYPES}/{name}")
 
+    # What is left out and is the definition's anyway loses nothing.
+    table = {"columns": [{"name": "a", "type": "java.lang.Integer"}], "rows": [[1], [2]]}
+    other = {**table, "rows": [[1], [3]]}
+    create(TYPES, {"name": name, "tagType": "UdtType", "tags": [
+        atomic("same", value=5, documentation="ours", engUnit="kW"), {**atomic("table", "DataSet"), "value": table},
+        {**atomic("table2", "DataSet"), "value": table}]})
+
+    def member(tag, **given):
+        return {"name": tag, "tagType": "AtomicTag", **given}
+
+    given = instance("equal", tags=[member("same", documentation="ours", enabled=True, engUnit="kW"), member("table", value=table)])
+    create(FP, folder("source", instance("equalx", tags=[member("same", documentation="ours", engUnit="kW")])))
+    xml = xml_of(FP + "/source/equalx")
+    equal = [import_json(FP, [given], "Ignore"), create(FP, {**given, "name": "equal2"}, "Ignore"), import_xml(FP, xml, "Ignore")]
+    differs = import_json(FP, [instance("differs", tags=[member("same", documentation="ours", engUnit="MW"), member("table", value=table),
+                                                         member("table2", value=other)])], "Ignore")
+    left = [edit(f"{FP}/{at}/same")["local_obj"] for at in ("equal", "equal2", "equalx", "differs")]
+    said = [each for each in differs["json"]["results"] if "not kept" in each]
+    record("...but not what the definition, or the default, has in the same way: a property and a table; of the others only the one that differs is",
+           left == [{"name": "same", "tagType": "AtomicTag"}] * 4 and [ok(r) for r in equal] == [True] * 3
+           and ok(differs) is False and len(said) == 2 and any(each.startswith("engUnit: ") for each in said)
+           and any("'differs/table2'" in each for each in said), [[r["text"] for r in equal], said, left])
+    more = import_json(TYPES, [{"name": name, "tagType": "UdtType", "tags": [atomic("same", value=5), atomic("extra", value=1)]}], "Ignore")
+    record("an import with Ignore of a definition that is there adds the member that only the file's has, and names nothing",
+           ok(more) is True and tree(f"{TYPES}/{name}").get("extra") == 1, [more["text"], tree(f"{TYPES}/{name}")])
+    delete(*[f"{FP}/{at}" for at in ("source", "equal", "equal2", "equalx", "differs")], f"{TYPES}/{name}")
+
     # Finding a stored tag must not take a look at every other one: the time then grows with the square of the folder.
     many = [folder("many", *[atomic(f"t{i}", value=i) for i in range(6000)])]
     import_json(FP, many, "Overwrite")
@@ -1161,6 +1186,99 @@ def skip_checks():
     record("an import with Ignore of 6000 tags that are there takes no more than four times as long as one that writes them all",
            took["Ignore"] < 4 * took["Overwrite"], took)
     delete(FP + "/many")
+
+
+def stop_file(letter, value=50):
+    """A file of definitions, one in a folder and one beside it, with a folder of tags beside them. The names are used once."""
+    group, lone, top = f"{PFX}stop_{letter}g", f"{PFX}stop_{letter}d", f"{PFX}stop_{letter}"
+    udt = lambda name, *more: {"name": name, "tagType": "UdtType", "tags": [atomic("m", value=value), *more]}  # noqa: E731
+    tags = folder(top, atomic("a", value=value), {"name": "i", "tagType": "UdtInstance", "typeId": f"{group}/K",
+                                                  "tags": [{"name": "m", "tagType": "AtomicTag", "value": value + 1}]})
+    return group, lone, top, [folder("_types_", folder(group, udt("K")), udt(lone)), tags]
+
+
+def as_provider(xml):
+    """An export's tags in the wrapper that the export of a whole provider has."""
+    start, end = xml.index("<Tag "), xml.rindex("</Tags>")
+    return xml[:start] + '<Tag name="" type="Provider"><Tags>' + xml[start:end] + "</Tags></Tag></Tags>"
+
+
+def stop_checks():
+    """Abort: the platform makes what is new, puts it in the folders that are there too, and leaves out each other tag that is."""
+    def gone(group, lone, top):
+        delete(ROOT + top, f"{TYPES}/{group}", f"{TYPES}/{lone}")
+
+    def provider_json(tags):
+        return call("POST", "/api/tags/import", {"basePath": ROOT, "format": "json", "collision": "Abort",
+                                                 "content": json.dumps({"tagType": "Provider", "name": "", "tags": tags})})
+
+    def exported(letter):
+        """The same file as XML, exported from the gateway, which then does not have it any more."""
+        group, lone, top, tags = stop_file(letter)
+        import_json(ROOT, tags, "Overwrite")
+        xml = xml_of(f"{TYPES}/{group}", f"{TYPES}/{lone}", ROOT + top)
+        gone(group, lone, top)
+        return xml
+
+    def ways(first):
+        """(names, how to import) for JSON, XML and both forms of a whole provider's export"""
+        letters = [chr(ord(first) + n) for n in range(4)]
+        made = [stop_file(letter) for letter in letters]
+        xml = {n: exported(letters[n]) for n in (1, 3)}
+        return [(made[0][:3], lambda: import_json(ROOT, made[0][3])), (made[1][:3], lambda: import_xml(ROOT, xml[1])),
+                (made[2][:3], lambda: provider_json(made[2][3])), (made[3][:3], lambda: import_xml(ROOT, as_provider(xml[3])))]
+
+    def held(group, lone, top):
+        return [tree(f"{TYPES}/{group}"), tree(f"{TYPES}/{lone}"), tree(ROOT + top)]
+
+    whole = [{"K": {"m": 50}}, {"m": 50}, {"a": 50, "i": {"m": 51}}]
+    seen = []
+    for at, how in ways("a"):
+        r = how()
+        seen.append([ok(r), held(*at), r["text"]])
+        again = how()
+        seen[-1] += [ok(again), held(*at), again["json"]["results"][-1], again["json"].get("notKept"), at]
+        gone(*at)
+    record("an import with Abort of a file with _types_ and a folder beside it, none of it there, is a success: JSON, XML and the export of a whole provider",
+           len(seen) == 4 and all(each[:2] == [True, whole] for each in seen), [each[:3] for each in seen])
+    record("...and the same import again says which were there, that nothing was made, and changes nothing",
+           all(each[3:5] == [False, whole] and each[6] is None and each[5].endswith("were not imported; nothing was made")
+               and " and 1 more were there already" in each[5] and len(set(each[5].split("'")[1::2])) == 3
+               and set(each[5].split("'")[1::2]) < {f"_types_/{each[7][0]}/K", f"_types_/{each[7][1]}", each[7][2] + "/a", each[7][2] + "/i"}
+               for each in seen), [each[3:] for each in seen])
+
+    seen = []
+    for (group, lone, top), how in ways("e"):
+        # The folders are there, and none of the file's tags.
+        import_json(ROOT, [folder("_types_", folder(group, {"name": "Old", "tagType": "UdtType", "tags": [atomic("m", value=1)]})),
+                           folder(top, atomic("old", value=1))], "Overwrite")
+        r = how()
+        seen.append([ok(r), held(group, lone, top), r["text"]])
+        gone(group, lone, top)
+    record("...and so is one that only adds to folders that are there",
+           all(each[:2] == [True, [{"Old": {"m": 1}, "K": {"m": 50}}, {"m": 50}, {"old": 1, "a": 50, "i": {"m": 51}}]] for each in seen), seen)
+
+    seen = []
+    for (group, lone, top), how in ways("i"):
+        import_json(ROOT, [folder("_types_", {"name": lone, "tagType": "UdtType", "tags": [atomic("m", value=1)]}),
+                           folder(top, atomic("a", value=1))], "Overwrite")
+        r = how()
+        said = [each for each in r["json"]["results"] if each != "Good"]
+        seen.append([ok(r), held(group, lone, top) == [{"K": {"m": 50}}, {"m": 1}, {"a": 1, "i": {"m": 51}}],
+                     len(said) == 1 and sorted(said[0].split(" were there")[0].split(", ")) == sorted([f"'_types_/{lone}'", f"'{top}/a'"])
+                     and said[0].endswith("; everything else in the file was made"), said, held(group, lone, top)])
+        gone(group, lone, top)
+    record("...while one that meets a definition and a tag that are there names those two and no other, says the rest was made, and leaves them as they were",
+           all(each[:3] == [False, True, True] for each in seen), seen)
+
+    group, lone, top, tags = stop_file("m")
+    import_json(ROOT, [folder("_types_", folder(group, {"name": "K", "tagType": "UdtType", "tags": [atomic("m", value=1)]}))], "Overwrite")
+    tags[1]["tags"][1]["tags"].append({"name": "new", "tagType": "AtomicTag", "value": 3})   # the definition there has no such member
+    r = import_json(ROOT, tags)
+    record("...and with something else refused as well it does not say that the rest was made",
+           ok(r) is False and f"'_types_/{group}/K' was there already and was not imported" in r["json"]["results"]
+           and "Bad_Unsupported" in r["text"] and "everything else" not in r["text"], r["text"])
+    gone(group, lone, top)
 
 
 def xml_roundtrip():
@@ -1719,7 +1837,7 @@ def tree_checks():
            and pg().locator("#tag-dialog-choice option").evaluate_all("e => e.map(o => o.value)")
            == ["Abort", "Overwrite", "Rename", "Ignore", "MergeOverwrite"]
            and pg().locator("#tag-dialog-choice option").all_inner_texts()
-           == ["Stop, and change nothing", "Replace the existing tag", "Keep both (the new tag gets a new name)",
+           == ["Stop at each tag that exists, and make the rest", "Replace the existing tag", "Keep both (the new tag gets a new name)",
                "Skip tags that already exist", "Merge into the existing tag (the imported values win)"])
     dialog().locator("button[type=submit]").click()
     record("Import (file chooser) creates the tag under the chosen folder", until(lambda: exists(FP + "/sub/n_imported"), 8) is True)
@@ -2658,13 +2776,13 @@ def editor_checks():
     close_all_tabs()
 
     # the same for a new instance, which the page makes from a file
-    def import_file(config, choice=None, name="new.json", look=lambda: None):
+    def import_file(config, choice=None, name="new.json", look=lambda: None, into=FP):
         path = Path(tempfile.mkdtemp()) / name
         path.write_text(config if isinstance(config, str) else json.dumps(config))
         while page.locator(".workspace-notice-dismiss").count():   # what the last save or import said
             page.locator(".workspace-notice-dismiss").first.click()
         with page.expect_file_chooser(timeout=8000) as chooser:
-            ctx(FP, "Import…")
+            ctx(into, "Import…")
         chooser.value.set_files(str(path))
         dialog().wait_for(state="visible", timeout=8000)
         look()
@@ -2715,6 +2833,25 @@ def editor_checks():
     record("...and with that line it fits at 1366x640 and 1920x1080 with no page scroll or stray scroll bar",
            all(not faults and shown for faults, shown in lines[1][1].values()), lines[1])
     delete(*[f"{FP}/{at}" for at in ("source", "bothj", "bothj 1", "bothx", "bothx 1")])
+
+    # Stop, for a file with definitions, a definition beside a folder of them, and tags
+    group, lone, top, tags = stop_file("p")
+    clean = lambda: delete(ROOT + top, f"{TYPES}/{group}", f"{TYPES}/{lone}")  # noqa: E731
+    told, seen = import_file({"tags": tags}, "Abort", into=ROOT)
+    made = [tree(f"{TYPES}/{group}"), tree(f"{TYPES}/{lone}"), tree(ROOT + top)]
+    record("Stop on the page, for a file with _types_ and tags that are not there, makes them all and says it was imported",
+           told.startswith("Imported new.json") and made == [{"K": {"m": 50}}, {"m": 50}, {"a": 50, "i": {"m": 51}}], [told, made])
+    clean()
+    group, lone, top, tags = stop_file("q")
+    create(TYPES, {"name": lone, "tagType": "UdtType", "tags": [atomic("m", value=1)]})
+    told, looked = import_file({"tags": tags}, "Abort", into=ROOT)
+    made = [tree(f"{TYPES}/{group}"), tree(f"{TYPES}/{lone}"), tree(ROOT + top)]
+    record("...and where one definition is there, says that this one was not imported and everything else was made",
+           told.startswith(f"Import: '_types_/{lone}' was there already and was not imported; everything else in the file was made")
+           and made == [{"K": {"m": 50}}, {"m": 1}, {"a": 50, "i": {"m": 51}}], [told, made])
+    record("...both of these are shown whole at 1366x640 and 1920x1080 with nothing scrolling that should not",
+           all(not faults and shown for each in (seen, looked) for faults, shown in each.values()), [seen, looked])
+    clean()
 
     # Skip, with forty there already
     there = [new_instance(f"s{i}") for i in range(40)]

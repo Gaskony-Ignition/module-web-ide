@@ -744,46 +744,6 @@ public final class TagRouteHandler {
     }
 
     /** Tag names are case-insensitive in Ignition, so "Pump" collides with "pump". */
-    /** Top-level tags of an exported JSON document ({@code {"tags":[..]}} or one tag) that already exist under base. */
-    private static List<String> collidingNames(GatewayTagManager manager, TagPath base, String content) {
-        List<String> names = new ArrayList<>();
-        try {
-            JsonElement root = JsonParser.parseString(content);
-            if (root.isJsonObject()) {
-                JsonObject object = root.getAsJsonObject();
-                if (object.has("tags") && !object.has("tagType") && object.get("tags").isJsonArray()) {
-                    for (JsonElement tag : object.getAsJsonArray("tags")) {
-                        if (tag.isJsonObject() && tag.getAsJsonObject().has("name")) {
-                            names.add(tag.getAsJsonObject().get("name").getAsString());
-                        }
-                    }
-                } else if (object.has("name")) {
-                    names.add(object.get("name").getAsString());
-                }
-            }
-            Results<NodeDescription> existing = manager
-                .browseAsync(base, BrowseFilter.NONE, SecurityContext.systemContext())
-                .get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
-            if (existing == null || existing.getResults() == null) {
-                return List.of();
-            }
-            List<String> taken = new ArrayList<>();
-            for (String name : names) {
-                for (NodeDescription node : existing.getResults()) {
-                    if (name.equalsIgnoreCase(node.getName())) {
-                        taken.add(name);
-                        break;
-                    }
-                }
-            }
-            return taken;
-        } catch (Exception e) {
-            // Unknown is not "refused": the import goes ahead as it did before.
-            logger.debug("Collision check failed for '{}': {}", base, e.toString());
-            return List.of();
-        }
-    }
-
     private static boolean siblingExists(GatewayTagManager manager, TagPath path, String newName) {
         TagPath parent = path.getParentPath();
         if (parent == null || newName.equalsIgnoreCase(path.getItemName())) {
@@ -930,25 +890,14 @@ public final class TagRouteHandler {
                     content = HandlerSupport.GSON.toJson(document);
                 }
             }
-            // The platform skips an Abort-refused tag and returns no codes at all, the same as for a
-            // successful import, so a refusal is found beforehand. JSON only: XML names are not listed here.
-            List<String> refused = policy == CollisionPolicy.Abort && !xml
-                ? collidingNames(manager, base, content) : List.of();
             NewTags sentTags = NewTags.of(provider, base,
-                xml ? TagXml.outline(content, policy == CollisionPolicy.Ignore) : document, sentPolicy);
+                xml ? TagXml.outline(content, policy == CollisionPolicy.Ignore) : document, sentPolicy)
+                .namingThose(policy == CollisionPolicy.Abort);
             List<QualityCode> codes = provider
                 .importTagsAsync(base, legacy ? TagXml.rebaseLegacy(content, base.toStringPartial())
                     : xml ? content : exact(content), format, sentPolicy, SecurityContext.systemContext())
                 .get(HandlerSupport.PUSH_TIMEOUT_SECONDS, TimeUnit.SECONDS);
             Object result = qualityResult(resp, codes);
-            if (!refused.isEmpty()) {
-                JsonObject out = (JsonObject) result;
-                out.addProperty("ok", false);
-                JsonArray results = out.getAsJsonArray("results");
-                for (String name : refused) {
-                    results.add("Aborted: '" + name + "' already exists");
-                }
-            }
             sentTags.checkKept((JsonObject) result, codes);
             return result;
         } catch (org.xml.sax.SAXException e) {
@@ -1098,11 +1047,12 @@ public final class TagRouteHandler {
         return models == null || models.isEmpty() ? null : models.get(0);
     }
 
-    /** The tags' own configurations with everything under them, in one read; not in the order asked. */
-    static List<TagConfigurationModel> fetchAll(TagProvider provider, Collection<TagPath> paths) throws Exception {
+    /** The same for several tags in one read; not in the order asked. */
+    static List<TagConfigurationModel> fetchAll(TagProvider provider, Collection<TagPath> paths, boolean recursive,
+                                                boolean localOnly) throws Exception {
         // Mutable: the platform sorts the list in place.
         List<TagConfigurationModel> models = paths.isEmpty() ? null
-            : tagConfigs(provider, new ArrayList<>(paths), true, true).get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+            : tagConfigs(provider, new ArrayList<>(paths), recursive, localOnly).get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
         return models == null ? List.of() : models.stream().filter(Objects::nonNull).toList();
     }
 

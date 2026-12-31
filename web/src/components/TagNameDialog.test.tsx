@@ -9,14 +9,14 @@ describe('TagNameDialog choice labels', () => {
         title="Import tags"
         submitLabel="Import"
         choice={{ label: 'If a tag already exists', options: ['Abort', 'MergeOverwrite'],
-                  labels: { Abort: 'Stop, and change nothing', MergeOverwrite: 'Merge' } }}
+                  labels: { Abort: 'Stop at each tag that exists, and make the rest', MergeOverwrite: 'Merge' } }}
         onSubmit={vi.fn()}
         onCancel={vi.fn()}
       />
     );
     const select = screen.getByLabelText('If a tag already exists') as HTMLSelectElement;
     expect([...select.options].map((o) => [o.value, o.textContent])).toEqual([
-      ['Abort', 'Stop, and change nothing'], ['MergeOverwrite', 'Merge'],
+      ['Abort', 'Stop at each tag that exists, and make the rest'], ['MergeOverwrite', 'Merge'],
     ]);
   });
 });

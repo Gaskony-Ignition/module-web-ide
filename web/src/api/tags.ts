@@ -173,8 +173,8 @@ export async function exportTags(paths: string[], format: 'json' | 'xml' = 'json
 
 /** `Bad_NodeIdUnknown("long diagnostic")` → `Bad_NodeIdUnknown`, so a bad quality fits on its row. */
 export function qualityCode(quality: string): string {
-  const paren = quality.indexOf('(');
-  return paren > 0 ? quality.slice(0, paren) : quality;
+  // Only a code: a sentence can have a bracket in a tag's name.
+  return /^(\w+)\(/.exec(quality)?.[1] ?? quality;
 }
 
 const SHOWN_PROBLEMS = 3;

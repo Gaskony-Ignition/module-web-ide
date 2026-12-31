@@ -100,7 +100,7 @@ const COLLISIONS: TagCollision[] = ['Abort', 'Overwrite', 'Rename', 'Ignore', 'M
 
 /** What each collision policy does, in the words a person would use for it. */
 const COLLISION_LABELS: Record<TagCollision, string> = {
-  Abort: 'Stop, and change nothing',
+  Abort: 'Stop at each tag that exists, and make the rest',
   Overwrite: 'Replace the existing tag',
   Rename: 'Keep both (the new tag gets a new name)',
   Ignore: 'Skip tags that already exist',

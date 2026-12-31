@@ -78,6 +78,7 @@ describe('qualityCode', () => {
   it('drops the diagnostic text so a bad quality fits on its row', () => {
     expect(qualityCode('Bad_NodeIdUnknown("CreateMonitoredItems failed")')).toBe('Bad_NodeIdUnknown');
     expect(qualityCode('Good')).toBe('Good');
+    expect(qualityCode("'Pump (old)' was there already")).toBe("'Pump (old)' was there already");
   });
 });
 

@@ -676,6 +676,7 @@ validate_tag_editor.py	...and so does a save, which hands back the signature of 
 validate_tag_editor.py	...and so is a folder in the export of a whole tag provider
 validate_tag_editor.py	...and so is a property that a member was given
 validate_tag_editor.py	...and so is a taken folder of UDT definitions, which an instance in the same file then goes by
+validate_tag_editor.py	...and so is one that only adds to folders that are there
 validate_tag_editor.py	...and that message is shown whole at 1366x640 and 1920x1080 with no page scroll or stray scroll bar
 validate_tag_editor.py	...and the console component itself fills that body
 validate_tag_editor.py	...and the corrected value then saves with no conflict
@@ -683,6 +684,7 @@ validate_tag_editor.py	...and the cut is used up by its paste
 validate_tag_editor.py	...and the definition's members survived the save
 validate_tag_editor.py	...and the instance inherits the new parameter
 validate_tag_editor.py	...and the most it holds is saved from there
+validate_tag_editor.py	...and the same import again says which were there, that nothing was made, and changes nothing
 validate_tag_editor.py	...and the secondary side bar toggle is pressed and enabled again
 validate_tag_editor.py	...and the secondary side bar toggle reads not pressed, aria-disabled, with the reason in its name
 validate_tag_editor.py	...and the stale write changed nothing
@@ -692,13 +694,17 @@ validate_tag_editor.py	...and then closes the tab
 validate_tag_editor.py	...and two such folders in one file, one of them spelled in another case, get the next free name beside a folder and a tag of their own
 validate_tag_editor.py	...and two tags with one name in the file are both made
 validate_tag_editor.py	...and values that fit, 3000000000 in the Int8 the instance's parameter gives included, are kept and read as they are
+validate_tag_editor.py	...and where one definition is there, says that this one was not imported and everything else was made
 validate_tag_editor.py	...and where the type is not known before the write, the page says which value was not kept and never that it was imported
 validate_tag_editor.py	...and with Ignore, where the platform leaves out a new instance's own values even when they fit, the one that differs is named
 validate_tag_editor.py	...and with Rename the tag that got the new name is the one judged and named
 validate_tag_editor.py	...and with nine such values, the first three and how many more there are
+validate_tag_editor.py	...and with something else refused as well it does not say that the rest was made
 validate_tag_editor.py	...and with that line it fits at 1366x640 and 1920x1080 with no page scroll or stray scroll bar
 validate_tag_editor.py	...both messages are shown whole at 1366x640 and 1920x1080 with no page scroll or stray scroll bar
 validate_tag_editor.py	...both messages are shown whole at 1366x640 and 1920x1080 with nothing scrolling that should not
+validate_tag_editor.py	...both of these are shown whole at 1366x640 and 1920x1080 with nothing scrolling that should not
+validate_tag_editor.py	...but not what the definition, or the default, has in the same way: a property and a table; of the others only the one that differs is
 validate_tag_editor.py	...inherited carries the definition's value and dataType; resolved has the override over them
 validate_tag_editor.py	...leaving the pasted copies alone
 validate_tag_editor.py	...one whose type is not known before the write is not called a success by a create or an import, with Abort and Ignore too: the member is named, and reads another value
@@ -707,6 +713,7 @@ validate_tag_editor.py	...the tab is clean again and the notice says Saved
 validate_tag_editor.py	...the tree shows the new name and the open tab followed it
 validate_tag_editor.py	...then the tab is clean
 validate_tag_editor.py	...while every read route (incl. edit, export, model) still works
+validate_tag_editor.py	...while one that meets a definition and a tag that are there names those two and no other, says the rest was made, and leaves them as they were
 validate_tag_editor.py	3000000000 and 4.7 typed as an Int4's value are refused, saying what fits, and saving leaves the value it had
 validate_tag_editor.py	3000000000 typed on the JSON tab for a whole-number property is refused on saving, naming the property and the range, and the tag on the gateway is unchanged
 validate_tag_editor.py	4.7 typed in the Value box of a tag whose data type is bound to a UDT parameter is saved as typed, with no error
@@ -778,6 +785,7 @@ validate_tag_editor.py	Script Console's body fills the pane under the tab strip 
 validate_tag_editor.py	Shift-click selects the whole range
 validate_tag_editor.py	Skip on the page, with forty instances there and one new, says only which value was not kept
 validate_tag_editor.py	Split on the console tab opens a second pane
+validate_tag_editor.py	Stop on the page, for a file with _types_ and tags that are not there, makes them all and says it was imported
 validate_tag_editor.py	UDT definition save adds the parameter...
 validate_tag_editor.py	UDT instance save writes its parameter override...
 validate_tag_editor.py	Write Value is disabled on a folder
@@ -852,7 +860,9 @@ validate_tag_editor.py	an expression tag shows Expression (with its text) and Ex
 validate_tag_editor.py	an import that brings the definition with the instance judges each value by it: the one that fits is kept, the other named
 validate_tag_editor.py	an import that skips an instance already there does not blame it for the values that were not written
 validate_tag_editor.py	an import whose UDT definition the gateway leaves out of an ordinary folder is not called a success, and names it
+validate_tag_editor.py	an import with Abort of a file with _types_ and a folder beside it, none of it there, is a success: JSON, XML and the export of a whole provider
 validate_tag_editor.py	an import with Ignore of 6000 tags that are there takes no more than four times as long as one that writes them all
+validate_tag_editor.py	an import with Ignore of a definition that is there adds the member that only the file's has, and names nothing
 validate_tag_editor.py	an open tag is read-only with a note and Save disabled
 validate_tag_editor.py	an outside write appears inline on the next poll (~5 s)
 validate_tag_editor.py	an overridden field has a Reset button; the Name has none
