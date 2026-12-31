@@ -379,7 +379,9 @@ final class NewTags {
         boolean good = codes.stream().allMatch(QualityCode::isGood);
         Map<String, JsonObject> now = stored(provider, tags.stream().map(Tag::path).toList());
         Found found = new Found();
-        found.lost().addAll(renamedMeanwhile(codes));
+        if (policy == CollisionPolicy.Rename) {
+            found.lost().addAll(renamedMeanwhile(base.getSource(), tags.stream().map(Tag::path).toList(), codes));
+        }
         for (Tag tag : tags) {
             compare(tag.json(), now.get(key(tag.path())), tag.before(), tag.path().toStringFull(), tag.path().getItemName(), false,
                 good, found);
@@ -398,14 +400,11 @@ final class NewTags {
      * With Rename every name was free when the document was made. If the platform gave a top-level tag another one,
      * somebody took it in between, and what is in the tag may have gone to theirs.
      */
-    private List<String> renamedMeanwhile(List<QualityCode> codes) {
-        if (policy != CollisionPolicy.Rename) {
-            return List.of();
-        }
-        Set<String> folders = tags.stream().map(tag -> key(tag.path().getParentPath())).collect(Collectors.toSet());
-        Set<String> names = tags.stream().map(tag -> key(tag.path())).collect(Collectors.toSet());
+    static List<String> renamedMeanwhile(String provider, List<TagPath> expected, List<QualityCode> codes) {
+        Set<String> folders = expected.stream().map(path -> key(path.getParentPath())).collect(Collectors.toSet());
+        Set<String> names = expected.stream().map(NewTags::key).collect(Collectors.toSet());
         return codes.stream().filter(QualityCode::isGood).map(QualityCode::getDiagnosticMessage).filter(Objects::nonNull)
-            .map(path -> parse("[" + base.getSource() + "]" + path))
+            .map(path -> parse("[" + provider + "]" + path))
             .filter(path -> path != null && path.getParentPath() != null && folders.contains(key(path.getParentPath()))
                 && !names.contains(key(path)))
             .map(path -> "'" + path.getItemName() + "' is a name that the gateway chose, because the one it was to have was taken"
@@ -482,12 +481,21 @@ final class NewTags {
             found.lost().add("'" + at + "' was not made: what is there is " + called(is) + ", and stays that");
             return;
         }
+        if (isText && stored.get("value") instanceof JsonNull && tag.has("value") && isEmptyText(tag.get("value"))) {
+            tag.remove("value");
+        }
         if (kind != null) {
             found.lost().addAll(TagRouteHandler.valuesNotKept(tag, stored, at, skips));
             compareSettings(tag, stored, path, at, inside, found);
         }
         JsonElement sent = tag.get("value");
         JsonElement kept = stored.get("value");
+        if (isText && kind != null && sent != null && kept != null && !sent.isJsonNull() && !kept.isJsonNull()
+            && (before == null || !before.has("value")) && !isSame(sent, kept) && isComparable(sent, kept)
+            && found.lost().stream().noneMatch(each -> each.contains("'" + at + "'"))) {
+            found.lost().add(TagRouteHandler.brief(sent) + " was not kept: the gateway stored " + TagRouteHandler.brief(kept)
+                + " for '" + at + "'");
+        }
         // A converted old value counts as well: the data type can be new.
         if (kind != null && kept != null && before != null && before.has("value") && (sent == null
                 ? inside && policy == CollisionPolicy.Overwrite && !(isText && (kept.isJsonNull() || isEmptyText(kept))) && HandlerSupport.sameJson(kept, before.get("value"))
@@ -550,6 +558,9 @@ final class NewTags {
         }
         if (sent instanceof JsonObject mine && kept instanceof JsonObject theirs && mine.has("rows") && theirs.has("rows")) {
             return isComparable(mine.get("rows"), theirs.get("rows"));
+        }
+        if (sent instanceof JsonArray) {
+            return true;
         }
         return sent instanceof JsonPrimitive mine && kept instanceof JsonPrimitive theirs
             && (!theirs.isNumber() || isNumber(mine) || GROUPED.matcher(mine.getAsString()).matches());
