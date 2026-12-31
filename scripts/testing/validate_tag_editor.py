@@ -3141,10 +3141,12 @@ def editor_checks():
     page.get_by_role("button", name="Refresh", exact=True).click()
     expand(FP)
     expand(FP + "/tabled")
-    open_tag(FP + "/tabled/m")
-    field("Documentation", "Metadata").fill("typed beside a table")
-    page.locator(".workspace-save").click()
-    done = wait_saved(FP + "/tabled/m", lambda e: e["local_obj"].get("documentation") == "typed beside a table")
+    done = None
+    if edit(FP + "/tabled/m"):  # without it the tab never opens
+        open_tag(FP + "/tabled/m")
+        field("Documentation", "Metadata").fill("typed beside a table")
+        page.locator(".workspace-save").click()
+        done = wait_saved(FP + "/tabled/m", lambda e: e["local_obj"].get("documentation") == "typed beside a table")
     record("a member whose definition went from Document to DataSet opens on the page and is saved there, its value kept in the table",
            bool(done) and '{\\"a\\":1}' in edit(FP + "/tabled/m")["local_obj"].get("value", "") and notice() == "Saved m.", [notice(), edit(FP + "/tabled/m")])
 
