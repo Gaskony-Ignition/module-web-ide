@@ -44,10 +44,23 @@ Numbers a tag cannot hold, and overriding what a project inherits (GAS-650).
   or a UDT parameter whose value was lost for want of a data type (GAS-650).
 - An import with "Keep both" of a folder whose name was taken made an empty folder with a new name, put the folder's UDT
   instances in the old one, lost its other tags, and said "Imported". The new folder now has everything the file has, and
-  the old one is left alone. That goes for JSON and XML files, for several such folders in one file, and for a folder of
-  UDT definitions, whose instances in the same file then go by the new folder. A pre-8 XML file imported into a folder with
-  "Keep both" gave the folder above it a new name; that is fixed too (GAS-650).
-- An import that did not make every tag in the file is not called "Imported" any more: the message names what is missing (GAS-650).
+  the old one is left alone. That goes for JSON and XML files, and for several such folders in one file. A pre-8 XML file
+  imported into a folder with "Keep both" gave the folder above it a new name; that is fixed too (GAS-650).
+- "Keep both" for several numbered instances, such as `Motor1` to `Motor10`, could lose the values of some of them. Every tag
+  whose name is taken now gets its new name in the file before the import. That includes a UDT definition, and the file's
+  instances then go by the file's own definition, where they went by the one that was there. A reference, an expression or an
+  alarm setpoint with a full path, such as `[default]Area/a`, is stored as the file has it and still points to the old tag (GAS-650).
+- An explicit null, such as a member's value that is null where its definition has 5, was dropped by a save and by the JSON
+  export, and the tag read 5 again. A save of an instance did that to all its members. Every null is now written (GAS-650).
+- "Replace", a create and a save kept a tag's old value when the new value came together with an explicit `enabled: true` that
+  only one of the two had, and said "Imported" or "Saved". The new value is now stored (GAS-650).
+- An import of a folder with no tag in it was made among the UDT definitions, and into a folder it was refused with everything
+  else in the file. It is now made where the file has it (GAS-650).
+- Imports and creates into one tag provider now take turns: two "Keep both" at the same time could give a folder one name and
+  mix their tags (GAS-650).
+- An import that did not make every tag in the file is not called "Imported" any more: the message names what is missing. That
+  includes a tag that is still another kind of tag after "Merge", a tag that is in a folder of the file twice, a setting or a
+  null that was left out, and an instance that "Merge" gave another definition (GAS-650).
 - A whole number beyond 2^53, such as 9007199254740993, given to a UDT instance's member was stored as another one
   (...992) by a save, a create and a JSON import, and the page said "Saved". Every digit is now kept, in an Int8 array and
   below zero too, and the check after the write compares whole numbers to the last digit (GAS-650).
@@ -60,7 +73,8 @@ Numbers a tag cannot hold, and overriding what a project inherits (GAS-650).
   every folder that was there, although all its tags were made. It now says "Imported" when everything was made. Otherwise
   it names the tags that were there already and says whether everything else was made. The choice itself read "Stop, and
   change nothing", which was never so: it is now "Stop at each tag that exists, and make the rest" (GAS-650).
-- An import with "Skip" does not name a property or a table that is the same as the UDT definition's (GAS-650).
+- An import with "Skip" does not name a property or a table that is the same as the UDT definition's. The choice now reads
+  "Skip tags that exist, and add what they do not have", because a folder or a definition that is there gets what is new (GAS-650).
 - The import dialog says that numbers in an XML file are not checked (GAS-650).
 
 Overriding what a project inherits (GAS-650).

@@ -238,13 +238,26 @@ then spins; the repeat is what makes a Stop reliable. It stops being sent when t
   merges `_types_`. What was there is read before the write and what was made after it, and the answer is made from the two;
   the platform's own refusals of those tags are left out of it. Ignore even adds a definition's new members.
 - **An import with Rename gets its new folder names from us** (`KeepBoth`). The platform's import (`importTagsAsync`,
-  `system.tag.importTags`) renames a taken folder and then drops its tags and puts its instances and folders in the old one.
-  The names are therefore changed in the document, JSON or XML, before it is sent, and type IDs into a renamed folder of
-  definitions with them. `saveTagConfigsAsync` renames a folder whole, but wants definitions in order: with a derived one
+  `system.tag.importTags`) renames a taken folder and then drops its tags and puts its instances and folders in the old one,
+  and it can give two numbered instances one new name. The names of all taken top-level tags are therefore changed in the
+  document, JSON or XML, before it is sent, and with them every type ID whose definition the document has. Full paths in
+  references, expressions and alarms are left as they are. Creates and imports into one provider take turns, so a free name
+  stays free; if another writer takes it, the platform's own renaming shows in its answer and is said. `saveTagConfigsAsync` renames a folder whole, but wants definitions in order: with a derived one
   first it makes `m_duplicate_1` beside the inherited `m`. It also replaces definitions when it is given `_types_` with
   Rename, so a create refuses that. A definition imported at a provider's root lands in `_types_`.
 - **A whole number beyond 2^53 is sent as text where the document names no data type** (`ExactNumbers`): the platform reads
   a number there as a double, and text by the member's own type. That covers the children a save sends along.
+- **An explicit null in a tag's configuration is an override**, and Gson leaves it out unless told otherwise. A document that
+  goes on is written with `HandlerSupport.WHOLE_GSON`, and only when something in it changed.
+- **An Overwrite can leave the old value**: when only one of the two configurations says `"enabled": true`, the platform stores
+  every other setting and goes on with the value the tag had. The same write once more sets it, so an import, a create and a
+  save compare the value and repeat the write.
+- **A folder without a tag in it is taken for one of definitions** by the platform's import. `BareFolders` takes it out of the
+  document and saves it.
+- **An XML export writes a member's number with commas** (`1,234,567`), a list as a table, and a null and an empty text alike.
+  The read-back of an XML import says only what surely differs.
+- **`scripts/testing/tag_documents.py` makes up files from a seed** and holds a model of the five choices, written from their
+  words. The tag editor suite runs 24 of them with every choice. Raise the range in `random_documents` to look further.
 - **Each browser window keeps its own drafts and clears only those** (`workspace/drafts.ts`). A page load is a new window
   with a new id, which is part of the key. The drafts of a window that is gone wait in the Restore bar until a tab holds
   their text or the user discards them. Which windows are open is asked on a BroadcastChannel (it works over plain HTTP,

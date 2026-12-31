@@ -407,11 +407,11 @@ public final class TagRouteHandler {
             return HandlerSupport.error(resp, HttpServletResponse.SC_BAD_REQUEST,
                 "A create cannot give the UDT definitions in '_types_' new names; import the document instead");
         }
+        audit(req, "tag-create:" + body.basePath, body.json);
         ReentrantLock turn = turnIn(base);
         if (turn == null) {
             return notItsTurn(resp, "create");
         }
-        audit(req, "tag-create:" + body.basePath, body.json);
         try {
             // The raw JSON text: toTagConfiguration parses a String with the tag
             // Gson itself, and rejects both a JsonElement and a plain Map as an
@@ -916,11 +916,11 @@ public final class TagRouteHandler {
         if (problem != null) {
             return HandlerSupport.error(resp, HttpServletResponse.SC_BAD_REQUEST, problem);
         }
+        audit(req, "tag-import:" + body.basePath, format + " " + body.content.length() + " chars");
         ReentrantLock turn = turnIn(base);
         if (turn == null) {
             return notItsTurn(resp, "import");
         }
-        audit(req, "tag-import:" + body.basePath, format + " " + body.content.length() + " chars");
         try {
             boolean xml = "xml".equals(format);
             boolean legacy = xml && !TagXml.isCurrentFormat(body.content);
