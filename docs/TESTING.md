@@ -357,8 +357,8 @@ Read as the table above, with `live-tag-editor` as the suite.
 | ...and an import of XML, which is not checked before, names those it did not keep, new or not, and not the 1 that is true | Gateway, `NewTags.fits` returning true for XML | 31/12/2026, 0fc56e3 |
 | the text null in an XML file is stored as that text by an import with Overwrite, for a tag and for an instance's member that had another | Gateway, `TagXml.outline` leaving out a value of that text | 31/12/2026, 0fc56e3 |
 | a table in an XML file, with a date and an empty row, is stored over another one, and over none, that the platform would have left there | Gateway, `TagXml.table` without the types of the columns | 31/12/2026, 0fc56e3 |
-| an import with Overwrite of an instance without a member's value takes that member's own away, a number beyond 2^53 with a bound type too | Gateway, `NewTags.compareValue` comparing the old value by its JSON | 31/12/2026, SHA |
-| an import of XML with a list of such numbers, which has commas in it, keeps every digit and names nothing | Gateway, `NewTags.asTyped` not going into a list | 31/12/2026, SHA |
+| an import with Overwrite of an instance without a member's value takes that member's own away, a number beyond 2^53 with a bound type too | Gateway, `NewTags.compareValue` comparing the old value by its JSON | 31/12/2026, fd5e156 |
+| an import of XML with a list of such numbers, which has commas in it, keeps every digit and names nothing | Gateway, `NewTags.asTyped` not going into a list | 31/12/2026, fd5e156 |
 | a save, and an import with Overwrite or MergeOverwrite, that gives a definition's member another data type names the instance whose own value changed | Gateway, `OwnValues.changed` returning an empty list | 31/12/2026, 0fc56e3 |
 | ...and so does a save of an instance whose parameter is its member's data type | The same change; or `OwnValues.retyped` without its line on parameters, where only this check fails | 31/12/2026, 0fc56e3 |
 | a definition's Data Type changed in the form names the instance whose own value is another one now, whole at 1366x640 and 1920x1080 | The first change | 31/12/2026, 0fc56e3 |
