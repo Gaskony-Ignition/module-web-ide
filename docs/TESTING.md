@@ -165,8 +165,8 @@ Beyond that:
   edits `policy.properties` then restores it. It creates only `ZZ_e2e_*` tags.
 
 To prove a live check can fail, put the old product behaviour back in the source, build, and run the suite: the check
-must fail. Say in the commit which source change was used. No suite or product switch does this. The changes for
-`live-shell`, and fifteen for `live-tag-editor`, are listed below.
+must fail. Say in the commit which source change was used. No suite or product switch does this. The changes
+worked out so far, for `live-shell`, `live-tag-editor`, `live-editor-library` and `live-named-queries`, are listed below.
 
 `route_probe.py`, the ROUTES check in `deploy_gate.py` and the FRONTEND check only show that a route is mounted or
 the bundle is current. They do not check what a route returns, so they carry no row here except the SPA
@@ -271,6 +271,66 @@ Read as the table above, with `live-tag-editor` as the suite.
 | a UDT parameter of type Double is shown as Double with a note that the gateway treats it as Integer, only the gateway's types are offered, and one picked from them is saved | `components/TagPropertyForm.tsx`, `PARAM_TYPES` with `'Long'`, `'Double'` and `'Boolean'` added | 30/12/2026, 26c9ce8 |
 | a new parameter changed to Integer and saved with no value is on the gateway with none, not 0 | `components/TagPropertyForm.tsx`, the data type's `SelectField` with `onSet={(v) => put('dataType', v)}`, and `putType` removed | 30/12/2026, 26c9ce8 |
 | Reset of a Value overridden with the definition's own 3.5 drops the text the box refused and shows 3.5 | `components/TagPropertyForm.tsx`, `useFreshOnReset` with `setResets((n) => n)` | 30/12/2026, 26c9ce8 |
+| a save of a number an instance's member cannot hold, its data type bound to a UDT parameter, is a 400 naming the range of the type the parameter gives, and leaves the member | Gateway, `TagRouteHandler.rangeProblem` with `null` for `resolvedDataType(provider, path)` | 31/12/2026, 09942d1 |
+| a write of one to such a member is refused in the same way, and leaves its value | The same change. This check must fail | 31/12/2026, 09942d1 |
+| 40000 typed in the Value box of an instance's member, its data type bound to a parameter that says Int2, is refused with Int2's range, and the box keeps it | The same change. This check must fail | 31/12/2026, 09942d1 |
+| a save that changes the binding as well, so the type is not known before it, is not called a success when the gateway keeps another value: it says which | Gateway, `TagRouteHandler.sayNotKept` returning at once | 31/12/2026, 7c33e63 |
+| a create and an import over an instance's members answer ok: false when the gateway stored no value, and say so | The same change. This check must fail | 31/12/2026, 7c33e63 |
+| a save of an instance whose changed parameter makes the gateway drop a member's value says so, and is not called a success | The same change. This check must fail | 31/12/2026, 7c33e63 |
+| a value the gateway did not keep is said on the page, not called saved, and what was typed stays in the tab | The same change. This check must fail | 31/12/2026, 7c33e63 |
+| ...and the corrected value then saves with no conflict | `workspace/Workspace.tsx`, `saveTagDoc` without its `notKept` branch | 31/12/2026, 09942d1 |
+| ...and that message is shown whole at 1366x640 and 1920x1080 with no page scroll or stray scroll bar | `workspace/Workspace.css`, `.workspace-notice` with `min-width: 2200px` in place of `0` | 31/12/2026, 7c33e63 |
+| a create and an import of a new UDT instance with a child value its type cannot hold are a 400 naming the range, and make nothing | Gateway, `NewTags.rangeProblem` without its `Definitions` block | 31/12/2026, 7c33e63 |
+| importing a file with a new instance whose member cannot hold its value is refused on the page, naming the range, and makes nothing | The same change. This check must fail | 31/12/2026, 7c33e63 |
+| ...one whose type is not known before the write is not called a success by a create or an import, with Abort and Ignore too: the member is named, and reads another value | Gateway, `NewTags.misread` returning an empty list; or, for Abort and Ignore, `NewTags.of` taking no tags unless the policy is Overwrite or MergeOverwrite | 31/12/2026, 7c33e63 |
+| ...and where the type is not known before the write, the page says which value was not kept and never that it was imported | The first of those. This check must fail | 31/12/2026, 7c33e63 |
+| ...and with Ignore, where the platform leaves out a new instance's own values even when they fit, the one that differs is named | Gateway, `NewTags.collect` only taking values the gateway stored | 31/12/2026, 7c33e63 |
+| ...and with Rename the tag that got the new name is the one judged and named | Gateway, `NewTags.notKept` never taking a path from `newPaths` | 31/12/2026, 7c33e63 |
+| an import that skips an instance already there does not blame it for the values that were not written | Gateway, `NewTags.of` with `tag` in place of `withoutHeld(tag, held)` | 31/12/2026, 7c33e63 |
+| an import that brings the definition with the instance judges each value by it: the one that fits is kept, the other named | Gateway, `NewTags.rangeProblem` without `!definesTypes(config)` | 31/12/2026, 6b6ef57 |
+| a new tag, and an instance's parameter, given a value without the data type it needs are not called a success either | Gateway, `NewTags.misread` returning an empty list | 31/12/2026, 7c33e63 |
+| ...both messages are shown whole at 1366x640 and 1920x1080 with no page scroll or stray scroll bar | `workspace/Workspace.css`, `.workspace-notice` with `min-width: 2200px` in place of `0` | 31/12/2026, 7c33e63 |
+
+### Source breaks for live-editor-library
+
+Read as the table for live-shell, with `live-editor-library` as the suite.
+
+| Check | Source change | Run |
+| --- | --- | --- |
+| rename route: a script onto an inherited name nobody confirmed is a 409 naming it and its project, and moves nothing | Gateway, `HandlerSupport.unconfirmedOverride` returning `Optional.empty()` | 31/12/2026, 7c33e63 |
+| import route: a script over an inherited one nobody confirmed says failed, names the parent and writes nothing | Gateway, `TransferRouteHandler.writeResource`, the unconfirmed-override question only asked when `confirmed` holds an empty path | 31/12/2026, 09942d1 |
+| rename: a name the parent has is asked about first, naming the script, this project and the parent | `workspace/Workspace.tsx`, `askToOverride` always returning false | 31/12/2026, 7c33e63 |
+| rename: Cancel on that question changes nothing on the gateway, and the rename dialog is still there | `workspace/Workspace.tsx`, the OverrideDialog's `onCancel` calling `overriding.go()` as well | 31/12/2026, 7c33e63 |
+| import: a script the parent has is asked about before anything is sent, and Cancel writes nothing | `workspace/Workspace.tsx`, the ImportDialog's `onImport` always calling `doImport(paths)`; or, for Cancel, `workspace/Workspace.tsx`, the OverrideDialog's `onCancel` calling `overriding.go()` as well when `importing` is set | 31/12/2026, 7c33e63 |
+| import: the list marks the script that overrides, and one the parent locks cannot be ticked and says why | `components/ImportDialog.tsx`, `importable` without `!e.lockedBy`, and `locked` empty | 31/12/2026, 09942d1 |
+| locked: saving a tab on the project's own copy, locked by the parent since, is refused, says the gateway uses the parent's copy, and keeps the text | Gateway, `HandlerSupport.refuseIfLocked` with `held ? Optional.empty() : merged` for `merged`, and in `TransferRouteHandler.writeResource` `locked.isPresent() && existingOpt.isEmpty()`; or `workspace/Workspace.tsx`, `settleRefusal` without its `isLocked` branch, which opens the conflict dialog | 31/12/2026, 7c33e63 |
+| locked: the settings and import routes refuse the project's own copy for the same reason, and write nothing | The first of those. This check must fail | 31/12/2026, 7c33e63 |
+| web dev: the settings route refuses a project's own copy of an endpoint the parent locks, says why and writes nothing | The same. This check must fail | 31/12/2026, 7c33e63 |
+| locked: Override is not offered on a script the parent locks, and the tab says why | `api/scripts.ts`, `overrideRefused` always returning null | 31/12/2026, 7c33e63 |
+| locked: the tree's menu greys Rename and gives the same reason, not to override it | The same change. This check must fail | 31/12/2026, 7c33e63 |
+| web dev: no method can be added to an endpoint the parent locks, and its row says why | The same change. This check must fail | 31/12/2026, 7c33e63 |
+| web dev: Create it again, when the parent has gained the endpoint without that method, says to add it from the tree and then save, and keeps the text | `workspace/Workspace.tsx`, `settleRefusal` with `null` for `missingMethod(...)`, and `addWebDevMethod` not taking the kept tab along | 31/12/2026, 09942d1 |
+| web dev: adding the method from the tree and saving the kept tab writes its text, beside the parent's doGet | The same change. This check must fail | 31/12/2026, 09942d1 |
+| rename: the override question fits at 1366x640 and 1920x1080 with no page scroll or stray scroll bar | `min-height: 700px` on `.newscript-dialog` and `.import-dialog`, `max-width: 200px` on `.inherited-note-text` | 31/12/2026, 09942d1 |
+| import: the list with an override and a locked script fits at 1366x640 and 1920x1080 with no stray scroll bar | The same change. This check must fail | 31/12/2026, 09942d1 |
+| locked: that note is shown whole at 1366x640 and 1920x1080 with no page scroll or stray scroll bar | The same change. This check must fail | 31/12/2026, 09942d1 |
+| locked: the refusal and that note are shown whole at 1366x640 and 1920x1080 with no stray scroll bar | The same change; or `workspace/Workspace.css`, `.workspace-notice` with `min-width: 2200px` in place of `0` | 31/12/2026, 7c33e63 |
+| web dev: that message is shown whole at 1366x640 and 1920x1080 with no page scroll or stray scroll bar | `workspace/Workspace.css`, `.workspace-notice` with `min-width: 2200px` in place of `0` | 31/12/2026, 7c33e63 |
+
+### Source breaks for live-named-queries
+
+Read as the table for live-shell, with `live-named-queries` as the suite.
+
+| Check | Source change | Run |
+| --- | --- | --- |
+| Rename route: a query, or a folder with one in it, onto an inherited name nobody confirmed is a 409 naming it, and nothing moves | Gateway, `HandlerSupport.unconfirmedOverride` returning `Optional.empty()` | 31/12/2026, 7c33e63 |
+| Rename dialog: a name the parent has is asked about first, naming the query, this project and the parent, and Cancel moves nothing | `workspace/Workspace.tsx`, `askToOverride` always returning false; or `workspace/Workspace.tsx`, the OverrideDialog's `onCancel` calling `overriding.go()` as well | 31/12/2026, 7c33e63 |
+| Locked query: Override is not offered, and the tab and the tree's menu say why | `api/scripts.ts`, `overrideRefused` always returning null | 31/12/2026, 7c33e63 |
+| Locked query: saving the settings of Template's own copy, locked by the parent since, is refused, says the gateway uses the parent's copy, and keeps them and the tab's own SQL | Gateway, `HandlerSupport.refuseIfLocked` with `held ? Optional.empty() : merged` for `merged`; or `workspace/Workspace.tsx`, `settleRefusal` without its `isLocked` branch | 31/12/2026, 7c33e63 |
+| Locked query: the content and settings routes refuse it with the project's own signature too, and write nothing | The first of those. This check must fail | 31/12/2026, 7c33e63 |
+| Rename folder: every query it would override is listed first, and only those, and Cancel moves nothing | `workspace/Workspace.tsx`, the OverrideDialog's `onCancel` calling `overriding.go()` as well when `overriding.items.length > 1` | 31/12/2026, 09942d1 |
+| Rename folder: the override question with its list fits at 1366x640 and 1920x1080 with no page scroll or stray scroll bar | `min-height: 700px` on `.newscript-dialog` and `.import-dialog`, `max-width: 200px` on `.inherited-note-text` | 31/12/2026, 09942d1 |
+| Locked query: the refusal, and the note that it cannot be saved, are shown whole at 1366x640 and 1920x1080 with no stray scroll bar | The same change. This check must fail | 31/12/2026, 09942d1 |
 
 ## Action inventory
 
