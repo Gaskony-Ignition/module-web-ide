@@ -645,7 +645,7 @@ public final class TagRouteHandler {
             Set<String> retyped = existing == null ? Set.of() : OwnValues.retyped(existing, edited);
             boolean changes = retyped == null || !retyped.isEmpty();
             Map<String, JsonElement> owned = !changes ? Map.of()
-                : isType ? OwnValues.all(provider, path.getSource()) : OwnValues.in(existing, path.toStringFull());
+                : isType ? OwnValues.allBefore(provider, path.getSource()) : OwnValues.in(existing, path.toStringFull());
             sent = true;
             List<QualityCode> codes = provider
                 .saveTagConfigsAsync(configs, CollisionPolicy.Overwrite, SecurityContext.systemContext())
@@ -666,7 +666,9 @@ public final class TagRouteHandler {
                 }
                 List<String> lost = new ArrayList<>(savedValuesNotKept(provider, path, edited, now));
                 lost.addAll(lost.isEmpty() ? stayed : List.of());
-                if (changes) {
+                if (changes && owned == null) {
+                    lost.add(OwnValues.NOT_COMPARED);
+                } else if (changes) {
                     lost.addAll(OwnValues.changed(provider, owned, isType ? OwnValues.all(provider, path.getSource())
                         : OwnValues.in(parseObject(toJson(fetch(provider, path, true, true))), path.toStringFull()), retyped, answered));
                 }

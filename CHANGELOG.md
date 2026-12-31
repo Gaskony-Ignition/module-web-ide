@@ -53,7 +53,22 @@ Numbers a tag cannot hold, and overriding what a project inherits (GAS-650).
 - An explicit null, such as a member's value that is null where its definition has 5, was dropped by a save and by the JSON
   export, and the tag read 5 again. A save of an instance did that to all its members. Every null is now written (GAS-650).
 - "Replace", a create and a save kept a tag's old value when the new value came together with an explicit `enabled: true` that
-  only one of the two had, and said "Imported" or "Saved". The new value is now stored (GAS-650).
+  only one of the two had, and said "Imported" or "Saved". So did "Merge", "Replace" and a save, also in the Properties form,
+  for a tag that was made an expression or OPC tag and then a memory tag again: it got the value it had before. The new value
+  is now stored, by saving only that tag again, and what somebody else wrote after the import stays (GAS-650).
+- 1 for a Boolean tag was stored as false, and so was [0, 1] for a Boolean array. 0 and 1 are now false and true in every way
+  in (GAS-650).
+- A value that its data type cannot hold is now refused, with the reason, where it was stored as something else or as no
+  value: "yes" or 2 for a Boolean, "true" for a Float8 (it became 1), a list for one value or one value for a list, a number for a
+  DataSet, text that is no date. That goes for a create, a JSON import, a save and a write. An XML import says it afterwards
+  (GAS-650).
+- When a UDT definition's member got another data type, by a save or an import, the instances' own values were converted without
+  a word: 70000 was 0 for an Int2. The gateway cannot keep such a value; the answer now names each instance's value that
+  changed, with what it was and what it is. The same goes for a changed parameter that a data type is bound to (GAS-650).
+- An import of a file with no tag in it said "Imported"; it now says that there was nothing. A tag without a name is named as
+  left out (GAS-650).
+- Over REST, a delete or a rename of a project's own copy that the parent project has locked since said that the script had
+  changed. It now gives the real reason (GAS-650).
 - An import of a folder with no tag in it was made among the UDT definitions, and into a folder it was refused with everything
   else in the file. It is now made where the file has it (GAS-650).
 - A tag with a Document that became a DataSet, by a merge or because the UDT definition of an instance's member was changed,

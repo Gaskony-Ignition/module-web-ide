@@ -249,9 +249,20 @@ then spins; the repeat is what makes a Stop reliable. It stops being sent when t
   a number there as a double, and text by the member's own type. That covers the children a save sends along.
 - **An explicit null in a tag's configuration is an override**, and Gson leaves it out unless told otherwise. A document that
   goes on is written with `HandlerSupport.WHOLE_GSON`, and only when something in it changed.
-- **An Overwrite can leave the old value**: when only one of the two configurations says `"enabled": true`, the platform stores
-  every other setting and goes on with the value the tag had. The same write once more sets it, so an import, a create and a
-  save compare the value and repeat the write.
+- **A write can leave the old value**, and the platform answers Good. When only one of the two configurations says
+  `"enabled": true` it goes on with the value the tag had, and a tag that becomes a memory tag again gets the one it once had
+  as such, which nothing shows before. So a tag that still has its old value, or changed its value source or data type and has
+  another value than the one sent, is saved again: a merge of the value alone, for that tag only (`NewTags.saveStayed`). If that
+  does not help it is said. A value that is newer than the platform's answer is somebody else's and is left alone. What is not
+  told apart: a write to a tag that stops being an expression, OPC or reference tag, while that very import still runs.
+- **The platform's own parser says how it reads a value** (`TagRouteHandler.asRead`): what `toTagConfiguration` makes of a
+  document is what an import of it stores. But it reads a value whose data type is named beside it in another way than a
+  running tag reads one without: 1 is false for a Boolean by the first and true by the second, "1e3" is 1000 and 1. `ValueTypes`
+  holds which values each type keeps; the others are refused before the write, by the named type, the definition's, or the
+  one that the tag has. 0 and 1 are sent as false and true.
+- **A member's new data type rewrites the instances' own values**, in their configuration too: 70000 is 0 for an Int2. A save or
+  an import that changes a definition's data type, or a parameter that one is bound to, reads all own values of the provider
+  before and after (`OwnValues`) and names those that are another value now. The platform has no way to keep them.
 - **A DataSet can hold a Document, and the platform cannot write that as JSON.** A Document's value that stays in a tag which
   becomes a DataSet, by a merge or through its definition, is a table with one cell of type `Document`. `TagUtilities.toJsonObject`
   then ends in a `StackOverflowError`. Read a tag's JSON through `TagJson` only: it writes such a cell as text. The stored

@@ -111,6 +111,7 @@ final class NewTags {
     private int newTags;
     private boolean namesThose;
     private int nameless;
+    private boolean changesTypes;
     /** The own values of all instances, when the document changes a definition that is there; else {@code null}. */
     private Map<String, JsonElement> owned;
 
@@ -188,11 +189,10 @@ final class NewTags {
         }
         if (!leaves && policy != CollisionPolicy.Rename && tags.stream().anyMatch(each -> each.before() != null && definesTypes(each.before()))) {
             try {
-                out.owned = OwnValues.all(provider, base.getSource());
+                out.owned = OwnValues.allBefore(provider, base.getSource());
+                out.changesTypes = true;
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
-            } catch (Exception e) {
-                logger.warn("Could not read the instances' own values before the write under '{}'", base, e);
             }
         }
         return out;
@@ -427,7 +427,7 @@ final class NewTags {
     /** What became of the instances' own values when the document gave their members another data type. */
     private void sayRetyped(List<String> lost, long written) throws Exception {
         boolean merges = policy == CollisionPolicy.MergeOverwrite && tags.stream().anyMatch(each -> each.before() != null && hasParameters(each.json()));
-        if (owned == null && !merges) {
+        if (!changesTypes && !merges) {
             return;
         }
         Map<String, JsonObject> now = stored(provider, tags.stream().map(Tag::path).toList());
@@ -447,7 +447,9 @@ final class NewTags {
                 names.addAll(some == null ? Set.of() : some);
             }
         }
-        if (owned != null && (!known || !names.isEmpty())) {
+        if (changesTypes && owned == null && (!known || !names.isEmpty())) {
+            lost.add(OwnValues.NOT_COMPARED);
+        } else if (changesTypes && (!known || !names.isEmpty())) {
             // What the document itself has has been compared.
             List<String> ours = tags.stream().map(tag -> tag.path().toStringFull() + "/").toList();
             owned.keySet().removeIf(path -> ours.stream().anyMatch(own -> path.regionMatches(true, 0, own, 0, own.length())));

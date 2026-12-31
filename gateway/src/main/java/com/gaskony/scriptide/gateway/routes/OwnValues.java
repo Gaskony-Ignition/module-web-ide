@@ -10,6 +10,8 @@ import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
 import com.inductiveautomation.ignition.common.tags.model.TagProvider;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -28,6 +30,10 @@ import java.util.stream.IntStream;
  */
 final class OwnValues {
 
+    static final String NOT_COMPARED = "The values that UDT instances have of their own could not be compared: some can be other ones now";
+
+    private static final Logger logger = LoggerFactory.getLogger(OwnValues.class);
+
     private OwnValues() {
     }
 
@@ -39,6 +45,18 @@ final class OwnValues {
             children(root).forEach(each -> add(each, "[" + source + "]" + nameIn(each), false, out));
         }
         return out;
+    }
+
+    /** The same before a write, which must not fail for it: {@code null} when they cannot be read. */
+    static Map<String, JsonElement> allBefore(TagProvider provider, String source) throws InterruptedException {
+        try {
+            return all(provider, source);
+        } catch (InterruptedException e) {
+            throw e;
+        } catch (Exception e) {
+            logger.warn("Could not read the instances' own values in '{}'", source, e);
+            return null;
+        }
     }
 
     /** Those in this tag. */
