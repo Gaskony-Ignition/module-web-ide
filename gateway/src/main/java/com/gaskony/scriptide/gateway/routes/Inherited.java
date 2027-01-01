@@ -62,6 +62,21 @@ final class Inherited {
         return problem == null ? null : "The value that it has from its UDT definition does not fit the new data type: " + problem;
     }
 
+    /** Take out of what is {@code stored} what the platform made of this save itself, so that it is not taken for somebody else's. */
+    static void leaveOutOurs(JsonObject written, JsonObject stored, JsonElement beside) {
+        JsonElement value = stored.get("value");
+        if (value != null && !written.has("value") && (value.isJsonNull() || beside != null && OwnValues.isSame(beside, value))) {
+            // For a tag that gets another data type: none, or for a member its definition's.
+            stored.remove("value");
+        } else if (NewTags.isTable(value) && written.get("value") instanceof JsonPrimitive text && text.isString()
+            && HandlerSupport.sameJson(NewTags.parsed(text.getAsString().isEmpty() ? NO_TABLE : text.getAsString()), NewTags.parsed(value.getAsString()))) {
+            // A member's table is text in the document, which need not be spelled as the platform spells it.
+            stored.add("value", text);
+        }
+    }
+
+    private static final String NO_TABLE = "{\"columns\":[],\"rows\":[]}";
+
     /** For a save: {@code root} is the whole provider when it changes a definition's data types, {@code beside} what {@link #beside} gave. */
     static Inherited beforeSave(TagProvider provider, TagPath path, JsonObject root, JsonObject existing, JsonObject edited, JsonElement beside,
                                 Set<String> retyped) throws Exception {
@@ -165,6 +180,6 @@ final class Inherited {
         }
         Readings now = Readings.of(provider, values.keySet().stream().map(path -> path + ".DataType").toList());
         values.keySet().removeIf(path -> now.text(path + ".DataType") == null || now.text(path + ".DataType").equals(types.text(path + ".DataType")));
-        return OwnValues.changed(provider, values, null, since, "from its UDT definition");
+        return OwnValues.changed(provider, values, null, since, null, "from its UDT definition");
     }
 }

@@ -60,6 +60,20 @@ final class OwnValues {
         }
     }
 
+    /** The data types, before the write, of those that are in a definition that it writes. {@code null} when they cannot be read. */
+    static Readings typesIn(TagProvider provider, Map<String, JsonElement> values, List<TagPath> written) throws InterruptedException {
+        List<String> under = written.stream().map(each -> each.toStringFull().toLowerCase(Locale.ROOT) + "/").toList();
+        try {
+            return values == null ? null : Readings.of(provider, values.keySet().stream().filter(path -> path.contains("]" + NewTags.TYPES + "/")
+                && under.stream().anyMatch((path.toLowerCase(Locale.ROOT) + "/")::startsWith)).map(path -> path + ".DataType").toList());
+        } catch (InterruptedException e) {
+            throw e;
+        } catch (Exception e) {
+            logger.warn("Could not read the data types in the UDT definitions before writing them", e);
+            return null;
+        }
+    }
+
     /** Those that a save of this tag can change, without the one that it gives the tag itself. {@code root}: see {@link #allBefore}. */
     static Map<String, JsonElement> beforeSave(TagPath path, boolean isType, JsonObject root, JsonObject existing, JsonObject edited) {
         if (!isType) {
@@ -167,13 +181,14 @@ final class OwnValues {
      * {@code since}. That the two differ is not enough: a script may be counting there.
      *
      * @param names of the members that can have changed, {@code null} for all
+     * @param typed see {@link #typesIn}: a definition's member that has another data type now and its old value still is said as well
      */
-    static List<String> changed(TagProvider provider, Map<String, JsonElement> before, Set<String> names, long since) throws Exception {
-        return changed(provider, before, names, since, "of its own");
+    static List<String> changed(TagProvider provider, Map<String, JsonElement> before, Set<String> names, long since, Readings typed) throws Exception {
+        return changed(provider, before, names, since, typed, "of its own");
     }
 
     /** {@code whose}: where they had it from. */
-    static List<String> changed(TagProvider provider, Map<String, JsonElement> before, Set<String> names, long since, String whose) throws Exception {
+    static List<String> changed(TagProvider provider, Map<String, JsonElement> before, Set<String> names, long since, Readings typed, String whose) throws Exception {
         List<String> paths = before.keySet().stream()
             .filter(path -> names == null || names.contains(path.substring(path.lastIndexOf('/') + 1).toLowerCase(Locale.ROOT))).toList();
         Readings types = Readings.of(provider, paths.stream().map(path -> path + ".DataType").toList());
@@ -191,12 +206,14 @@ final class OwnValues {
         for (String path : lost) {
             JsonElement has = stored.get(path.toLowerCase(Locale.ROOT));
             String source = sources.text(path + ".ValueSource");
+            boolean isMemory = source == null || "memory".equalsIgnoreCase(source);
             boolean isStill = has != null && isSame(before.get(path), has);
-            if (isStill && path.contains("]" + NewTags.TYPES + "/") && !"Document".equalsIgnoreCase(types.text(path + ".DataType"))) {
+            String was = typed == null ? null : typed.text(path + ".DataType");
+            if (isStill && isMemory && was != null && !was.equals(types.text(path + ".DataType")) && !"Document".equalsIgnoreCase(types.text(path + ".DataType"))) {
                 // A definition keeps what its instances then read as something else.
                 found.put(path, "'" + path.substring(path.indexOf(']') + 1) + "' still has " + TagRouteHandler.brief(has) + ", which "
                     + types.text(path + ".DataType") + " does not hold");
-            } else if (has != null && (source == null || "memory".equalsIgnoreCase(source)) && !isStill) {
+            } else if (has != null && isMemory && !isStill) {
                 found.put(path, "'" + path.substring(path.indexOf(']') + 1) + "' had " + TagRouteHandler.brief(before.get(path))
                     + " " + whose + ", which " + types.text(path + ".DataType") + " does not hold, and has "
                     + (has.isJsonNull() ? "no value" : NewTags.isTable(has) ? "a table" : TagRouteHandler.brief(has)) + " now");
@@ -254,7 +271,9 @@ final class OwnValues {
         }
         if (was instanceof JsonPrimitive mine && now instanceof JsonPrimitive theirs && !mine.isBoolean() && !theirs.isBoolean()) {
             try {
-                return mine.getAsString().equals(theirs.getAsString()) || mine.getAsBigDecimal().compareTo(theirs.getAsBigDecimal()) == 0;
+                // A Float4's 0.1 is 0.10000000149011612 for a Float8.
+                return mine.getAsString().equals(theirs.getAsString()) || mine.getAsBigDecimal().compareTo(theirs.getAsBigDecimal()) == 0
+                    || theirs.getAsBigDecimal().stripTrailingZeros().scale() > 0 && mine.getAsFloat() == theirs.getAsDouble();
             } catch (NumberFormatException e) {
                 // Infinity is no number to compare.
                 return !theirs.getAsString().endsWith("Infinity") && (ValueTypes.isConverted(theirs, mine) || ValueTypes.isConverted(mine, theirs));

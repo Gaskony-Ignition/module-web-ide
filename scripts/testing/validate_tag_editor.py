@@ -2076,6 +2076,73 @@ def inherited_value_checks():
     record("an import with Overwrite over a list with a deadband, of one number or of two, which a script wrote to, stores what the file has",
            held > 0 and had and ok(r) is True and all(each[0] for each in seen), [held, had, r["text"][:200], [each for each in seen if not each[0]][:5]])
 
+    # Another definition with a member of that name, and an old value that its type does not hold
+    status = f"{TYPES}/{name}_a/status"
+    seen = []
+    for at, left in (("memory", {"dataType": "Boolean"}), ("OPC", {"dataType": "Boolean", "valueSource": "opc", "opcServer": "Ignition OPC UA Server", "opcItemPath": "x"}), ("expression", {"dataType": "Boolean", "valueSource": "expr", "expression": "1"})):
+        delete(*[f"{TYPES}/{name}{end}" for end in ("_a", "_b")])
+        create(TYPES, kind("_a", atomic("status", value=3)))
+        create(TYPES, kind("_b", atomic("status", "String", "Stopped")))
+        r = [import_json(TYPES, [kind("_b", member("status", **left))], "MergeOverwrite")]
+        named = f"'_types_/{name}_b/status' still has" in r[0]["text"]
+        seen.append([ok(r[0]) is (at != "memory") and named is (at == "memory") and local(f"{TYPES}/{name}_b/status").get("value") == "Stopped", at, r[0]["text"]])
+        r = [typed(status, "Int8"), import_json(TYPES, [kind("_a", member("status", dataType="Int4"))], "MergeOverwrite"), import_json(TYPES, [kind("_a", atomic("status", "Float8", 3))], "Overwrite")]
+        seen.append([all(ok(each) is True for each in r), at, [each["text"] for each in r]])
+    record("a definition's member that becomes an OPC or expression tag of another type in an import with MergeOverwrite is not said to have its old value still, and one that stays a memory tag is",
+           all(each[0] for each in seen[::2]), [each for each in seen[::2] if not each[0]])
+    record("...and a save, a merge and a replace of another definition, whose member has the same name and gets another data type, say nothing of it", len(seen) == 6 and all(each[0] for each in seen[1::2]), [each for each in seen[1::2] if not each[0]])
+
+    delete(box + "/derived", box + "/outer", f"{TYPES}/{name}_outer", f"{TYPES}/{name}_derived")
+    create(TYPES, kind("", atomic("m", value=70000)), "Overwrite")
+    create(TYPES, kind("_derived", member("m", value=70001), typeId=name))
+    create(box, made("derived", kind=name + "_derived"))
+    r = import_json(TYPES, [kind("", member("m", dataType="Int2"))], "MergeOverwrite")
+    record("...and one that builds on the written one is not said to have its own, but its instance's that was lost is named",
+           ok(r) is False and f"'_types_/{name}/m' still has 70000" in r["text"] and "_derived/m'" not in r["text"] and "inh/derived/m' had 70001 from its UDT definition" in r["text"], r["text"])
+
+    # What a save of a member leaves in it is that save's own, and what a script writes meanwhile is not
+    create(TYPES, kind("_same", atomic("gain", "Float4", 0.1), atomic("table", "DataSet", {"columns": [{"name": "a", "type": "java.lang.Integer"}], "rows": [[1]]})))
+    create(box, made("same", kind=name + "_same"))
+    now = edit(box + "/same/gain")
+    first = save(box + "/same/gain", {**now["local_obj"], "dataType": "Float8"}, now["signature"])
+    second = save(box + "/same/gain", {**now["local_obj"], "dataType": "Float8", "documentation": "d"}, first["json"].get("signature", "none"))
+    record("a member with a Float4's 0.1 from its definition that is saved as a Float8 can be saved again at once", ok(first) is True and ok(second) is True, [first["text"], second["text"]])
+    seen = []
+    for sent in ('{"columns": [{"name": "a", "type": "java.lang.Integer"}], "rows": [[2], [3]]}', ""):
+        first = save(box + "/same/table", {**local(box + "/same/table"), "value": sent}, edit(box + "/same/table")["signature"])
+        second = save(box + "/same/table", {**local(box + "/same/table"), "value": sent, "documentation": "d"}, first["json"].get("signature", "none"))
+        seen.append([ok(first) is True and ok(second) is True and json.loads(local(box + "/same/table")["value"])["rows"] == (json.loads(sent)["rows"] if sent else []), sent, first["text"], second["text"]])
+    record("...and so can a DataSet member with a new table, or an empty one", all(each[0] for each in seen), [each for each in seen if not each[0]])
+    create(TYPES, kind("", atomic("m", value=70000)), "Overwrite")
+    create(box, folder("race", *[made(f"i{n}") for n in range(40)]))
+    C.page.evaluate(RUN_SCRIPT, [project, f"""
+import time
+def run():
+    start, at = time.time(), 0
+    while time.time() - start < 40 and at < 40:
+        path = '{box}/race/i%d/m' % at
+        if str(system.tag.readBlocking([path + '.DataType'])[0].value) == 'Int8':
+            system.tag.writeBlocking([path], [6])
+            at += 1
+system.util.invokeAsynchronous(run)
+""", C.csrf])
+    first = [typed(f"{box}/race/i{n}/m", "Int8")["json"].get("signature") for n in range(40)]
+    wrote = until(lambda: all(each["value"] == 6 for each in read_values(*[f"{box}/race/i{n}/m" for n in range(40)])), 10)
+    second = [save(f"{box}/race/i{n}/m", {**local(f"{box}/race/i{n}/m"), "value": 70000}, first[n] or "none")["status"] for n in range(40)]
+    record("a value that a script writes to a member while its new data type is being saved is a conflict for the next save, and is not written over",
+           bool(wrote) and None in first and second == [409] * 40 and all(each["value"] == 6 for each in read_values(*[f"{box}/race/i{n}/m" for n in range(40)])), [first.count(None), wrote, second])
+
+    create(box, made("kept", member("m", dataType="Int2")))
+    now = edit(box + "/kept/m")
+    r = save(box + "/kept/m", {**now["local_obj"], "documentation": "d"}, now["signature"])
+    record("a member that had its data type before, without room for its definition's value, can be saved with another setting", ok(r) is True and local(box + "/kept/m").get("documentation") == "d", r["text"])
+    create(TYPES, kind("_case", {"name": "Deep", "tagType": "Folder", "tags": [atomic("Speed", value=70000)]}))
+    deep = lambda **more: made("cased", {"name": "Deep", "tagType": "Folder", "tags": [member("Speed", **more)]}, kind=name + "_case")  # noqa: E731
+    create(box, deep(value=70000))
+    r = import_json(box, [deep(dataType="Int2")], "Overwrite")
+    record("a lost value is named with the member's path as it is spelled, and with what the member reads now where it has none of its own",
+           ok(r) is False and "inh/cased/Deep/Speed' had 70000" in r["text"] and "and has 0 now" in r["text"] and "value" not in local(box + "/cased/Deep/Speed"), [r["text"], local(box + "/cased/Deep/Speed")])
+
     # A table that is emptied
     table = lambda n: {"columns": [{"name": "a", "type": "java.lang.Integer"}], "rows": [[n]]}  # noqa: E731
     create(box, atomic("table", "DataSet", table(1)))
@@ -2090,7 +2157,7 @@ def inherited_value_checks():
         seen.append([ok(r) is True and local(box + "/table").get("value") is None and reads(box + "/table") is None, step, r["text"], local(box + "/table")])
     record("a DataSet tag saved with an empty value stays without one on the second and the third save, and after a script wrote another table",
            len(seen) == 5 and all(each[0] for each in seen), [each for each in seen if not each[0]])
-    delete(box, *[f"{TYPES}/{name}{end}" for end in ("_outer", "_derived", "_bound", "_scaled", "")])
+    delete(box, *[f"{TYPES}/{name}{end}" for end in ("_outer", "_derived", "_bound", "_scaled", "_a", "_b", "_same", "_case", "")])
 
 
 def speed_checks(name):
@@ -3916,6 +3983,42 @@ def editor_checks():
     record("Merge on the page with a file that gives such a member a data type and no value names the value that was lost, and does not say Imported",
            "has/m' had 70000 from its UDT definition, which Int2 does not hold, and has 0 now" in told and "Imported" not in told, told)
     delete(FP + "/has", f"{TYPES}/{name}4")
+
+    # Two definitions with a member of one name, and a member whose saved value is spelled in another way
+    create(TYPES, {"name": name + "5", "tagType": "UdtType", "tags": [atomic("status", value=3), atomic("gain", "Float4", 0.1), atomic("table", "DataSet", {"columns": [{"name": "a", "type": "java.lang.Integer"}], "rows": [[1]]})]})
+    create(TYPES, {"name": name + "6", "tagType": "UdtType", "tags": [atomic("status", "String", "Stopped")]})
+    create(FP, {"name": "two", "tagType": "UdtInstance", "typeId": name + "5"})
+    page.get_by_role("button", name="Refresh", exact=True).click()
+    told, _ = import_file({"tags": [{"name": name + "6", "tagType": "UdtType", "tags": [{"name": "status", "tagType": "AtomicTag", "dataType": "Boolean", "valueSource": "opc", "opcServer": "Ignition OPC UA Server", "opcItemPath": "x"}]}]}, "MergeOverwrite", into=TYPES)
+    open_tag(f"{TYPES}/{name}5/status")
+    field("Data Type", "Value").select_option("Int8")
+    page.locator(".workspace-save").click()
+    wait_saved(f"{TYPES}/{name}5/status", lambda e: e["local_obj"].get("dataType") == "Int8")
+    said = until(lambda: notice(), 8) and notice()
+    record("Merge on the page that makes a definition's member an OPC tag of another type says Imported, and a save of another definition's member of that name says Saved",
+           told.startswith("Imported new.json") and said == "Saved status." and not dirty_tab(), [told, said])
+    close_all_tabs()
+    expand(FP)
+    expand(FP + "/two")
+    seen = []
+    for at, act, holds in (("gain", lambda: field("Data Type", "Value").select_option("Float8"), lambda e: e["local_obj"].get("dataType") == "Float8"),
+                           ("table", lambda: field("Value", "Value").fill(""), lambda e: "value" in e["local_obj"])):
+        open_tag(f"{FP}/two/{at}")
+        for step, do, done in (("first", act, holds), ("next", lambda: field("Documentation", "Metadata").fill("the next one"), lambda e: e["local_obj"].get("documentation") == "the next one")):
+            do()
+            page.locator(".workspace-save").click()
+            there = wait_saved(f"{FP}/two/{at}", done)
+            clean = until(lambda: not dirty_tab(), 6)
+            seen.append([bool(there) and bool(clean) and page.locator("[role=alertdialog],[role=dialog]").count() == 0, at, step, notice()])
+            if page.locator("[role=alertdialog],[role=dialog]").count():
+                page.keyboard.press("Escape")
+                break
+        close_all_tabs()
+        if page.locator("[role=alertdialog],[role=dialog]").count():
+            page.keyboard.press("Escape")
+    record("a member made a Float8 with its definition's Float4, and a DataSet member that is emptied, are saved on the page and saved again in that tab, with no question about somebody else",
+           len(seen) == 4 and all(each[0] for each in seen), [each for each in seen if not each[0]])
+    delete(FP + "/two", f"{TYPES}/{name}5", f"{TYPES}/{name}6")
 
     # A save beside a null, and one of a value together with an explicit enabled: true
     member = FP + "/motors/Motor20/m"

@@ -82,6 +82,31 @@ class OwnValuesTest {
     }
 
     @Test
+    @DisplayName("What a save left in a member itself is its own: a Float4's number in full, and a table however it is spelled")
+    void leaveOutOurs() {
+        JsonObject typed = tag("{'name':'m'}");
+        JsonObject full = tag("{'name':'m','value':0.10000000149011612}");
+        Inherited.leaveOutOurs(typed, full, new JsonPrimitive(0.1));
+        assertThat(full).isEqualTo(typed);
+        JsonObject theirs = tag("{'name':'m','value':6}");
+        Inherited.leaveOutOurs(typed, theirs, new JsonPrimitive(0.1));
+        assertThat(theirs.has("value")).isTrue();
+        assertThat(OwnValues.isSame(new JsonPrimitive(16777217), new JsonPrimitive(16777216))).isFalse();
+
+        JsonObject stored = new JsonObject();
+        for (String text : List.of("{\"columns\": [],  \"rows\": []}", "")) {
+            stored.addProperty("value", "{\"columns\":[],\"rows\":[]}");
+            JsonObject written = new JsonObject();
+            written.addProperty("value", text);
+            Inherited.leaveOutOurs(written, stored, null);
+            assertThat(stored).isEqualTo(written);
+        }
+        stored.addProperty("value", "{\"columns\":[],\"rows\":[[1]]}");
+        Inherited.leaveOutOurs(tag("{'value':''}"), stored, null);
+        assertThat(stored.get("value").getAsString()).contains("[1]");
+    }
+
+    @Test
     @DisplayName("A definition's value is refused only for another data type than the member has, and only when it does not fit that")
     void inheritedProblem() {
         JsonPrimitive value = new JsonPrimitive(70000);
@@ -131,7 +156,7 @@ class OwnValuesTest {
         var stored = TagUtilities.stringToJson("{\"name\":\"m\",\"tagType\":\"AtomicTag\",\"value\":70}").getAsJsonObject();
         try (MockedStatic<TagUtilities> utilities = mockStatic(TagUtilities.class, CALLS_REAL_METHODS)) {
             utilities.when(() -> TagUtilities.toJsonObject(any(TagConfigurationModel.class))).thenReturn(stored);
-            assertThat(OwnValues.changed(provider, Map.of("[default]i/m", had, "[default]late/m", had, "[default]i/fits", new JsonPrimitive(5)), null, 1000))
+            assertThat(OwnValues.changed(provider, Map.of("[default]i/m", had, "[default]late/m", had, "[default]i/fits", new JsonPrimitive(5)), null, 1000, null))
                 .containsExactly("'i/m' had 70000 of its own, which Int2 does not hold, and has 70 now");
         }
     }

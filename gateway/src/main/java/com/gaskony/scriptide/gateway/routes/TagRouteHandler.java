@@ -653,6 +653,7 @@ public final class TagRouteHandler {
             boolean changes = retyped == null || !retyped.isEmpty();
             JsonObject root = changes && isType ? OwnValues.allBefore(provider, path.getSource()) : null;
             Map<String, JsonElement> owned = !changes ? Map.of() : OwnValues.beforeSave(path, isType, root, existing, edited);
+            Readings typed = OwnValues.typesIn(provider, owned, List.of(path));
             Inherited inherited = Inherited.beforeSave(provider, path, root, existing, edited, beside, retyped);
             sent = true;
             List<QualityCode> codes = provider
@@ -669,10 +670,8 @@ public final class TagRouteHandler {
                 String now = after == null ? null : toJson(after);
                 JsonObject written = asStored(edited, path.getParentPath());
                 JsonObject stored = now == null ? null : asStored(parseObject(now), path.getParentPath());
-                if (written != null && stored != null && !written.has("value") && stored.has("value") && (stored.get("value").isJsonNull()
-                    || beside != null && OwnValues.isSame(beside, stored.get("value")))) {
-                    // The platform's own, for a tag that gets another data type: none, or for a member its definition's.
-                    stored.remove("value");
+                if (written != null && stored != null) {
+                    Inherited.leaveOutOurs(written, stored, beside);
                 }
                 if (written != null && stored != null && !written.has("defaultValue")) {
                     // And this, for one that becomes a memory tag: the value once more.
@@ -686,7 +685,7 @@ public final class TagRouteHandler {
                 if (changes && owned == null) {
                     lost.add(OwnValues.NOT_COMPARED);
                 } else if (changes) {
-                    lost.addAll(OwnValues.changed(provider, owned, retyped, answered));
+                    lost.addAll(OwnValues.changed(provider, owned, retyped, answered, typed));
                 }
                 lost.addAll(inherited.lost(answered));
                 sayNotKept(result, lost);

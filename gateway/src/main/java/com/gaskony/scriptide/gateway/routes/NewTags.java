@@ -122,6 +122,7 @@ final class NewTags {
     private List<Tag> open;
     /** The own values of all instances, when the document changes a data type in a definition that is there; else {@code null}. */
     private Map<String, JsonElement> owned;
+    private Readings typed;
     /** The values that members have from their definition until the write. */
     private Inherited inherited;
 
@@ -206,6 +207,7 @@ final class NewTags {
                 out.changesTypes = true;
                 JsonObject root = OwnValues.allBefore(provider, base.getSource());
                 out.owned = root == null ? null : OwnValues.all(root, base.getSource());
+                out.typed = OwnValues.typesIn(provider, out.owned, out.tags.stream().filter(each -> each.before() != null && definesTypes(each.before())).map(Tag::path).toList());
                 out.readInherited(before, root);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
@@ -518,7 +520,7 @@ final class NewTags {
         if (policy == CollisionPolicy.MergeOverwrite) {
             Map<String, JsonElement> had = new LinkedHashMap<>();
             tags.stream().filter(Tag::isWhole).forEach(each -> addRetyped(each.json(), each.before(), each.path().toStringFull(), had));
-            lost.addAll(OwnValues.changed(provider, had, null, written));
+            lost.addAll(OwnValues.changed(provider, had, null, written, typed));
         }
         if (inherited != null) {
             lost.addAll(inherited.lost(written));
@@ -536,7 +538,7 @@ final class NewTags {
                 String path = tag.path().toStringFull();
                 Map<String, JsonElement> had = OwnValues.in(tag.before(), path);
                 OwnValues.in(tag.json(), path).keySet().forEach(given -> had.keySet().removeIf(given::equalsIgnoreCase));
-                addNew(lost, OwnValues.changed(provider, had, some, written));
+                addNew(lost, OwnValues.changed(provider, had, some, written, typed));
             }
             if (stored != null && definesTypes(stored)) {
                 known &= some != null;
@@ -552,7 +554,7 @@ final class NewTags {
                 .flatMap(tag -> merges ? OwnValues.in(tag.json(), key(tag.path())).keySet().stream().map(NewTags::lower) : Stream.of(key(tag.path())))
                 .collect(Collectors.toSet());
             owned.keySet().removeIf(path -> merges ? ours.contains(lower(path)) : isUnder(path, ours));
-            addNew(lost, OwnValues.changed(provider, owned, known ? names : null, written));
+            addNew(lost, OwnValues.changed(provider, owned, known ? names : null, written, typed));
         }
     }
 
