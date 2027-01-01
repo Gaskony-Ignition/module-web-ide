@@ -59,13 +59,17 @@ Numbers a tag cannot hold, and overriding what a project inherits (GAS-650).
   can get the deleted tag's value from the gateway: that is now said (GAS-650).
 - 1 for a Boolean tag was stored as false, and so was [0, 1] for a Boolean array. 0 and 1 are now false and true in every way
   in (GAS-650).
-- A value that its data type cannot hold is now refused, with the reason, where it was stored as something else or as no
-  value: "yes" or 2 for a Boolean, "true" for a Float8 (it became 1), a list for one value or one value for a list, a number for a
-  DataSet, text that is no date. That goes for a create, a JSON import, a save and a write. An XML import says it afterwards
-  (GAS-650).
+- A value that its data type cannot hold is now refused, with the reason, where the gateway would store something else or no
+  value: "true" for a Float8 (it became 1), two values for one, 5 for a list (it became 64 numbers), a number for a DataSet, text
+  that is no date. That goes for a create, a JSON import, a save and a write. Forms that the gateway reads as what they say
+  are taken as before: "1,234", "5d" and "1E3" for a number, [5] for 5 where the document names the data type, and in
+  **Write Value** a list such as `[true, false]` or `[a, b]`. "yes" and 2 are true for a write and for a UDT instance's member, as
+  they were. In a document that names the type they were stored as false, and there they are refused (GAS-650).
+- The value that the gateway leaves in an expression, OPC, query, reference or derived tag from the time when it was a memory
+  tag is not judged: nothing reads it (GAS-650).
 - When a UDT definition's member got another data type, by a save or an import, the instances' own values were converted without
-  a word: 70000 was 0 for an Int2. The gateway cannot keep such a value; the answer now names each instance's value that
-  changed, with what it was and what it is. The same goes for a changed parameter that a data type is bound to (GAS-650).
+  a word: 70000 was 0 for an Int2. The gateway cannot keep such a value; the answer now names each instance's value that the
+  new type does not hold, with what it was and what it is. The same goes for a changed parameter that a data type is bound to (GAS-650).
 - An import of a file with no tag in it said "Imported"; it now says that there was nothing. A tag without a name is named as
   left out (GAS-650).
 - Over REST, a delete or a rename of a project's own copy that the parent project has locked since said that the script had

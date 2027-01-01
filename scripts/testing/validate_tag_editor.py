@@ -625,6 +625,7 @@ def api_checks():
     new_name_checks()
     whole_truth_checks()
     as_sent_checks()
+    everyday_checks()
     random_documents()
 
     # ---- export / import round trip
@@ -790,9 +791,9 @@ def bound_member_checks():
     brought = call("POST", "/api/tags/import", {"basePath": f"{FP}/two", "format": "json", "collision": "Overwrite",
                                                 "content": json.dumps({"tags": [{"name": "keep", "tagType": "AtomicTag", "value": 3000000000}]})})
     stored = [edit(f"{FP}/two/{name}")["local_obj"].get("value") for name in ("v", "keep")]
-    record("a create and an import over an instance's members answer ok: false when the gateway stored no value, and say so",
-           stored == [None, None] and [ok(made), ok(brought)] == [False, False]
-           and all("3000000000 was not kept: the gateway stored no value" in r["text"] for r in (made, brought)),
+    record("a create over an instance's member is refused by the type that it has, and an import that stored no value answers ok: false and says so",
+           stored == [32767, None] and made["status"] == 400 and ok(brought) is False
+           and "the range is -32768 to 32767" in made["text"] and "3000000000 was not kept: the gateway stored no value" in brought["text"],
            [made["text"], brought["text"], stored])
 
     # A changed parameter: the override in the member is what no longer fits.
@@ -1595,9 +1596,9 @@ def as_sent_checks():
 
     # What a type cannot hold
     seen = []
-    for data_type, wrong, why in (("Boolean", 2, "neither true nor false"), ("Boolean", "yes", "neither true nor false"), ("Float8", "true", "not a number"),
+    for data_type, wrong, why in (("Boolean", 0.5, "neither true nor false"), ("Boolean", "abc", "neither true nor false"), ("Float8", "true", "not a number"),
                                   ("Float8", "2026-01-01", "not a number"), ("DateTime", True, "not a date"), ("Int4", [1, 2], "not one value"),
-                                  ("Int4Array", 7, "not a list"), ("BooleanArray", [1, 2], "neither true nor false"), ("DataSet", 300, "not a table")):
+                                  ("Int4Array", 7, "not a list"), ("BooleanArray", [1, "abc"], "neither true nor false"), ("DataSet", 300, "not a table")):
         create(box, atomic("w", data_type, None))
         before = edit(f"{box}/w")
         asked = [create(box, atomic("new", data_type, wrong)), import_json(box, [atomic("new", data_type, wrong)], "Abort"),
@@ -1606,16 +1607,26 @@ def as_sent_checks():
         good = all(each["status"] == 400 and why in each["text"] for each in asked)
         seen.append([good and edit(f"{box}/w")["local"] == before["local"] and not exists(f"{box}/new"), data_type, wrong, [each["text"][:90] for each in asked]])
         delete(f"{box}/w")
-    for tag, wrong in (("on", "yes"), ("f", "1e3")):
+    for wrong in (2, "yes"):
+        # False for a document that names the type, and true for a write or a merge of the value alone.
+        create(box, atomic("w", "Boolean", None))
+        now = edit(f"{box}/w")
+        asked = [create(box, atomic("new", "Boolean", wrong)), import_json(box, [atomic("new", "Boolean", wrong)], "Abort"),
+                 save(f"{box}/w", {**now["local_obj"], "value": wrong}, now["signature"])]
+        taken = import_json(box, [member("w", wrong)], "MergeOverwrite")
+        seen.append([all(each["status"] == 400 for each in asked) and not exists(f"{box}/new") and ok(taken) is True and read_values(f"{box}/w")[0]["value"] is True, "Boolean", wrong,
+                     [each["text"][:90] for each in [*asked, taken]]])
+        delete(f"{box}/w")
+    for tag, wrong in (("on", "abc"), ("f", "1e3")):
         r = import_json(box, [made("inst", member(tag, wrong))], "Abort")
         seen.append([r["status"] == 400 and not exists(f"{box}/inst"), tag, wrong, r["text"]])
     record("a value that its data type cannot hold is a 400 on a create, an import, a merge, a save and a write, and changes nothing",
-           len(seen) == 11 and all(each[0] for each in seen), [each for each in seen if not each[0]])
-    text = "".join(f'<Tag name="{at}" type="AtomicTag"><Property name="valueSource">memory</Property><Property name="dataType">Boolean</Property>'
-                   f'<Property name="value">{value}</Property></Tag>' for at, value in (("x1", "1"), ("x2", "yes"), ("x3", "yes")))
-    create(box, atomic("x3", "Boolean", False))
+           len(seen) == 13 and all(each[0] for each in seen), [each for each in seen if not each[0]])
+    text = "".join(f'<Tag name="{at}" type="AtomicTag"><Property name="valueSource">memory</Property><Property name="dataType">{kind}</Property>'
+                   f'<Property name="value">{value}</Property></Tag>' for at, kind, value in (("x1", "Boolean", "yes"), ("x2", "Int4", "1e3"), ("x3", "Int4", "1e3")))
+    create(box, atomic("x3", "Int4", 5))
     r = import_xml(box, f'<Tags MinVersion="8.0.0" locale="en_US">{text}</Tags>', "Overwrite")
-    record("...and an import of XML, which is not checked before, names those it did not keep, new or not, and not the 1 that is true",
+    record("...and an import of XML, which is not checked before, names those it did not keep, new or not, and not the yes that is true",
            ok(r) is False and stored("x1") is True and "'x2'" in r["text"] and "'x3'" in r["text"] and "'x1'" not in r["text"], [r["text"], stored("x1")])
 
     # A String can hold the text null, which is also how XML has a Document without a value
@@ -1654,7 +1665,7 @@ def as_sent_checks():
             r = save(f"{TYPES}/{kind}/m", {**now["local_obj"], "dataType": "Int2"}, now["signature"])
         else:
             r = import_json(TYPES, [typed("Int2")], how)
-        seen.append([ok(r) is False and "sent/" + how + "/big/m' had 70000 of its own and has 0 now" in r["text"] and "small" not in r["text"]
+        seen.append([ok(r) is False and "sent/" + how + "/big/m' had 70000 of its own, which Int2 does not hold, and has 0 now" in r["text"] and "small" not in r["text"]
                      and [stored(f"{how}/{at}/m") for at in ("big", "small")] == [0, 7], how, r["text"]])
     record("a save, and an import with Overwrite or MergeOverwrite, that gives a definition's member another data type names the instance whose own value changed",
            len(seen) == 3 and all(each[0] for each in seen), [each for each in seen if not each[0]])
@@ -1664,7 +1675,7 @@ def as_sent_checks():
     create(box, {"name": "own", "tagType": "UdtInstance", "typeId": name + "_bound", "tags": [member("m", 70000)]})
     now = edit(f"{box}/own")
     r = save(f"{box}/own", {**now["local_obj"], "parameters": {"k": {"dataType": "String", "value": "Boolean"}}}, now["signature"])
-    record("...and so does a save of an instance whose parameter is its member's data type", ok(r) is False and "own/m' had 70000 of its own and has true now" in r["text"], r["text"])
+    record("...and so does a save of an instance whose parameter is its member's data type", ok(r) is False and "own/m' had 70000 of its own, which Boolean does not hold, and has true now" in r["text"], r["text"])
 
     # What the file leaves out goes, also a number that is stored as text because its type is bound
     big = 9007199254740993
@@ -1685,6 +1696,150 @@ def as_sent_checks():
     r = import_json(box, [atomic("named"), {"name": None, "tagType": "AtomicTag"}], "Abort")
     record("...and a tag without a name beside others is said to be left out", ok(r) is False and "without a name" in r["text"] and exists(f"{box}/named"), r["text"])
     delete(box, *[f"{TYPES}/{name}{end}" for end in ("", "_text", "_save", "_Overwrite", "_MergeOverwrite", "_bound", "_big")])
+
+
+RUN_SCRIPT = """async ([project, source, csrfToken]) => new Promise((done) => {
+    const ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/system/scriptide');
+    const end = (said) => { ws.close(); done(said); };
+    setTimeout(() => end('no answer'), 20000);
+    ws.onopen = () => ws.send(JSON.stringify({ch: 'exec', msg: {action: 'run', project, source, csrfToken}}));
+    ws.onmessage = (e) => { if (/finished|"error"/.test(e.data)) end(e.data); }; })"""
+
+
+def everyday_checks():
+    """What 2.1.1 did rightly, and a check before or after the write must not stand in the way of."""
+    name, box = UDT + "_day", FP + "/day"
+    create(FP, folder("day"))
+    member = lambda tag, value: {"name": tag, "tagType": "AtomicTag", "value": value}  # noqa: E731
+    made = lambda at, *tags: {"name": at, "tagType": "UdtInstance", "typeId": name, "tags": list(tags)}  # noqa: E731
+    stored = lambda at: edit(f"{box}/{at}")["local_obj"].get("value", "none")  # noqa: E731
+
+    # A tag without a value, as the tree's menu makes one: another data type, and then another save
+    seen = []
+    for data_type in ("String", "Float8", "Boolean", "DateTime", "Int4Array"):
+        create(box, {"name": data_type, "tagType": "AtomicTag", "valueSource": "memory", "dataType": "Int4"})
+        now = edit(f"{box}/{data_type}")
+        first = save(f"{box}/{data_type}", {**now["local_obj"], "dataType": data_type}, now["signature"])
+        second = save(f"{box}/{data_type}", {**now["local_obj"], "dataType": data_type, "documentation": "d"}, first["json"].get("signature", "none"))
+        seen.append([ok(first) is True and ok(second) is True, data_type, first["text"], second["text"]])
+    record("a tag without a value that is given another data type can be saved again at once", all(each[0] for each in seen), [each for each in seen if not each[0]])
+
+    # The value that the platform leaves in a tag which has one from somewhere else
+    sources = {"expr": {"expression": "1"}, "opc": {"opcServer": "Ignition OPC UA Server", "opcItemPath": "x"}, "reference": {"sourceTagPath": "[default]x"},
+               "derived": {"sourceTagPath": "[default]x", "deriveExpressionGetter": "{source}", "deriveExpressionSetter": "{value}"}}
+    create(box, folder("other"))
+    seen = []
+    for source, given in sources.items():
+        for had, value, data_type in (("String", "abc", "Boolean"), ("String", "abc", "Int4"), ("Int4", 70000, "Int2"), ("Int4", 5, "Int4Array")):
+            at = f"{source}_{had}_{data_type}"
+            create(box + "/other", atomic(at, had, value))
+            r = import_json(box + "/other", [{"name": at, "tagType": "AtomicTag", "valueSource": source, "dataType": data_type, **given}], "MergeOverwrite")
+            now = edit(f"{box}/other/{at}")
+            again = save(f"{box}/other/{at}", {**now["local_obj"], "documentation": "d"}, now["signature"])
+            seen.append([ok(r) is True and ok(again) is True and "value" in now["local_obj"], at, r["text"], again["text"]])
+    record("an expression, OPC, reference or derived tag that still has a value of an earlier data type can be saved, and nothing is said of that value",
+           len(seen) == 16 and all(each[0] for each in seen), [each for each in seen if not each[0]])
+    create(TYPES, {"name": name, "tagType": "UdtType", "tags": [atomic("m", "String", "a"), atomic("on", "Boolean", False), atomic("list", "Int4Array", [1])]})
+    create(box + "/other", made("i", member("m", "abc")))
+    create(TYPES, {"name": name, "tagType": "UdtType", "tags": [{"name": "m", "tagType": "AtomicTag", "valueSource": "expr", "expression": "1", "dataType": "Int4"}]}, "MergeOverwrite")
+    backup = json.loads(call("GET", "/api/tags/export?path=" + q(box + "/other"))["json"]["json"])
+    answers = [import_json(box, [backup], choice) for choice in ("Overwrite", "MergeOverwrite", "Ignore")]
+    delete(box + "/other")
+    answers.append(import_json(box, [backup], "Abort"))
+    record("...and the gateway's own export of them all, with an instance that has such a value, can be imported again with every choice",
+           all(ok(r) is True for r in answers) and len(names(box + "/other")) == 17, [[r["text"] for r in answers], names(box + "/other")])
+
+    # Lists, words and forms of numbers that the platform reads rightly
+    seen = []
+    for at, data_type, wrote, has in (("w1", "BooleanArray", "[true, false]", [True, False]), ("w2", "DateTimeArray", "[1767225600000]", [1767225600000]),
+                                      ("w3", "StringArray", "[a, b]", ["a", "b"]), ("w4", "StringArray", "abc", ["abc"]), ("w5", "Int4Array", "[1, 2]", [1, 2]),
+                                      ("w6", "Float8Array", "[1.5, 2]", [1.5, 2]), ("w7", "Int4Array", "", []), ("w8", "Boolean", "yes", True), ("w9", "Boolean", 2, True),
+                                      ("w10", "Boolean", "off", False), ("w11", "Int4", "1,234", 1234), ("w12", "Float8", "5d", 5), ("w13", "Int8", "1E3", 1000)):
+        create(box, atomic(at, data_type, None))
+        r = call("POST", "/api/tags/write", {"path": f"{box}/{at}", "value": wrote})
+        seen.append([ok(r) is True and stored(at) == has, data_type, wrote, r["text"], stored(at)])
+    record("a list written to an array tag, and a word for a Boolean, 1,234, 5d and 1E3, are stored as what they say", all(each[0] for each in seen),
+           [each for each in seen if not each[0]])
+    create(box, atomic("w14", "Int4Array", [7]))
+    r = [call("POST", "/api/tags/write", {"path": f"{box}/w14", "value": wrote}) for wrote in ("[]", "[1,2]", 5)]
+    record("...and one that the platform would store as another list is a 400, and leaves the tag's", [each["status"] for each in r] == [400] * 3 and stored("w14") == [7],
+           [[each["text"] for each in r], stored("w14")])
+    create(TYPES, {"name": name + "2", "tagType": "UdtType", "tags": [atomic("on", "Boolean", False), atomic("list", "Int4Array", [1]), atomic("n", "Float8", 1)]})
+    r = import_json(box, [{**made("forms", member("on", "yes"), member("list", "[1, 2]"), member("n", "1,234.5")), "typeId": name + "2"},
+                          atomic("f1", "Int4", "1,234"), atomic("f2", "Float8", "5L"), atomic("f3", "Int4", [5])])
+    has = [stored(at) for at in ("forms/on", "forms/list", "forms/n", "f1", "f2", "f3")]
+    record("an import of such forms, for tags and for an instance's members, stores them and is called a success", ok(r) is True and has == [True, [1, 2], 1234.5, 1234, 5, 5], [r["text"], has])
+
+    # A script that writes all the while, and a definition's member that gets another data type
+    counted = name + "_count"
+    create(TYPES, {"name": counted, "tagType": "UdtType", "tags": [atomic("n", value=0)]})
+    live = lambda *given: create(box, folder("live", *[{"name": at, "tagType": "UdtInstance", "typeId": counted, "tags": [member("n", value)]}  # noqa: E731
+                                                       for at, value in given]))
+    project = call("GET", "/api/projects")["json"]["projects"][0]["name"]
+
+    def writing(each):
+        """A gateway script that does this over and over, until the folder is gone; it has begun when this returns."""
+        create(box, atomic("begun", value=0))
+        return C.page.evaluate(RUN_SCRIPT, [project, f"""
+import time
+def run():
+    start, n = time.time(), 0
+    while time.time() - start < 10 and (n % 50 or system.tag.exists('{box}/live')):
+        n += 1
+        {each}
+        if n == 9: system.tag.writeBlocking(['{box}/begun'], [1])
+system.util.invokeAsynchronous(run)
+""", C.csrf]), until(lambda: read_values(box + "/begun")[0]["value"] == 1, 8)
+    live(*[(f"i{k}", 1) for k in range(60)])
+    started = writing(f"system.tag.writeBlocking(['{box}/live/i%d/n' % k for k in range(60)], [2 + n % 90] * 60)")
+    moving = until(lambda: read_values(f"{box}/live/i0/n")[0]["value"] not in (None, 1), 8)
+    r = import_json(TYPES, [{"name": counted, "tagType": "UdtType", "tags": [atomic("n", "Int8", 0)]}], "MergeOverwrite")
+    record("a definition's member gets a larger data type while a script counts in the instances: what it wrote is not called changed by that",
+           bool(moving) and ok(r) is True, [r["text"][:300], started])
+    delete(box + "/live")
+    live(("late", 70000), ("lost", 70000))
+    writing(f"if system.tag.readBlocking(['{box}/live/late/n'])[0].value != 70000: system.tag.writeBlocking(['{box}/live/late/n'], [7 + n % 2])")
+    now = edit(f"{TYPES}/{counted}/n")
+    r = save(f"{TYPES}/{counted}/n", {**now["local_obj"], "dataType": "Int2"}, now["signature"])
+    has = read_values(f"{box}/live/late/n")[0]["value"]
+    record("...and with a smaller one the value that was lost is named, and not the one in whose place somebody wrote another after it",
+           ok(r) is False and "live/lost/n' had 70000 of its own, which Int2 does not hold, and has 0 now" in r["text"] and "/late" not in r["text"] and has in (7, 8),
+           [r["text"][:400], has])
+    delete(box + "/live")
+
+    r = import_json(box, [folder("nameless", atomic("a"), {"name": None, "tagType": "AtomicTag"}, folder("in", {"tagType": "AtomicTag", "value": 1}))])
+    record("a tag without a name inside a folder of the file is said to be left out, at any depth",
+           ok(r) is False and "without a name in 'nameless'" in r["text"] and "without a name in 'nameless/in'" in r["text"] and exists(box + "/nameless/a"), r["text"])
+    delete(box)
+    speed_checks(name)
+    delete(*[f"{TYPES}/{name}{end}" for end in ("", "2", "_count")])
+
+
+def speed_checks(name):
+    """What is there already is not read again one configuration at a time. The gateway's own speed is the measure."""
+    box, many = FP + "/many", 4000
+    create(FP, folder("many"))
+    kind = {"name": name + "_many", "tagType": "UdtType", "tags": [atomic("m", value=5), atomic("n", value=6)]}
+    create(TYPES, kind)
+    tags = [{"name": f"i{k}", "tagType": "UdtInstance", "typeId": name + "_many", "tags": [{"name": "m", "tagType": "AtomicTag", "value": k}]} for k in range(many)]
+
+    def middle(ask):
+        took = []
+        for _ in range(3):
+            start = time.time()
+            r = ask()
+            took.append(time.time() - start)
+            if r["status"] != 200 or "json" not in r["json"] and ok(r) is not True:
+                return 99
+        return sorted(took)[1]
+    import_json(box, tags)
+    config = middle(lambda: call("GET", "/api/tags/config?path=" + q(box)))
+    took = {choice: middle(lambda: import_json(box, tags, choice)) for choice in ("Overwrite", "MergeOverwrite", "Ignore")}  # noqa: B023
+    record("an import of 4000 instances over themselves takes less time than two reads of their configurations, which comparing those would add",
+           all(each < 1.7 * config for each in took.values()), [config, took])
+    took = middle(lambda: import_json(TYPES, [kind], "Overwrite"))
+    record("...and one of a definition that changes no data type takes a small part of it, however many instances there are", took < config / 4, [config, took])
+    delete(box, f"{TYPES}/{name}_many")
 
 
 def random_documents():
@@ -2201,6 +2356,29 @@ def tree_checks():
     v = until(lambda: (read_values(FP + "/n_mem2") or [{}])[0].get("value") == 55, 8)
     record("Write Value writes to the gateway", bool(v))
     record("...and the tree shows it", wait_tree_value(FP + "/n_mem2", "55", 9), row_text(FP + "/n_mem2"))
+    create(FP, atomic("n_list", "BooleanArray", [False]))
+    page.get_by_role("button", name="Refresh", exact=True).click()
+    row(FP + "/n_list").wait_for(timeout=10000)
+    ctx(FP + "/n_list", "Write Value…")
+    fill_dialog("[true, false]")
+    record("Write Value writes a list to an array tag", until(lambda: edit(FP + "/n_list")["local_obj"].get("value") == [True, False], 8) is True and until(dialog_gone, 5) is True,
+           edit(FP + "/n_list")["local_obj"])
+
+    # A new tag that gets its data type before it has a value
+    ctx(FP, "New Memory Tag")
+    fill_dialog("n_typed")
+    page.wait_for_selector(f'section.tag-doc[aria-label="Tag {FP}/n_typed"]', timeout=10000)
+    page.wait_for_selector(".tag-form-section", timeout=10000)
+    field("Data Type", "Value").select_option("String")
+    page.locator(".workspace-save").click()
+    wait_saved(FP + "/n_typed", lambda e: e["local_obj"].get("dataType") == "String")
+    until(lambda: notice().startswith("Saved"), 8)
+    field("Documentation", "Metadata").fill("the second save")
+    page.locator(".workspace-save").click()
+    again = wait_saved(FP + "/n_typed", lambda e: e["local_obj"].get("documentation") == "the second save")
+    record("a new memory tag whose Data Type was changed and saved can be changed and saved again, with no question about somebody else",
+           bool(again) and page.locator("[role=alertdialog],[role=dialog]").count() == 0, [notice(), again and again["local_obj"]])
+    close_all_tabs()
     st, _ = menu_state(FP)
     record("Write Value is disabled on a folder", st.get("Write Value…") is False, st)
     close_all_tabs()
@@ -3356,7 +3534,7 @@ def editor_checks():
     until(lambda: "typed/m" in notice() or notice().startswith("Saved"), 8)
     seen = at_each_size(page, lambda: in_view(page.locator(".workspace-notice").first), SCROLL_WHITELIST)
     record("a definition's Data Type changed in the form names the instance whose own value is another one now, whole at 1366x640 and 1920x1080",
-           "typed/m' had 70000 of its own and has 0 now" in notice() and "Saved" not in notice() and all(not faults and shown for faults, shown in seen.values()),
+           "typed/m' had 70000 of its own, which Int2 does not hold, and has 0 now" in notice() and "Saved" not in notice() and all(not faults and shown for faults, shown in seen.values()),
            [notice(), seen])
     close_all_tabs()
     delete(FP + "/words", FP + "/typed", f"{TYPES}/{name}3")

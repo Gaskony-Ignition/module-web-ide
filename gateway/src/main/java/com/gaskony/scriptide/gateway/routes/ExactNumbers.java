@@ -78,7 +78,7 @@ final class ExactNumbers {
             || TagRouteHandler.misfit(primitive, TagRouteHandler.INT8) != null) {
             return false;
         }
-        return new BigDecimal(primitive.getAsString().strip()).toBigInteger().abs().compareTo(DOUBLE) > 0;
+        return ValueTypes.asNumber(primitive.getAsString()).toBigInteger().abs().compareTo(DOUBLE) > 0;
     }
 
     /** Whether text that is a number and a number say the same. */
@@ -103,7 +103,7 @@ final class ExactNumbers {
             return false;
         }
         try {
-            BigDecimal sent = new BigDecimal(a.getAsString().strip());
+            BigDecimal sent = ValueTypes.asNumber(a.getAsString());
             String held = b.getAsString();
             if (held.chars().allMatch(c -> c == '-' || Character.isDigit(c))) {
                 return sent.compareTo(new BigDecimal(held)) != 0;

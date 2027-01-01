@@ -367,11 +367,12 @@ class TagRouteHandlerTest {
         TagConfigurationModel now = mock(TagConfigurationModel.class);
         when(now.getPath()).thenReturn(path);
         TagProvider provider = mock(TagProvider.class);
-        doReturn(CompletableFuture.completedFuture(List.of()), CompletableFuture.completedFuture(List.of(now)))
-            .when(provider).getTagConfigsAsync(anyList(), anyBoolean(), anyBoolean());
-        doAnswer(asked -> CompletableFuture.completedFuture(asked.<List<?>>getArgument(0).stream()
-            .map(each -> new BasicQualifiedValue(50, QualityCode.Good, new Date(changed))).toList())).when(provider)
-            .readAsync(anyList(), any(SecurityContext.class));
+        doReturn(CompletableFuture.completedFuture(List.of(now))).when(provider).getTagConfigsAsync(anyList(), anyBoolean(), anyBoolean());
+        // Nothing is there at the first read.
+        doReturn(CompletableFuture.completedFuture(List.of(new BasicQualifiedValue(null, QualityCode.Bad_NotFound)))).doAnswer(asked ->
+            CompletableFuture.completedFuture(asked.<List<?>>getArgument(0).stream().map(String::valueOf)
+                .map(each -> new BasicQualifiedValue(each.endsWith("Type") ? "Int4" : each.endsWith("Source") ? "memory" : (Object) 50,
+                    QualityCode.Good, new Date(changed))).toList())).when(provider).readAsync(anyList(), any(SecurityContext.class));
         String tag = "{\"name\":\"a\",\"tagType\":\"AtomicTag\",\"valueSource\":\"memory\",\"dataType\":\"Int4\",\"value\":%d}";
         var stored = TagUtilities.stringToJson(tag.formatted(50)).getAsJsonObject();
         try (MockedStatic<TagUtilities> utilities = mockStatic(TagUtilities.class, CALLS_REAL_METHODS)) {
@@ -408,6 +409,14 @@ class TagRouteHandlerTest {
             "{\"name\":\"a\",\"tagType\":\"AtomicTag\",\"value\":3}").has("signature")).isFalse();
         assertThat(saveThenRead("{\"tagType\":\"AtomicTag\",\"value\":2}",
             "{\"name\":\"a\",\"tagType\":\"AtomicTag\",\"value\":2,\"tooltip\":\"theirs\"}").has("signature")).isFalse();
+    }
+
+    @Test
+    @DisplayName("a null that the platform puts in a tag without a value is not somebody else's save, and a value is")
+    void saveAnswersWithItsOwnSignatureForATagWithoutAValue() throws Exception {
+        String sent = "{\"tagType\":\"AtomicTag\",\"dataType\":\"String\"}";
+        assertThat(saveThenRead(sent, "{\"name\":\"a\",\"tagType\":\"AtomicTag\",\"dataType\":\"String\",\"value\":null}").has("signature")).isTrue();
+        assertThat(saveThenRead(sent, "{\"name\":\"a\",\"tagType\":\"AtomicTag\",\"dataType\":\"String\",\"value\":\"x\"}").has("signature")).isFalse();
     }
 
     @Test

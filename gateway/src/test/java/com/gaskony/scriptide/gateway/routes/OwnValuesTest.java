@@ -8,6 +8,8 @@ import com.google.gson.JsonParser;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
+
 class OwnValuesTest {
 
     private static JsonObject tag(String json) {
@@ -41,5 +43,28 @@ class OwnValuesTest {
         assertThat(OwnValues.retyped(tag("{'name':'T','tagType':'UdtType','typeId':'A'}"), tag("{'name':'T','tagType':'UdtType','typeId':'B'}"))).isNull();
         assertThat(OwnValues.retyped(tag("{'name':'i','tagType':'UdtInstance','typeId':'A'}"),
             tag("{'name':'i','tagType':'UdtInstance','typeId':'A','parameters':{'k':{'value':'Int2'}}}"))).isNull();
+    }
+
+    @Test
+    @DisplayName("Only what the new type cannot hold can have been lost to it")
+    void holds() {
+        for (String held : List.of("Int8 107", "Int2 5", "Float4 0.1", "Float4 16777216", "Boolean 1", "String 5", "Int4Array 5", "Int4 \"12\"", "Boolean \"yes\"", "DateTime 0")) {
+            assertThat(OwnValues.holds(held.split(" ")[0], JsonParser.parseString(held.split(" ")[1]))).as(held).isTrue();
+        }
+        for (String lost : List.of("Int2 70000", "Int4 1.5", "Float4 16777217", "Float8 9007199254740993", "Boolean 5", "Int4 \"abc\"", "Int4 [1,2]")) {
+            assertThat(OwnValues.holds(lost.split(" ")[0], JsonParser.parseString(lost.split(" ")[1]))).as(lost).isFalse();
+        }
+    }
+
+    @Test
+    @DisplayName("A document that gives a definition the types it has cannot change one")
+    void canRetype() {
+        JsonObject was = tag("{'name':'T','tagType':'UdtType','parameters':{'p':{'value':1}},'tags':[{'name':'M','tagType':'AtomicTag','dataType':'Int4'}]}");
+        JsonObject typed = tag("{'name':'T','tagType':'UdtType','tags':[{'name':'m','tagType':'AtomicTag','dataType':'Int2'}]}");
+        JsonObject untyped = tag("{'name':'T','tagType':'UdtType','tags':[{'name':'m','tagType':'AtomicTag','value':5}]}");
+        assertThat(OwnValues.canRetype(was, was, false)).isFalse();
+        assertThat(OwnValues.canRetype(was, typed, true)).isTrue();
+        assertThat(OwnValues.canRetype(was, untyped, true)).isFalse();
+        assertThat(OwnValues.canRetype(was, untyped, false)).isTrue();
     }
 }

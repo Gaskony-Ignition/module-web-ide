@@ -232,8 +232,13 @@ then spins; the repeat is what makes a Stop reliable. It stops being sent when t
   the document brings definitions of its own, and does not reach into an instance inside another. After the write the
   running tag's `DataType` is there at once: the platform stores 3.0E9 in a bound Int4 member and reads 0, so comparing
   the stored configuration is not enough. Rename answers `Good("folder/new name")`, which is how the renamed tag is found.
-  Every create and import is read back, XML too, and a tag of the document that is not there is named. With Ignore the
-  platform leaves out all that a new instance's members are given, so what is missing is compared with the reading.
+  Every create and import is read back, XML too, and a tag of the document that is not there is named. That is one batch of
+  readings (`Readings`): a tag's value, and each setting as the property of its name, `a/b.EngUnit`. Only a tag that does not
+  read as it was sent, and what readings cannot tell (definitions, tables, documents, alarms, a tag that is switched off), has its
+  configuration read and compared. A reading takes some 4 microseconds and a configuration 50, because the platform copies each
+  one by way of a stream, one after the other. What was there before the write (`Before`) is read in the same way. With Ignore the
+  platform leaves out all that a new instance's members are given, so what is missing is compared with the reading. Whether an instance that has a wrong value is there already, and so is
+  left alone, is looked up only when a wrong value was found.
 - **Abort stops at a tag, not the import**: the platform makes every other tag, puts what is new in folders that are there, and
   merges `_types_`. What was there is read before the write and what was made after it, and the answer is made from the two;
   the platform's own refusals of those tags are left out of it. Ignore even adds a definition's new members.
@@ -258,12 +263,19 @@ then spins; the repeat is what makes a Stop reliable. It stops being sent when t
   told apart: a write to a tag that stops being an expression, OPC or reference tag, while that very import still runs.
 - **The platform's own parser says how it reads a value** (`TagRouteHandler.asRead`): what `toTagConfiguration` makes of a
   document is what an import of it stores. But it reads a value whose data type is named beside it in another way than a
-  running tag reads one without: 1 is false for a Boolean by the first and true by the second, "1e3" is 1000 and 1. `ValueTypes`
-  holds which values each type keeps; the others are refused before the write, by the named type, the definition's, or the
-  one that the tag has. 0 and 1 are sent as false and true.
+  running tag reads one without, or a write: 1 and "yes" are false for a Boolean by the first and true by the second, "1e3" is 1000
+  and 1, `[5]` for an Int4 is 5 and nothing, and the text `[1, 2]` is no list by the first and one by the second, with a comma and
+  a space between two values (`[1,2]` is 12). `ValueTypes` holds which values each type keeps by either reading; one that would be
+  stored as another is refused before the write, by the named type, the definition's, or the one that the tag has. 0 and 1 are
+  sent as false and true. What the platform reads rightly is never refused, and nothing is said of a value whose tag has its value
+  from elsewhere: the platform leaves the last one of a memory tag in the configuration of an expression or OPC tag.
+- **A tag without a value that gets another data type gets `"value": null` from the platform.** That is not another user's save:
+  the signature after a save is compared without it.
 - **A member's new data type rewrites the instances' own values**, in their configuration too: 70000 is 0 for an Int2. A save or
   an import that changes a definition's data type, or a parameter that one is bound to, reads all own values of the provider
-  before and after (`OwnValues`) and names those that are another value now. The platform has no way to keep them.
+  before (`OwnValues`), and names those that are another value now and that the new type does not hold. That it is another value
+  is not enough: a script may be counting there. The platform has no way to keep them. This one read of all configurations takes about
+  0.2 ms an instance; it is left out when the document gives the definition the data types that it has.
 - **A DataSet can hold a Document, and the platform cannot write that as JSON.** A Document's value that stays in a tag which
   becomes a DataSet, by a merge or through its definition, is a table with one cell of type `Document`. `TagUtilities.toJsonObject`
   then ends in a `StackOverflowError`. Read a tag's JSON through `TagJson` only: it writes such a cell as text. The stored
