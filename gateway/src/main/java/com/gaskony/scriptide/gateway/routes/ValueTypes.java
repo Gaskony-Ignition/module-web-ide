@@ -69,7 +69,8 @@ final class ValueTypes {
         }
         String wrong = switch (type) {
             case "boolean" -> isBoolean(one, isBrought) ? null : " is neither true nor false, and only those are kept here";
-            case "float4", "float8" -> one.isString() && !isNumber(one.getAsString()) ? " is not a number, and only those are kept here" : null;
+            case "float4", "float8" -> one.isString() && (isBrought ? number(one.getAsString()) == null && !"NaN".equals(one.getAsString())
+                : !isNumber(one.getAsString())) ? " is not a number, and only those are kept here" : null;
             case "datetime" -> isDate(one) ? null : " is not a date that the gateway reads";
             default -> null;
         };
@@ -188,14 +189,14 @@ final class ValueTypes {
         return is != null && (isBrought || !is || asBoolean(value) != null);
     }
 
-    /** As the platform reads it where the type is not named; {@code null} for 0.5, which is false as a number, and for other text. */
+    /** As the platform reads it where the type is not named; {@code null} for 0.5, which is false as a number and 0.1 as text, and for other text. */
     private static Boolean asBroughtBoolean(JsonPrimitive value) {
         String text = value.getAsString().strip().toLowerCase(Locale.ROOT);
         if (value.isBoolean() || TRUE.contains(text) || FALSE.contains(text)) {
             return TRUE.contains(text);
         }
         BigDecimal number = value.isNumber() ? value.getAsBigDecimal() : text.startsWith("+") ? null : number(value.getAsString().strip());
-        return number == null || value.isNumber() && number.signum() != 0 && number.abs().compareTo(BigDecimal.ONE) < 0 ? null
+        return number == null || number.signum() != 0 && number.abs().compareTo(BigDecimal.ONE) < 0 ? null
             : (Boolean) (number.signum() != 0);
     }
 

@@ -1712,7 +1712,7 @@ def everyday_checks():
     create(FP, folder("day"))
     member = lambda tag, value: {"name": tag, "tagType": "AtomicTag", "value": value}  # noqa: E731
     made = lambda at, *tags: {"name": at, "tagType": "UdtInstance", "typeId": name, "tags": list(tags)}  # noqa: E731
-    stored = lambda at: edit(f"{box}/{at}")["local_obj"].get("value", "none")  # noqa: E731
+    stored = lambda at: (edit(f"{box}/{at}") or {"local_obj": {"value": "no tag"}})["local_obj"].get("value", "none")  # noqa: E731
 
     # A tag without a value, as the tree's menu makes one: another data type, and then another save
     seen = []
@@ -1790,8 +1790,9 @@ def run():
         if n == 9: system.tag.writeBlocking(['{box}/begun'], [1])
 system.util.invokeAsynchronous(run)
 """, C.csrf]), until(lambda: read_values(box + "/begun")[0]["value"] == 1, 8)
-    live(*[(f"i{k}", 1) for k in range(60)])
-    started = writing(f"system.tag.writeBlocking(['{box}/live/i%d/n' % k for k in range(60)], [2 + n % 90] * 60)")
+    # One after the other: while the definition is saved some of them get another number, and not again before they are read.
+    live(*[(f"i{k}", 1) for k in range(600)])
+    started = writing(f"system.tag.writeBlocking(['{box}/live/i%d/n' % (n % 600)], [2 + n / 600 % 90])")
     moving = until(lambda: read_values(f"{box}/live/i0/n")[0]["value"] not in (None, 1), 8)
     r = import_json(TYPES, [{"name": counted, "tagType": "UdtType", "tags": [atomic("n", "Int8", 0)]}], "MergeOverwrite")
     record("a definition's member gets a larger data type while a script counts in the instances: what it wrote is not called changed by that",
