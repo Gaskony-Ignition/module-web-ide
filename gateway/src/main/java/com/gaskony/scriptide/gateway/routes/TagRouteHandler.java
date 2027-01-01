@@ -620,14 +620,15 @@ public final class TagRouteHandler {
             if ("DataSet".equals(NewTags.text(edited.get("dataType"))) && "".equals(NewTags.text(edited.get("value")))) {
                 // The form's empty field. The platform's copy of the value beside it would become the value again.
                 edited.add("value", JsonNull.INSTANCE);
-                if (Objects.equals(edited.get("defaultValue"), parseObject(currentJson).get("value"))) {
-                    edited.remove("defaultValue");
-                }
+                edited.remove("defaultValue");
             }
             String problem = identityProblem(edited, path.getItemName(), tagTypeOf(currentJson));
             if (problem == null) {
                 problem = rangeProblem(provider, path, edited, false);
             }
+            JsonObject before = parseObject(currentJson);
+            JsonElement beside = problem == null ? Inherited.beside(provider, path, edited) : null;
+            problem = problem == null ? Inherited.problem(beside, before, edited) : problem;
             if (problem != null) {
                 return HandlerSupport.error(resp, HttpServletResponse.SC_BAD_REQUEST, problem);
             }
@@ -647,12 +648,12 @@ public final class TagRouteHandler {
                 return HandlerSupport.error(resp, HttpServletResponse.SC_BAD_REQUEST,
                     "Not a valid tag configuration: " + rootMessage(e));
             }
-            JsonObject before = parseObject(currentJson);
             boolean isType = path.toStringPartial().toLowerCase(Locale.ROOT).startsWith(NewTags.TYPES + "/");
             Set<String> retyped = existing == null ? Set.of() : OwnValues.retyped(existing, edited);
             boolean changes = retyped == null || !retyped.isEmpty();
-            Map<String, JsonElement> owned = !changes ? Map.of()
-                : isType ? OwnValues.allBefore(provider, path.getSource()) : OwnValues.in(existing, path.toStringFull());
+            JsonObject root = changes && isType ? OwnValues.allBefore(provider, path.getSource()) : null;
+            Map<String, JsonElement> owned = !changes ? Map.of() : OwnValues.beforeSave(path, isType, root, existing, edited);
+            Inherited inherited = Inherited.beforeSave(provider, path, root, existing, edited, beside, retyped);
             sent = true;
             List<QualityCode> codes = provider
                 .saveTagConfigsAsync(configs, CollisionPolicy.Overwrite, SecurityContext.systemContext())
@@ -668,8 +669,9 @@ public final class TagRouteHandler {
                 String now = after == null ? null : toJson(after);
                 JsonObject written = asStored(edited, path.getParentPath());
                 JsonObject stored = now == null ? null : asStored(parseObject(now), path.getParentPath());
-                if (written != null && stored != null && !written.has("value") && stored.get("value") instanceof JsonNull) {
-                    // The platform's own, for a tag without a value that gets another data type.
+                if (written != null && stored != null && !written.has("value") && stored.has("value") && (stored.get("value").isJsonNull()
+                    || beside != null && OwnValues.isSame(beside, stored.get("value")))) {
+                    // The platform's own, for a tag that gets another data type: none, or for a member its definition's.
                     stored.remove("value");
                 }
                 if (written != null && stored != null && !written.has("defaultValue")) {
@@ -686,6 +688,7 @@ public final class TagRouteHandler {
                 } else if (changes) {
                     lost.addAll(OwnValues.changed(provider, owned, retyped, answered));
                 }
+                lost.addAll(inherited.lost(answered));
                 sayNotKept(result, lost);
             } catch (Exception e) {
                 logger.warn("Saved '{}', but reading it back failed", body.path, e);

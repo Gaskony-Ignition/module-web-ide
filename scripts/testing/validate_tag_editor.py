@@ -627,6 +627,7 @@ def api_checks():
     as_sent_checks()
     everyday_checks()
     stored_not_read_checks()
+    inherited_value_checks()
     random_documents()
 
     # ---- export / import round trip
@@ -1946,6 +1947,145 @@ system.util.invokeAsynchronous(run)
     record("text for a list is refused as text, and [] written to a list of text as what it would be", [each["status"] for each in r] == [400, 400] and "one empty value" in r[0]["text"]
            and "is text, and only a list is kept here" in r[1]["text"] and stored("list") == ["x"], [[each["text"] for each in r], stored("list")])
     delete(box, *[f"{TYPES}/{name}{end}" for end in ("", "_b", "_f", "_s")])
+
+
+def inherited_value_checks():
+    """A member that has its value from the definition, and another data type: the platform makes the converted value the instance's own, and says nothing."""
+    name, box = UDT + "_inh", FP + "/inh"
+    create(FP, folder("inh"))
+    member = lambda tag, **more: {"name": tag, "tagType": "AtomicTag", **more}  # noqa: E731
+    made = lambda at, *tags, kind=name, **more: {"name": at, "tagType": "UdtInstance", "typeId": kind, "tags": list(tags), **more}  # noqa: E731
+    kind = lambda end, *tags, **more: {"name": name + end, "tagType": "UdtType", "tags": list(tags), **more}  # noqa: E731
+    local = lambda path: (edit(path) or {"local_obj": {"no": "tag"}})["local_obj"]  # noqa: E731
+    reads = lambda path: read_values(path)[0]["value"]  # noqa: E731
+    has = lambda path: edit(path)["inherited"].get("value") if path.startswith(TYPES) else reads(path)  # noqa: E731 - definitions read nothing
+    bound = {**atomic("m", value=70000), "dataType": {"bindType": "parameter", "binding": "{k}"}}
+    k = lambda data_type: {"parameters": {"k": {"dataType": "String", "value": data_type}}}  # noqa: E731
+    lost = lambda at, whose="from its UDT definition": f"inh/{at}' had 70000 {whose}, which Int2 does not hold, and has "  # noqa: E731
+
+    def reset():
+        """The definition m = 70000, one that builds on it, one with an instance and a folder in it, and instances of all three."""
+        delete(box + "/i", box + "/own", box + "/derived", box + "/outer", box + "/bound", *[f"{TYPES}/{name}{end}" for end in ("_outer", "_derived", "_bound", "")])
+        create(TYPES, kind("", atomic("m", value=70000)))
+        create(TYPES, kind("_derived", typeId=name))
+        create(TYPES, kind("_outer", made("in"), {"name": "deep", "tagType": "Folder", "tags": [atomic("d", value=70000)]}))
+        create(TYPES, kind("_bound", bound, **k("Int4")))
+        for each in (made("i"), made("own", member("m", value=70001)), made("derived", kind=name + "_derived"), made("outer", kind=name + "_outer"), made("bound", kind=name + "_bound")):
+            create(box, each)
+    reset()
+
+    def typed(path, data_type, **more):
+        now = edit(path)
+        return save(path, {**now["local_obj"], "dataType": data_type, **more}, now["signature"])
+    seen = []
+    for path in (box + "/i/m", box + "/derived/m", box + "/outer/in/m", box + "/outer/deep/d", f"{TYPES}/{name}_derived/m"):
+        r = typed(path, "Int2")
+        seen.append([r["status"] == 400 and "from its UDT definition does not fit the new data type" in r["text"] and "70000" in r["text"]
+                     and not {"value", "dataType"} & set(local(path)) and has(path) == 70000, path, r["text"], local(path)])
+    record("a save that gives a member a data type without room for the value from its definition is a 400 with the reason, in an instance, a nested one, a folder and a derived definition, and writes nothing",
+           len(seen) == 5 and all(each[0] for each in seen), [each for each in seen if not each[0]])
+    seen = []
+    for path in (box + "/i/m", box + "/outer/in/m", f"{TYPES}/{name}_derived/m"):
+        r = [typed(path, "Int8")]
+        r.append(save(path, {**local(path), "documentation": "d"}, r[0]["json"].get("signature", "none")))
+        kept = has(path)
+        r.append(save(path, {key: each for key, each in local(path).items() if key not in ("dataType", "value")}, r[1]["json"].get("signature", "none")))
+        seen.append([all(ok(each) is True for each in r) and kept == 70000 and has(path) == 70000 and "dataType" not in local(path), path, [each["text"] for each in r], kept, local(path)])
+    record("...one with room for it is saved, and so are the next save and the one that takes the data type back, each with the signature of the one before",
+           all(each[0] for each in seen), [each for each in seen if not each[0]])
+    r = [typed(box + "/derived/m", "Int2", value=5), typed(box + "/outer/deep/d", "Int2", valueSource="expr", expression="1")]
+    record("...and one that brings a value that fits, or none because it becomes an expression, is not refused", all(ok(each) is True for each in r) and local(box + "/derived/m").get("value") == 5, [each["text"] for each in r])
+
+    r = typed(f"{TYPES}/{name}/m", "Int2", value=5)
+    record("...and a definition's member saved with another data type and a value that fits it names what instances had of their own, and not itself",
+           ok(r) is False and lost("own/m", "of its own").replace("70000", "70001") in r["text"] and "_types_" not in r["text"] and "from its UDT definition" not in r["text"], r["text"])
+
+    seen = []
+    for choice in ("MergeOverwrite", "Overwrite"):
+        reset()
+        r = import_json(box, [made("i", member("m", dataType="Int2")), made("derived", member("m", dataType="Int8"), kind=name + "_derived"), made("outer", made("in", member("m", dataType="Int2")), kind=name + "_outer")], choice)
+        said = r["text"]
+        seen.append([ok(r) is False and said.count(lost("i/m")) == 1 and said.count(lost("outer/in/m")) == 1 and "derived" not in said, choice, said])
+    record("an import that gives an instance's members another data type and no value names each whose value from the definition was lost, and not the one that fits",
+           all(each[0] for each in seen), [each for each in seen if not each[0]])
+
+    reset()
+    r = import_json(TYPES, [kind("", member("m", dataType="Int2"))], "MergeOverwrite")
+    said = r["text"]
+    record("an import with MergeOverwrite of a definition's member with another data type and no value names the definition's own value, which no longer fits, and the instances' that were lost, each once",
+           ok(r) is False and said.count(f"'_types_/{name}/m' still has 70000, which Int2 does not hold") == 1 and said.count(lost("own/m", "of its own").replace("70000", "70001")) == 1
+           and all(said.count(lost(at)) == 1 for at in ("i/m", "derived/m", "outer/in/m")), said)
+    reset()
+    r = import_json(TYPES, [kind("_derived", member("m", dataType="Int2"), typeId=name)], "MergeOverwrite")
+    record("...and so does one of a definition that builds on another, for its own instances alone", ok(r) is False and lost("derived/m") in r["text"] and "inh/i/m" not in r["text"] and "outer" not in r["text"], r["text"])
+    reset()
+    r = import_json(TYPES, [kind("", atomic("m", "Int2", 5))], "Overwrite")
+    record("...and one that gives the definition a value that fits names only the value that an instance had of its own",
+           ok(r) is False and "inh/own/m' had 70001 of its own" in r["text"] and "from its UDT definition" not in r["text"] and "still has" not in r["text"] and reads(box + "/i/m") == 5, r["text"])
+
+    reset()
+    inside = {"name": "inh", "tagType": "Folder", "tags": [made("i", member("m", value=5)), made("outer", made("in", member("m", value=6)), kind=name + "_outer"), made("own", member("m", tooltip="t"))]}
+    r = import_json("[default]", [folder("_types_", kind("", member("m", dataType="Int2"))), {"name": FP.rsplit("]", 1)[1], "tagType": "Folder", "tags": [inside]}], "MergeOverwrite")
+    record("...and one file that has the instances too names the value that it leaves one of them, and not those that it gives another",
+           ok(r) is False and r["text"].count(lost("derived/m")) == 1 and r["text"].count(lost("own/m", "of its own").replace("70000", "70001")) == 1 and "inh/i/m" not in r["text"] and "outer/in" not in r["text"]
+           and [reads(box + at) for at in ("/i/m", "/outer/in/m")] == [5, 6], r["text"])
+
+    seen = []
+    for at, ask in (("the instance's, merged", lambda: import_json(box, [made("bound", kind=name + "_bound", **k("Int2"))], "MergeOverwrite")),
+                    ("the instance's, replaced", lambda: import_json(box, [made("bound", kind=name + "_bound", **k("Int2"))], "Overwrite")),
+                    ("the instance's, saved", lambda: save(box + "/bound", {**local(box + "/bound"), **k("Int2")}, edit(box + "/bound")["signature"])),
+                    ("the definition's, replaced", lambda: import_json(TYPES, [kind("_bound", bound, **k("Int2"))], "Overwrite")),
+                    ("the definition's, saved", lambda: save(f"{TYPES}/{name}_bound", {**local(f"{TYPES}/{name}_bound"), **k("Int2")}, edit(f"{TYPES}/{name}_bound")["signature"]))):
+        reset()
+        r = ask()
+        seen.append([ok(r) is False and r["text"].count(lost("bound/m")) == 1, at, r["text"]])
+    record("another parameter, which a member's data type is bound to, has the value from the definition named as well: an instance's or a definition's, saved or imported",
+           len(seen) == 5 and all(each[0] for each in seen), [each for each in seen if not each[0]])
+
+    # What is not to be said, or not twice
+    reset()
+    create(TYPES, kind("_bound", bound, atomic("n", value=70000), **k("Int4")), "Overwrite")
+    import_json(TYPES, [kind("_bound", member("n", dataType="Int2"))], "MergeOverwrite")
+    create(box, made("bound", kind=name + "_bound"), "Overwrite")
+    r = import_json(TYPES, [kind("_bound", **k("Int2"))], "MergeOverwrite")
+    record("a member that keeps its data type, and had no room for the value before either, is not named with one that gets another", ok(r) is False and lost("bound/m") in r["text"] and "/n'" not in r["text"], r["text"])
+    reset()
+    create(box, made("bound", member("m", value=70000), kind=name + "_bound", **k("Int4")), "Overwrite")
+    r = import_json(box, [made("bound", member("m", dataType="Int2"), kind=name + "_bound", **k("Int2"))], "MergeOverwrite")
+    record("a member that gets another data type by the file and by its parameter is named once", ok(r) is False and r["text"].count("had 70000") == 1, r["text"])
+    r = import_json(box, [made("own", member("m", dataType="Int2", valueSource="expr", expression="1")), made("i", member("m", dataType="Int2", valueSource="expr", expression="1"))], "MergeOverwrite")
+    record("a member that becomes an expression with the new data type has no value that could be lost", ok(r) is True and [reads(f"{box}/{at}/m") for at in ("own", "i")] == [1, 1], r["text"])
+    create(TYPES, kind("_scaled", atomic("m", "Int8", 1, scaleMode="Linear", rawLow=0, rawHigh=100, scaledLow=0, scaledHigh=10)))
+    r = import_json(box, [made("scaled", member("m", value=9007199254740993), kind=name + "_scaled")])
+    record("a whole number beyond 2^53 imported for a member that its definition scales, which reads as another one, is not called lost",
+           ok(r) is True and local(box + "/scaled/m").get("value") == 9007199254740993 and reads(box + "/scaled/m") != 9007199254740993, [r["text"], local(box + "/scaled/m")])
+
+    # A deadband goes to a list as well
+    project = call("GET", "/api/projects")["json"]["projects"][0]["name"]
+    seen = []
+    for at, data_type, file, wrote in (("one", "Int4Array", [1], [2]), ("two", "Int4Array", [1, 2], [1, 3]), ("part", "Float8Array", [1.5], [2.5])):
+        create(box, atomic(at, data_type, file, deadband=5.0, enabled=True))
+        C.page.evaluate(RUN_SCRIPT, [project, f"system.tag.writeBlocking(['{box}/{at}'], [{wrote}])", C.csrf])
+        had = local(f"{box}/{at}").get("value")
+        r = import_json(box, [atomic(at, data_type, file, deadband=5.0)], "Overwrite")
+        seen.append([had == wrote and ok(r) is True and local(f"{box}/{at}").get("value") == file, at, had, r["text"], local(f"{box}/{at}")])
+    record("an import with Overwrite over a list with a deadband, of one number or of two, which a script wrote to, stores what the file has", all(each[0] for each in seen), [each for each in seen if not each[0]])
+
+    # A table that is emptied
+    table = lambda n: {"columns": [{"name": "a", "type": "java.lang.Integer"}], "rows": [[n]]}  # noqa: E731
+    create(box, atomic("table", "DataSet", table(1)))
+    seen = []
+    sent = edit(box + "/table")["local_obj"]
+    for step in ("first", "second", "third", "after a script"):
+        if step == "after a script":
+            C.page.evaluate(RUN_SCRIPT, [project, f"system.tag.writeBlocking(['{box}/table'], [system.dataset.toDataSet(['b'], [[2]])])", C.csrf])
+            seen.append([local(box + "/table").get("value") is not None, "written by the script"])
+        # As a tab does, which goes on with what it opened: the gateway's copy of the first table is in it
+        r = save(box + "/table", {**sent, "value": "", "documentation": step}, edit(box + "/table")["signature"])
+        seen.append([ok(r) is True and local(box + "/table").get("value") is None and reads(box + "/table") is None, step, r["text"], local(box + "/table")])
+    record("a DataSet tag saved with an empty value stays without one on the second and the third save, and after a script wrote another table",
+           len(seen) == 5 and all(each[0] for each in seen), [each for each in seen if not each[0]])
+    delete(box, *[f"{TYPES}/{name}{end}" for end in ("_outer", "_derived", "_bound", "_scaled", "")])
 
 
 def speed_checks(name):
@@ -3661,6 +3801,22 @@ def editor_checks():
     page.locator(".workspace-save").click()
     done = wait_saved(FP + "/saved/table", lambda e: e["local_obj"].get("value") is None, 6)
     record("a DataSet's Value emptied in the form is saved as no value", bool(done) and until(lambda: notice() == "Saved table.", 4) is True, [notice(), edit(FP + "/saved/table")["local_obj"]])
+    seen = []
+    for turn in ("once", "after a script"):
+        if turn == "after a script":  # wrote another table, and the field is emptied again
+            close_all_tabs()
+            project = call("GET", "/api/projects")["json"]["projects"][0]["name"]
+            page.evaluate(RUN_SCRIPT, [project, f"system.tag.writeBlocking(['{FP}/saved/table'], [system.dataset.toDataSet(['b'], [[2]])])", C.csrf])
+            seen.append([edit(FP + "/saved/table")["local_obj"].get("value") is not None, "the script's table"])
+            open_tag(FP + "/saved/table")
+            field("Value", "Value").fill("")
+        for n in (2, 3):
+            until(lambda: not dirty_tab(), 6) if turn == "once" or n == 3 else None
+            field("Documentation", "Metadata").fill(f"{turn} {n}")
+            page.locator(".workspace-save").click()
+            done = wait_saved(FP + "/saved/table", lambda e, text=f"{turn} {n}": e["local_obj"].get("documentation") == text)
+            seen.append([bool(done) and done["local_obj"].get("value") is None and field("Value", "Value").input_value() == "", turn, n, notice(), done and done["local_obj"]])
+    record("...and stays so with the second and the third save in that tab, also after a script wrote another table", len(seen) == 5 and all(each[0] for each in seen), [each for each in seen if not each[0]])
     close_all_tabs()
     delete(FP + "/saved")
 
@@ -3705,6 +3861,53 @@ def editor_checks():
            [notice(), seen])
     close_all_tabs()
     delete(FP + "/words", FP + "/typed", f"{TYPES}/{name}3")
+
+    # An instance's member with the definition's value, and another data type
+    create(TYPES, {"name": name + "4", "tagType": "UdtType", "tags": [atomic("m", value=70000)]})
+    create(FP, {"name": "has", "tagType": "UdtInstance", "typeId": name + "4"})
+    page.get_by_role("button", name="Refresh", exact=True).click()
+    expand(FP)
+    until(lambda: row(FP + "/has").count() == 1, 6)
+    expand(FP + "/has")
+    member = FP + "/has/m"
+    open_tag(member)
+    seen = []
+    field("Data Type", "Value").select_option("Int2")
+    page.locator(".workspace-save").click()
+    until(lambda: "does not fit" in notice() or notice().startswith("Saved"), 8)
+    seen.append(["from its UDT definition does not fit the new data type" in notice() and dirty_tab(), notice()])
+    shown = at_each_size(page, lambda: in_view(page.locator(".workspace-notice").first), SCROLL_WHITELIST)
+    seen.append([all(not faults and is_shown for faults, is_shown in shown.values()), shown])
+    set_json(json.dumps({**json.loads(json_buffer()), "dataType": "Int2", "documentation": "by hand"}, indent=2))
+    page.locator(".workspace-notice-dismiss").first.click()
+    page.locator(".workspace-save").click()
+    until(lambda: notice(), 8)
+    seen.append(["from its UDT definition does not fit the new data type" in notice(), notice()])
+    seen.append([not {"dataType", "value", "documentation"} & set(edit(member)["local_obj"]) and read_values(member)[0]["value"] == 70000, edit(member)["local_obj"]])
+    record("a member's Data Type without room for its definition's value is refused on the page, in the form and in the JSON tab, with the reason whole at 1366x640 and 1920x1080, and nothing is written",
+           all(each[0] for each in seen), [each for each in seen if not each[0]])
+    close_all_tabs()
+    if page.locator("[role=alertdialog],[role=dialog]").count():
+        page.keyboard.press("Escape")
+    open_tag(member)
+    seen = []
+    for step, act, holds in (("type", lambda: field("Data Type", "Value").select_option("Int8"), lambda e: e["local_obj"].get("dataType") == "Int8"),
+                             ("next save", lambda: field("Documentation", "Metadata").fill("the next one"), lambda e: e["local_obj"].get("documentation") == "the next one"),
+                             ("Reset", lambda: page.get_by_role("button", name="Reset Data Type to inherited/default").click(), lambda e: "dataType" not in e["local_obj"])):
+        act()
+        page.locator(".workspace-save").click()
+        done = wait_saved(member, holds)
+        clean = until(lambda: not dirty_tab(), 6)
+        seen.append([bool(done) and bool(clean) and page.locator("[role=alertdialog],[role=dialog]").count() == 0 and field("Value", "Value").input_value() == "70000"
+                     and read_values(member)[0]["value"] == 70000, step, notice(), field("Value", "Value").input_value(), edit(member)["local_obj"]])
+    record("...one with room for it is saved, the field shows the value that is stored, and neither the next save nor the Reset of the Data Type in that tab meets a conflict",
+           all(each[0] for each in seen), [each for each in seen if not each[0]])
+    close_all_tabs()
+    create(FP, {"name": "has", "tagType": "UdtInstance", "typeId": name + "4"}, "Overwrite")  # the value is the definition's again
+    told, _ = import_file({"tags": [{"name": "has", "tagType": "UdtInstance", "typeId": name + "4", "tags": [{"name": "m", "tagType": "AtomicTag", "dataType": "Int2"}]}]}, "MergeOverwrite")
+    record("Merge on the page with a file that gives such a member a data type and no value names the value that was lost, and does not say Imported",
+           "has/m' had 70000 from its UDT definition, which Int2 does not hold, and has 0 now" in told and "Imported" not in told, told)
+    delete(FP + "/has", f"{TYPES}/{name}4")
 
     # A save beside a null, and one of a value together with an explicit enabled: true
     member = FP + "/motors/Motor20/m"

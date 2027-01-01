@@ -72,7 +72,7 @@ final class Before {
         }
         Readings had = Readings.of(provider, values);
         // A number can read as another one than the tag has.
-        had.add(provider, values.stream().filter(each -> had.value(each) instanceof JsonPrimitive one && one.isNumber())
+        had.add(provider, values.stream().filter(each -> isNumeric(had.value(each)))
             .flatMap(each -> Stream.of(SCALE, DEADBAND, DEADBAND_MODE).map(each::concat)).toList());
         Map<String, JsonObject> trees = new HashMap<>();
         for (var unit : units.entrySet()) {
@@ -142,7 +142,7 @@ final class Before {
         }
         String given = NewTags.text(tag.get("typeId"));
         return typeId == null || given != null && !NewTags.typeName(given).equalsIgnoreCase(NewTags.typeName(typeId))
-            || policy == CollisionPolicy.MergeOverwrite && NewTags.hasParameters(tag) && members(typeId).values().stream().anyMatch(each -> each.get("dataType") instanceof JsonObject);
+            || NewTags.hasParameters(tag) && members(typeId).values().stream().anyMatch(each -> each.get("dataType") instanceof JsonObject);
     }
 
     /** Add the tags in it whose values are to be read; {@code false} when readings cannot tell what they have. */
@@ -250,12 +250,17 @@ final class Before {
     private static final String DEADBAND = ".Deadband";
     private static final String DEADBAND_MODE = ".DeadbandMode";
 
+    /** A number, or a list of them, to which a deadband goes as well. */
+    private static boolean isNumeric(JsonElement value) {
+        return value instanceof JsonArray list && !list.isEmpty() ? isNumeric(list.get(0)) : value instanceof JsonPrimitive one && one.isNumber();
+    }
+
     /**
      * Whether what the tag reads is what it has stored, or there is no such tag. Scaling shows another number, and a deadband the last one
      * before those that differ too little from it; a value beyond an engineering limit has no good quality.
      */
     private static boolean isStored(Readings had, String path) {
-        if (!(had.value(path) instanceof JsonPrimitive one) || !one.isNumber()) {
+        if (!isNumeric(had.value(path))) {
             return !had.isUntold(path);
         }
         String deadband = had.text(path + DEADBAND);
@@ -339,17 +344,23 @@ final class Before {
             TagPath path = type.isEmpty() ? null : TagRouteHandler.parse("[" + source + "]" + NewTags.TYPES + "/" + type);
             JsonObject config = path == null ? null : NewTags.config(TagRouteHandler.fetch(provider, path, true, true));
             if (config != null) {
-                addMembers(config, "", known);
+                addMembers(config, type, "", "", known);
             }
         }
         return known;
     }
 
-    private void addMembers(JsonObject tag, String under, Map<String, JsonObject> out) throws Exception {
+    /** In a member of {@link #members}: the definition's member that its value comes from, and its path as it is spelled. */
+    static final String VALUE_FROM = " valueFrom";
+    static final String PATH = " path";
+
+    private void addMembers(JsonObject tag, String type, String under, String spelled, Map<String, JsonObject> out) throws Exception {
         String typeId = NewTags.text(tag.get("typeId"));
         if (typeId != null && !typeId.isEmpty()) {
             for (var each : members(typeId).entrySet()) {
-                out.putIfAbsent(under + each.getKey(), each.getValue());
+                JsonObject member = each.getValue().deepCopy();
+                member.addProperty(PATH, spelled + NewTags.text(member.get(PATH)));
+                out.putIfAbsent(under + each.getKey(), member);
             }
         }
         for (JsonObject child : children(tag)) {
@@ -357,9 +368,13 @@ final class Before {
             if ("AtomicTag".equals(NewTags.text(child.get("tagType")))) {
                 JsonObject merged = out.containsKey(at) ? out.get(at).deepCopy() : new JsonObject();
                 child.entrySet().forEach(each -> merged.add(each.getKey(), each.getValue()));
+                merged.addProperty(PATH, spelled + nameIn(child));
+                if (child.has("value")) {
+                    merged.addProperty(VALUE_FROM, type + "/" + at);
+                }
                 out.put(at, merged);
             } else {
-                addMembers(child, at + "/", out);
+                addMembers(child, type, at + "/", spelled + nameIn(child) + "/", out);
             }
         }
     }

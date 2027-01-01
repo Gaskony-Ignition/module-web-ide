@@ -10,6 +10,7 @@ import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
 import com.inductiveautomation.ignition.common.tags.config.TagConfigurationModel;
+import com.inductiveautomation.ignition.common.tags.model.TagPath;
 import com.inductiveautomation.ignition.common.tags.model.TagProvider;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -24,6 +25,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.stream.IntStream;
+import java.util.stream.Stream;
 
 /**
  * The values that members of UDT instances have of their own. When a definition's member gets another data type, or a
@@ -40,25 +42,34 @@ final class OwnValues {
     }
 
     /** Every one in the provider, by path; definitions that build on another are in it too. */
-    static Map<String, JsonElement> all(TagProvider provider, String source) throws Exception {
-        JsonObject root = NewTags.config(TagRouteHandler.fetch(provider, TagRouteHandler.parse("[" + source + "]"), true, true));
+    static Map<String, JsonElement> all(JsonObject root, String source) {
         Map<String, JsonElement> out = new LinkedHashMap<>();
-        if (root != null) {
-            children(root).forEach(each -> add(each, "[" + source + "]" + nameIn(each), false, out));
-        }
+        children(root).forEach(each -> add(each, "[" + source + "]" + nameIn(each), false, out));
         return out;
     }
 
-    /** The same before a write, which must not fail for it: {@code null} when they cannot be read. */
-    static Map<String, JsonElement> allBefore(TagProvider provider, String source) throws InterruptedException {
+    /** The whole provider before a write, which must not fail for it: {@code null} when it cannot be read. */
+    static JsonObject allBefore(TagProvider provider, String source) throws InterruptedException {
         try {
-            return all(provider, source);
+            return NewTags.config(TagRouteHandler.fetch(provider, TagRouteHandler.parse("[" + source + "]"), true, true));
         } catch (InterruptedException e) {
             throw e;
         } catch (Exception e) {
             logger.warn("Could not read the instances' own values in '{}'", source, e);
             return null;
         }
+    }
+
+    /** Those that a save of this tag can change, without the one that it gives the tag itself. {@code root}: see {@link #allBefore}. */
+    static Map<String, JsonElement> beforeSave(TagPath path, boolean isType, JsonObject root, JsonObject existing, JsonObject edited) {
+        if (!isType) {
+            return in(existing, path.toStringFull());
+        }
+        Map<String, JsonElement> out = root == null ? null : all(root, path.getSource());
+        if (out != null && edited.has("value")) {
+            out.keySet().removeIf(path.toStringFull()::equalsIgnoreCase);
+        }
+        return out;
     }
 
     /** Those in this tag. */
@@ -124,6 +135,24 @@ final class OwnValues {
         });
     }
 
+    /** Add the names, in lower case, of the members that writing {@code typed} gives another data type; {@code false} when it can be any. */
+    static boolean addRetyped(JsonObject was, JsonObject typed, boolean merges, Set<String> out) {
+        JsonObject tag = TagRouteHandler.named(typed);
+        for (String key : List.of("typeId", "parameters")) {
+            if ((tag.has(key) || !merges) && !same(was.get(key), tag.get(key))) {
+                return false;
+            }
+        }
+        if ((tag.has("dataType") || !merges) && !same(was.get("dataType"), tag.get("dataType"))) {
+            out.add(String.valueOf(nameIn(tag)).toLowerCase(Locale.ROOT));
+        }
+        Map<String, JsonObject> before = byName(was);
+        return children(tag).stream().allMatch(each -> {
+            JsonObject old = before.get(String.valueOf(nameIn(TagRouteHandler.named(each))).toLowerCase(Locale.ROOT));
+            return old == null || addRetyped(old, each, merges, out);
+        });
+    }
+
     private static boolean bindsTypes(JsonObject typed) {
         JsonObject tag = TagRouteHandler.named(typed);
         return tag.get("dataType") instanceof JsonObject || children(tag).stream().anyMatch(OwnValues::bindsTypes);
@@ -140,31 +169,47 @@ final class OwnValues {
      * @param names of the members that can have changed, {@code null} for all
      */
     static List<String> changed(TagProvider provider, Map<String, JsonElement> before, Set<String> names, long since) throws Exception {
+        return changed(provider, before, names, since, "of its own");
+    }
+
+    /** {@code whose}: where they had it from. */
+    static List<String> changed(TagProvider provider, Map<String, JsonElement> before, Set<String> names, long since, String whose) throws Exception {
         List<String> paths = before.keySet().stream()
             .filter(path -> names == null || names.contains(path.substring(path.lastIndexOf('/') + 1).toLowerCase(Locale.ROOT))).toList();
         Readings types = Readings.of(provider, paths.stream().map(path -> path + ".DataType").toList());
         List<String> lost = paths.stream().filter(path -> types.text(path + ".DataType") != null
             && !holds(types.text(path + ".DataType"), before.get(path))).toList();
-        Readings sources = Readings.of(provider, lost.stream().map(path -> path + ".ValueSource").toList());
+        Readings sources = Readings.of(provider, lost.stream().flatMap(path -> Stream.of(path + ".ValueSource", path)).toList());
         Map<String, JsonElement> stored = new HashMap<>();
         for (TagConfigurationModel model : TagRouteHandler.fetchAll(provider, lost.stream().map(TagRouteHandler::parse).toList(), false, true)) {
             JsonObject config = NewTags.config(model);
             if (config != null) {
-                stored.put(model.getPath().toStringFull().toLowerCase(Locale.ROOT), config.has("value") ? config.get("value") : JsonNull.INSTANCE);
+                stored.put(model.getPath().toStringFull().toLowerCase(Locale.ROOT), config.has("value") ? config.get("value") : reading(sources, model.getPath().toStringFull()));
             }
         }
         Map<String, String> found = new LinkedHashMap<>();
         for (String path : lost) {
             JsonElement has = stored.get(path.toLowerCase(Locale.ROOT));
             String source = sources.text(path + ".ValueSource");
-            if (has != null && (source == null || "memory".equalsIgnoreCase(source)) && !isSame(before.get(path), has)) {
+            boolean isStill = has != null && isSame(before.get(path), has);
+            if (isStill && path.contains("]" + NewTags.TYPES + "/") && !"Document".equalsIgnoreCase(types.text(path + ".DataType"))) {
+                // A definition keeps what its instances then read as something else.
+                found.put(path, "'" + path.substring(path.indexOf(']') + 1) + "' still has " + TagRouteHandler.brief(has) + ", which "
+                    + types.text(path + ".DataType") + " does not hold");
+            } else if (has != null && (source == null || "memory".equalsIgnoreCase(source)) && !isStill) {
                 found.put(path, "'" + path.substring(path.indexOf(']') + 1) + "' had " + TagRouteHandler.brief(before.get(path))
-                    + " of its own, which " + types.text(path + ".DataType") + " does not hold, and has "
+                    + " " + whose + ", which " + types.text(path + ".DataType") + " does not hold, and has "
                     + (has.isJsonNull() ? "no value" : NewTags.isTable(has) ? "a table" : TagRouteHandler.brief(has)) + " now");
             }
         }
         found.keySet().removeAll(NewTags.writtenSince(provider, found.keySet(), since));
         return new ArrayList<>(found.values());
+    }
+
+    /** Of a member without a value of its own. */
+    private static JsonElement reading(Readings read, String path) {
+        JsonElement value = read.value(path);
+        return value == null ? JsonNull.INSTANCE : value;
     }
 
     /** Whether a tag of this type can have this value; 5 is not true, and 16777217 is no Float4. */
@@ -192,7 +237,7 @@ final class OwnValues {
         return ValueTypes.problem(isOne ? type.substring(0, type.length() - "array".length()) : type, value, true) == null;
     }
 
-    private static boolean isSame(JsonElement was, JsonElement now) {
+    static boolean isSame(JsonElement was, JsonElement now) {
         if (was instanceof JsonArray list && list.size() == 1 && now instanceof JsonPrimitive) {
             return isSame(list.get(0), now);
         }

@@ -50,6 +50,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
+import java.util.stream.Stream;
 
 /**
  * The values a create or an import gives tags with no data type named for them, such as a new UDT instance's own
@@ -121,6 +122,8 @@ final class NewTags {
     private List<Tag> open;
     /** The own values of all instances, when the document changes a data type in a definition that is there; else {@code null}. */
     private Map<String, JsonElement> owned;
+    /** The values that members have from their definition until the write. */
+    private Inherited inherited;
 
     private NewTags(TagProvider provider, TagPath base, List<Tag> tags, CollisionPolicy policy) {
         this.provider = provider;
@@ -200,13 +203,47 @@ final class NewTags {
         if (!leaves && policy != CollisionPolicy.Rename && out.tags.stream().anyMatch(each -> each.before() != null && definesTypes(each.before())
                 && OwnValues.canRetype(each.before(), each.json(), policy == CollisionPolicy.MergeOverwrite))) {
             try {
-                out.owned = OwnValues.allBefore(provider, base.getSource());
                 out.changesTypes = true;
+                JsonObject root = OwnValues.allBefore(provider, base.getSource());
+                out.owned = root == null ? null : OwnValues.all(root, base.getSource());
+                out.readInherited(before, root);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             }
+        } else if (!leaves && policy != CollisionPolicy.Rename) {
+            out.readInherited(before, null);
         }
         return out;
+    }
+
+    /** {@code root}: the whole provider, when a definition's data types can change. */
+    private void readInherited(Before before, JsonObject root) {
+        try {
+            inherited = new Inherited(provider, before);
+            Set<String> names = new HashSet<>();
+            boolean isAll = false;
+            for (Tag tag : tags) {
+                if (tag.before() != null && "UdtType".equals(text(tag.before().get("tagType")))) {
+                    inherited.addGiven(tag.json(), tag.path().toStringPartial());
+                    isAll |= !OwnValues.addRetyped(tag.before(), tag.json(), policy == CollisionPolicy.MergeOverwrite, names);
+                }
+            }
+            for (JsonObject each : root == null ? List.<JsonObject>of() : children(root)) {
+                inherited.addAll(each, "[" + base.getSource() + "]" + nameIn(each), isAll ? null : names);
+            }
+            for (Tag tag : tags) {
+                if (tag.isWhole()) {
+                    inherited.addWritten(tag.json(), tag.before(), tag.path().toStringFull(), policy == CollisionPolicy.MergeOverwrite);
+                }
+                inherited.leaveOut(OwnValues.in(tag.json(), tag.path().toStringFull()).keySet());
+            }
+            inherited.read();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } catch (Exception e) {
+            logger.warn("Could not read what UDT instances have from their definitions before writing under '{}'", base, e);
+            inherited = null;
+        }
     }
 
     /** What is in a folder goes beside it, so that one tag among thousands can be read again alone. */
@@ -483,6 +520,9 @@ final class NewTags {
             tags.stream().filter(Tag::isWhole).forEach(each -> addRetyped(each.json(), each.before(), each.path().toStringFull(), had));
             lost.addAll(OwnValues.changed(provider, had, null, written));
         }
+        if (inherited != null) {
+            lost.addAll(inherited.lost(written));
+        }
         if (can.isEmpty()) {
             return;
         }
@@ -496,10 +536,7 @@ final class NewTags {
                 String path = tag.path().toStringFull();
                 Map<String, JsonElement> had = OwnValues.in(tag.before(), path);
                 OwnValues.in(tag.json(), path).keySet().forEach(given -> had.keySet().removeIf(given::equalsIgnoreCase));
-                Map<String, JsonElement> named = new HashMap<>();
-                addRetyped(tag.json(), tag.before(), path, named);
-                had.keySet().removeAll(named.keySet());
-                lost.addAll(OwnValues.changed(provider, had, some, written));
+                addNew(lost, OwnValues.changed(provider, had, some, written));
             }
             if (stored != null && definesTypes(stored)) {
                 known &= some != null;
@@ -509,11 +546,20 @@ final class NewTags {
         if (changesTypes && owned == null && (!known || !names.isEmpty())) {
             lost.add(OwnValues.NOT_COMPARED);
         } else if (changesTypes && (!known || !names.isEmpty())) {
-            // What the document itself has has been compared.
-            Set<String> ours = tags.stream().filter(tag -> !isFolder(named(tag.json()))).map(tag -> key(tag.path())).collect(Collectors.toSet());
-            owned.keySet().removeIf(path -> isUnder(path, ours));
-            lost.addAll(OwnValues.changed(provider, owned, known ? names : null, written));
+            // What the document itself has has been compared; a merge leaves a tag's other values.
+            boolean merges = policy == CollisionPolicy.MergeOverwrite;
+            Set<String> ours = tags.stream().filter(tag -> !isFolder(named(tag.json())))
+                .flatMap(tag -> merges ? OwnValues.in(tag.json(), key(tag.path())).keySet().stream().map(NewTags::lower) : Stream.of(key(tag.path())))
+                .collect(Collectors.toSet());
+            owned.keySet().removeIf(path -> merges ? ours.contains(lower(path)) : isUnder(path, ours));
+            addNew(lost, OwnValues.changed(provider, owned, known ? names : null, written));
         }
+    }
+
+    /** A value can be lost for two reasons, its tag's own new data type and a parameter's or the definition's: it is named once. */
+    private static void addNew(List<String> lost, List<String> more) {
+        Set<String> said = new HashSet<>(lost);
+        more.stream().filter(said::add).forEach(lost::add);
     }
 
     /** Add the values, by path, of the tags that the document gives another data type and no value. */

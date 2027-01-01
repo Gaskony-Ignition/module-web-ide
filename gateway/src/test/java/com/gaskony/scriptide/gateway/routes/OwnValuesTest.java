@@ -30,6 +30,8 @@ import java.util.Date;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.concurrent.CompletableFuture;
 
 class OwnValuesTest {
@@ -65,6 +67,28 @@ class OwnValuesTest {
         assertThat(OwnValues.retyped(tag("{'name':'T','tagType':'UdtType','typeId':'A'}"), tag("{'name':'T','tagType':'UdtType','typeId':'B'}"))).isNull();
         assertThat(OwnValues.retyped(tag("{'name':'i','tagType':'UdtInstance','typeId':'A'}"),
             tag("{'name':'i','tagType':'UdtInstance','typeId':'A','parameters':{'k':{'value':'Int2'}}}"))).isNull();
+    }
+
+    @Test
+    @DisplayName("A merge of a data type names that member alone; another parameter or definition can change any")
+    void addRetyped() {
+        JsonObject was = tag("{'name':'T','tagType':'UdtType','parameters':{'k':{'value':'Int4'}},'tags':[{'name':'M','dataType':'Int4'},{'name':'N','dataType':'Int4'}]}");
+        Set<String> names = new TreeSet<>();
+        assertThat(OwnValues.addRetyped(was, tag("{'name':'T','tags':[{'name':'m','dataType':'Int2'},{'name':'N','value':1}]}"), true, names)).isTrue();
+        assertThat(names).containsExactly("m");
+        assertThat(OwnValues.addRetyped(was, tag("{'name':'T','parameters':{'k':{'value':'Int2'}}}"), true, names)).isFalse();
+        assertThat(OwnValues.addRetyped(was, tag("{'name':'T','parameters':{'k':{'value':'Int4'}},'tags':[{'name':'N'}]}"), false, names)).isTrue();
+        assertThat(names).containsExactly("m", "n");
+    }
+
+    @Test
+    @DisplayName("A definition's value is refused only for another data type than the member has, and only when it does not fit that")
+    void inheritedProblem() {
+        JsonPrimitive value = new JsonPrimitive(70000);
+        assertThat(Inherited.problem(value, tag("{}"), tag("{'dataType':'Int2'}"))).startsWith("The value that it has from its UDT definition").contains("70000");
+        assertThat(Inherited.problem(value, tag("{}"), tag("{'dataType':'Int8'}"))).isNull();
+        assertThat(Inherited.problem(value, tag("{'dataType':'Int2'}"), tag("{'dataType':'Int2'}"))).isNull();
+        assertThat(Inherited.problem(null, tag("{}"), tag("{'dataType':'Int2'}"))).isNull();
     }
 
     @Test
