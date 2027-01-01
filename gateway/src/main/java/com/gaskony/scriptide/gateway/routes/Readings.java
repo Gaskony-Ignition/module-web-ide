@@ -75,6 +75,12 @@ final class Readings {
         return text(path + ".TagType") != null;
     }
 
+    /** Whether it was asked for and there is no such tag. */
+    boolean isMissing(String path) {
+        QualifiedValue one = read.get(path.toLowerCase(Locale.ROOT));
+        return one != null && String.valueOf(one.getQuality()).contains("NotFound");
+    }
+
     /** Whether the tag has a value that is not said here: it is switched off, or the value is a table or a document. */
     boolean isUntold(String path) {
         QualifiedValue one = read.get(path.toLowerCase(Locale.ROOT));

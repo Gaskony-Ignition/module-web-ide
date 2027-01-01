@@ -24,8 +24,10 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.MockedStatic;
 
 import java.math.BigDecimal;
+import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -393,6 +395,30 @@ class TagRouteHandlerTest {
         assertThat(revived.get("ok").getAsBoolean()).isFalse();
         assertThat(revived.get("results").toString()).contains("1 was not kept: 'a' has 50");
         assertThat(importedOverDeleted(1100).get("ok").getAsBoolean()).isTrue();
+    }
+
+    @Test
+    @DisplayName("an import of tags that read as they were sent reads no configuration, and one that does not reads its own alone")
+    void onlyWhatCanDifferIsCompared() throws Exception {
+        TagProvider provider = mock(TagProvider.class);
+        doAnswer(asked -> CompletableFuture.completedFuture(asked.<List<?>>getArgument(0).stream().map(each -> String.valueOf(each).toLowerCase(Locale.ROOT))
+            .map(each -> new BasicQualifiedValue(each.endsWith("tagtype") ? "AtomicTag" : each.endsWith("datatype") ? "Int4"
+                : each.endsWith("source") ? "memory" : (Object) (each.endsWith("/c") ? 4 : 5), QualityCode.Good, new Date(900))).toList()))
+            .when(provider).readAsync(anyList(), any(SecurityContext.class));
+        List<String> read = new ArrayList<>();
+        doAnswer(asked -> {
+            asked.<List<?>>getArgument(0).forEach(each -> read.add(String.valueOf(each)));
+            return CompletableFuture.completedFuture(List.of());
+        }).when(provider).getTagConfigsAsync(anyList(), anyBoolean(), anyBoolean());
+        String tag = "{\"name\":\"%s\",\"tagType\":\"AtomicTag\",\"valueSource\":\"memory\",\"dataType\":\"Int4\",\"value\":5}";
+        for (String third : List.of("d", "c")) {
+            JsonObject answer = new JsonObject();
+            answer.addProperty("ok", true);
+            answer.add("results", new JsonArray());
+            JsonObject document = TagRouteHandler.parseObject("{\"tags\":[" + tag.formatted("a") + "," + tag.formatted("b") + "," + tag.formatted(third) + "]}");
+            NewTags.of(provider, TagRouteHandler.parse("[default]f"), document, CollisionPolicy.Overwrite).checkKept(answer, List.of(QualityCode.Good), 1000);
+            assertThat(read).isEqualTo("d".equals(third) ? List.of() : List.of("[default]f/c"));
+        }
     }
 
     @Test

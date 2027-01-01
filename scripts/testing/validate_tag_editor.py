@@ -1797,13 +1797,14 @@ system.util.invokeAsynchronous(run)
     record("a definition's member gets a larger data type while a script counts in the instances: what it wrote is not called changed by that",
            bool(moving) and ok(r) is True, [r["text"][:300], started])
     delete(box + "/live")
-    live(("late", 70000), ("lost", 70000))
+    # So many of them that the one is written again well before they have all been read.
+    live(("late", 70000), *[(f"lost{k}", 70000) for k in range(1500)])
     writing(f"if system.tag.readBlocking(['{box}/live/late/n'])[0].value != 70000: system.tag.writeBlocking(['{box}/live/late/n'], [7 + n % 2])")
     now = edit(f"{TYPES}/{counted}/n")
     r = save(f"{TYPES}/{counted}/n", {**now["local_obj"], "dataType": "Int2"}, now["signature"])
     has = read_values(f"{box}/live/late/n")[0]["value"]
     record("...and with a smaller one the value that was lost is named, and not the one in whose place somebody wrote another after it",
-           ok(r) is False and "live/lost/n' had 70000 of its own, which Int2 does not hold, and has 0 now" in r["text"] and "/late" not in r["text"] and has in (7, 8),
+           ok(r) is False and r["text"].count("/n' had 70000 of its own, which Int2 does not hold, and has 0 now") == 1500 and "/late" not in r["text"] and has in (7, 8),
            [r["text"][:400], has])
     delete(box + "/live")
 
@@ -1816,12 +1817,12 @@ system.util.invokeAsynchronous(run)
 
 
 def speed_checks(name):
-    """What is there already is not read again one configuration at a time. The gateway's own speed is the measure."""
-    box, many = FP + "/many", 4000
+    """What is there already is not read again one configuration at a time. One read of those is the measure, whatever the machine does besides."""
+    box = FP + "/many"
     create(FP, folder("many"))
-    kind = {"name": name + "_many", "tagType": "UdtType", "tags": [atomic("m", value=5), atomic("n", value=6)]}
+    kind = {"name": name + "_many", "tagType": "UdtType", "tags": [atomic(f"m{k}", value=5) for k in range(60)]}
     create(TYPES, kind)
-    tags = [{"name": f"i{k}", "tagType": "UdtInstance", "typeId": name + "_many", "tags": [{"name": "m", "tagType": "AtomicTag", "value": k}]} for k in range(many)]
+    tags = [{"name": f"i{k}", "tagType": "UdtInstance", "typeId": name + "_many", "tags": [{"name": "m7", "tagType": "AtomicTag", "value": k}]} for k in range(500)]
 
     def middle(ask):
         took = []
@@ -1834,9 +1835,9 @@ def speed_checks(name):
         return sorted(took)[1]
     import_json(box, tags)
     config = middle(lambda: call("GET", "/api/tags/config?path=" + q(box)))
-    took = {choice: middle(lambda: import_json(box, tags, choice)) for choice in ("Overwrite", "MergeOverwrite", "Ignore")}  # noqa: B023
-    record("an import of 4000 instances over themselves takes less time than two reads of their configurations, which comparing those would add",
-           all(each < 1.7 * config for each in took.values()), [config, took])
+    took = {choice: middle(lambda: import_json(box, tags, choice)) for choice in ("MergeOverwrite", "Ignore")}  # noqa: B023
+    record("an import of 500 instances with sixty members each over themselves takes a part of the time of one read of their configurations",
+           all(each < .6 * config for each in took.values()), [config, took])
     took = middle(lambda: import_json(TYPES, [kind], "Overwrite"))
     record("...and one of a definition that changes no data type takes a small part of it, however many instances there are", took < config / 4, [config, took])
     delete(box, f"{TYPES}/{name}_many")
@@ -2378,6 +2379,8 @@ def tree_checks():
     again = wait_saved(FP + "/n_typed", lambda e: e["local_obj"].get("documentation") == "the second save")
     record("a new memory tag whose Data Type was changed and saved can be changed and saved again, with no question about somebody else",
            bool(again) and page.locator("[role=alertdialog],[role=dialog]").count() == 0, [notice(), again and again["local_obj"]])
+    if page.locator("[role=alertdialog],[role=dialog]").count():
+        page.keyboard.press("Escape")
     close_all_tabs()
     st, _ = menu_state(FP)
     record("Write Value is disabled on a folder", st.get("Write Value…") is False, st)

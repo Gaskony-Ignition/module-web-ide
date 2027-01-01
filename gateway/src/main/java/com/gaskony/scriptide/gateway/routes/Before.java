@@ -236,7 +236,7 @@ final class Before {
         for (JsonObject child : children(tag)) {
             JsonObject member = named(child);
             String name = nameIn(member);
-            if (name != null) {
+            if (name != null && !had.isMissing(path + "/" + name)) {
                 JsonObject was = new JsonObject();
                 was.addProperty("name", name);
                 if (!addValues(member, path + "/" + name, had, was)) {
