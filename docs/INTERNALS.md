@@ -281,10 +281,18 @@ then spins; the repeat is what makes a Stop reliable. It stops being sent when t
   before (`OwnValues`), and names those that are another value now and that the new type does not hold. That it is another value
   is not enough: a script may be counting there. The platform has no way to keep them. This one read of all configurations takes about
   0.2 ms an instance; it is left out when the document gives the definition the data types that it has.
+- **A value from the definition becomes the instance's own with another data type** (`Inherited`): the platform converts it and
+  stores the result in the instance, whether the type is the member's own, its definition's or a parameter's. Nothing is stored
+  before, so the value is taken from the definition (`Before.members`, which follows derived definitions and nested instances) and
+  compared with what the member has after the write. A save of the member is refused beforehand when the type does not hold it;
+  when it does, the signature after the save is compared without the platform's copy, as with its null above. A value that the
+  same document gives the definition or the instance is that document's doing and is not called lost. A definition keeps 70000
+  in its configuration under an Int2, and its instances read 0: that is said as "still has".
 - **A merge joins alarms by their name and event scripts by their event**, and keeps those that the document does not name; an
   alarm's own settings are joined too. Every other list or object is replaced whole: permissions, custom properties, a Document.
 - **The platform adds `defaultValue` to a tag that becomes a memory tag.** As with the null above, a save's signature is compared without
-  one that was not sent. An empty DataSet field of the form takes the old copy out with it, or the platform would put it back.
+  one that was not sent. An empty DataSet field of the form takes any such copy out with it, or the platform would put it back: the
+  tab goes on sending the one that it opened with.
 - **A DataSet can hold a Document, and the platform cannot write that as JSON.** A Document's value that stays in a tag which
   becomes a DataSet, by a merge or through its definition, is a table with one cell of type `Document`. `TagUtilities.toJsonObject`
   then ends in a `StackOverflowError`. Read a tag's JSON through `TagJson` only: it writes such a cell as text. The stored
