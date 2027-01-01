@@ -1183,9 +1183,9 @@ def skip_checks():
            ok(more) is True and tree(f"{TYPES}/{name}").get("extra") == 1, [more["text"], tree(f"{TYPES}/{name}")])
     delete(*[f"{FP}/{at}" for at in ("source", "equal", "equal2", "equalx", "differs")], f"{TYPES}/{name}")
 
-    # Finding a stored tag must not take a look at every other one: four times the tags then take sixteen times as long.
+    # Finding a stored tag must not take a look at every other one: eight times the tags then take sixty-four times as long.
     took = {}
-    for count in (3000, 12000):
+    for count in (1500, 12000):
         many = [folder(f"many{count}", *[atomic(f"t{i}", value=i) for i in range(count)])]
         import_json(FP, many, "Overwrite")
         for policy in ("Overwrite", "Ignore", "Overwrite", "Ignore"):
@@ -1194,8 +1194,8 @@ def skip_checks():
             assert ok(r), r["text"][:300]
             took[policy, count] = min(took.get((policy, count), 1e9), time.time() - start)
         delete(f"{FP}/many{count}")
-    record("an import of 12000 tags that are there takes no more than eight times as long as one of 3000, with Ignore and with Overwrite",
-           all(took[policy, 12000] < 8 * took[policy, 3000] for policy in ("Ignore", "Overwrite")), took)
+    record("an import of 12000 tags that are there takes no more than sixteen times as long as one of 1500, with Ignore and with Overwrite",
+           all(took[policy, 12000] < 16 * took[policy, 1500] for policy in ("Ignore", "Overwrite")), took)
 
 
 def stop_file(letter, value=50):

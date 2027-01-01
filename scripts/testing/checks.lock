@@ -903,7 +903,7 @@ validate_tag_editor.py	an event script gets a CodeMirror editor with its def sig
 validate_tag_editor.py	an explicit null in a member's value and settings and in a Document is kept by an import and a create with every choice that writes it, beside a large number too
 validate_tag_editor.py	an expression tag shows Expression (with its text) and Execution Mode
 validate_tag_editor.py	an expression, OPC, reference or derived tag that still has a value of an earlier data type can be saved, and nothing is said of that value
-validate_tag_editor.py	an import of 12000 tags that are there takes no more than eight times as long as one of 3000, with Ignore and with Overwrite
+validate_tag_editor.py	an import of 12000 tags that are there takes no more than sixteen times as long as one of 1500, with Ignore and with Overwrite
 validate_tag_editor.py	an import of 500 instances with sixty members each over themselves takes a part of the time of one read of their configurations
 validate_tag_editor.py	an import of XML with Ignore does not name a table that is the definition's, and does name a large number, which such a file writes with commas
 validate_tag_editor.py	an import of XML with a list of such numbers, which has commas in it, keeps every digit and names nothing
