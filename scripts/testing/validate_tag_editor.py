@@ -1680,12 +1680,14 @@ def as_sent_checks():
     # What the file leaves out goes, also a number that is stored as text because its type is bound
     big = 9007199254740993
     create(TYPES, {**bound, "name": name + "_big", "parameters": {"k": {"dataType": "String", "value": "Int8"}}, "tags": [*bound["tags"], atomic("n", "Int8Array", [1])]})
-    create(box, {"name": "gone", "tagType": "UdtInstance", "typeId": name + "_big", "tags": [{**member("m", big), "enabled": True}]})
-    create(box, {"name": "gone2", "tagType": "UdtInstance", "typeId": name + "_big", "tags": [{**member("n", [big, 3]), "enabled": True}]})
-    r = import_json(box, [{"name": "gone", "tagType": "UdtInstance", "typeId": name + "_big"}, {
-        "name": "gone2", "tagType": "UdtInstance", "typeId": name + "_big", "tags": [{"name": "n", "tagType": "AtomicTag", "tooltip": "t"}]}], "Overwrite")
+    seen = []
+    for at, had, now in (("gone", {**member("m", big), "enabled": True}, []), ("gone2", {**member("n", [big, 3]), "enabled": True}, [{"name": "n", "tagType": "AtomicTag", "tooltip": "t"}])):
+        one = {"name": at, "tagType": "UdtInstance", "typeId": name + "_big"}
+        create(box, {**one, "tags": [had]})
+        r = import_json(box, [{**one, "tags": now}], "Overwrite")
+        seen.append([ok(r) is True and stored(f"{at}/{had['name']}") == "none", at, r["text"], stored(f"{at}/{had['name']}")])
     record("an import with Overwrite of an instance without a member's value takes that member's own away, a number beyond 2^53 with a bound type too",
-           ok(r) is True and stored("gone/m") == "none" and stored("gone2/n") == "none", [r["text"], stored("gone/m"), stored("gone2/n")])
+           all(each[0] for each in seen), [each for each in seen if not each[0]])
     create(TYPES, {"name": name + "_table", "tagType": "UdtType", "tags": [{"name": "t", "tagType": "AtomicTag", "valueSource": "memory", "dataType": "DataSet"}]})
     created = {"name": "tabled", "tagType": "UdtInstance", "typeId": name + "_table"}
     create(box, {**created, "tags": [member("t", table(1, 0))]})
