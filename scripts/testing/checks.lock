@@ -657,6 +657,7 @@ validate_tag_editor.py	...and 7 sent as text is kept as 7
 validate_tag_editor.py	...and Copy, Copy Path, Export and Refresh stay enabled
 validate_tag_editor.py	...and Script Console is pressed again, Query not
 validate_tag_editor.py	...and a Float8 takes the same number
+validate_tag_editor.py	...and a table of a member is stored over the one it had, which an explicit enabled: true would leave there
 validate_tag_editor.py	...and a tag without a name beside others is said to be left out
 validate_tag_editor.py	...and a whole number that differs from the definition's in its last digit is named by an import with Ignore
 validate_tag_editor.py	...and again: dup3

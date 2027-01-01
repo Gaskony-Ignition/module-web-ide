@@ -398,7 +398,7 @@ class TagRouteHandlerTest {
     }
 
     @Test
-    @DisplayName("an import of tags that read as they were sent reads no configuration, and one that does not reads its own alone")
+    @DisplayName("an import of tags that read as they were sent reads one configuration, and a tag that does not has its own compared")
     void onlyWhatCanDifferIsCompared() throws Exception {
         TagProvider provider = mock(TagProvider.class);
         doAnswer(asked -> CompletableFuture.completedFuture(asked.<List<?>>getArgument(0).stream().map(each -> String.valueOf(each).toLowerCase(Locale.ROOT))
@@ -417,7 +417,8 @@ class TagRouteHandlerTest {
             answer.add("results", new JsonArray());
             JsonObject document = TagRouteHandler.parseObject("{\"tags\":[" + tag.formatted("a") + "," + tag.formatted("b") + "," + tag.formatted(third) + "]}");
             NewTags.of(provider, TagRouteHandler.parse("[default]f"), document, CollisionPolicy.Overwrite).checkKept(answer, List.of(QualityCode.Good), 1000);
-            assertThat(read).isEqualTo("d".equals(third) ? List.of() : List.of("[default]f/c"));
+            // The last one is read before the readings, which then come after what the write has left to do.
+            assertThat(read).isEqualTo("d".equals(third) ? List.of("[default]f/d") : List.of("[default]f/d", "[default]f/c", "[default]f/c"));
         }
     }
 

@@ -35,6 +35,12 @@ final class Readings {
     /** {@code paths}: of tags, or of their properties, as {@code [default]a/b.DataType}. */
     static Readings of(TagProvider provider, Collection<String> paths) throws Exception {
         Readings out = new Readings();
+        out.add(provider, paths);
+        return out;
+    }
+
+    /** Read these as well. */
+    void add(TagProvider provider, Collection<String> paths) throws Exception {
         List<String> asked = new ArrayList<>();
         List<TagPath> parsed = new ArrayList<>();
         for (String path : paths) {
@@ -48,10 +54,9 @@ final class Readings {
             List<QualifiedValue> values = provider.readAsync(parsed, SecurityContext.systemContext())
                 .get(TagRouteHandler.TIMEOUT_SECONDS, TimeUnit.SECONDS);
             for (int i = 0; i < values.size(); i++) {
-                out.read.put(asked.get(i), values.get(i));
+                read.put(asked.get(i), values.get(i));
             }
         }
-        return out;
     }
 
     /** As a configuration has it. {@code null} when there is no good reading, or it is a table or a document. */
@@ -68,11 +73,6 @@ final class Readings {
 
     String text(String path) {
         return TagRouteHandler.goodText(read.get(path.toLowerCase(Locale.ROOT)));
-    }
-
-    /** Whether the tag is there, good or not. */
-    boolean isThere(String path) {
-        return text(path + ".TagType") != null;
     }
 
     /** Whether it was asked for and there is no such tag. */

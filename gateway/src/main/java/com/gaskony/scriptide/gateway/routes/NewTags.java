@@ -261,6 +261,12 @@ final class NewTags {
         }
     }
 
+    /** Whether its definition is enough to know it by: outside {@code _types_} nothing but an instance has one. */
+    static boolean isInstanceByType(JsonObject tag, String path) {
+        return "UdtInstance".equals(text(tag.get("tagType"))) && tag.get("typeId") instanceof JsonPrimitive typeId && !typeId.getAsString().isEmpty()
+            && !lower(path).contains("]" + TYPES + "/");
+    }
+
     static boolean isFolder(JsonObject tag) {
         return "Folder".equalsIgnoreCase(text(tag.get("tagType")));
     }
@@ -608,6 +614,8 @@ final class NewTags {
                 && (policy != CollisionPolicy.Overwrite || tag.before() == null || askOld(tag.json(), tag.before(), tag.path().toStringFull(), false, of));
             asked.add(isPlain ? of : null);
         }
+        // A configuration is read after the work that the write has left behind, such as an old value that comes back.
+        TagRouteHandler.fetch(provider, tags.get(tags.size() - 1).path(), false, true);
         Readings read = Readings.of(provider, asked.stream().filter(Objects::nonNull).flatMap(List::stream).map(Asked::path).distinct().toList());
         return IntStream.range(0, tags.size()).filter(i -> asked.get(i) == null || !asked.get(i).stream().allMatch(each -> isAsSent(each, read)))
             .mapToObj(tags::get).toList();
@@ -636,8 +644,8 @@ final class NewTags {
             return false;
         }
         boolean hasReading = "AtomicTag".equals(kind) && tag.has("value") && !tag.get("value").isJsonNull() && ValueTypes.usesValue(tag);
-        if (!hasReading && !("UdtInstance".equals(kind) && tag.has("typeId"))) {
-            // A folder has no value, and nothing but an instance goes by a definition.
+        if (!hasReading && !isInstanceByType(tag, path)) {
+            // A folder has no value.
             out.add(new Asked(path + ".TagType", tag.get("tagType"), false));
         }
         for (var each : tag.entrySet()) {
@@ -660,7 +668,7 @@ final class NewTags {
                 if (ValueTypes.usesValue(tag)) {
                     out.add(new Asked(path, sent, false));
                 }
-            } else if (!STRUCTURE.contains(key) && !(isText && !skips && !sent.isJsonNull())) {
+            } else if (!STRUCTURE.contains(key) && !(hasReading && ("dataType".equals(key) || "valueSource".equals(key))) && !(isText && !skips && !sent.isJsonNull())) {
                 if (!(sent instanceof JsonPrimitive)) {
                     return false;
                 }
@@ -835,7 +843,7 @@ final class NewTags {
         }
         String type = text(stored.get("dataType"));
         boolean isNamed = tag.get("dataType") instanceof JsonPrimitive;
-        if (!isNamed && !(sent instanceof JsonPrimitive) && sent != null && kept instanceof JsonPrimitive text && text.isString()
+        if (!isNamed && !(sent instanceof JsonPrimitive) && sent != null && kept instanceof JsonPrimitive text && text.isString() && !isTable(kept)
             || ValueTypes.isSameMoment(sent, kept)) {
             // A list or a document as the text that the tag's type has of it; a date without the part of a millisecond.
             return;

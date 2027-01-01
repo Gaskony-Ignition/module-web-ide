@@ -199,6 +199,11 @@ final class OwnValues {
         if (was instanceof JsonArray list && list.size() == 1 && now instanceof JsonPrimitive) {
             return isSame(list.get(0), now);
         }
+        if (was instanceof JsonPrimitive text && text.isString() && !(now instanceof JsonPrimitive)
+            && HandlerSupport.sameJson(NewTags.parsed(text.getAsString()), now)) {
+            // The text of a document that is a Document now.
+            return true;
+        }
         if (was instanceof JsonPrimitive && now instanceof JsonArray list && list.size() == 1) {
             return isSame(was, list.get(0));
         }

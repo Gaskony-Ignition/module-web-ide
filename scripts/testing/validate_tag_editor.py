@@ -1681,9 +1681,17 @@ def as_sent_checks():
     big = 9007199254740993
     create(TYPES, {**bound, "name": name + "_big", "parameters": {"k": {"dataType": "String", "value": "Int8"}}, "tags": [*bound["tags"], atomic("n", "Int8Array", [1])]})
     create(box, {"name": "gone", "tagType": "UdtInstance", "typeId": name + "_big", "tags": [{**member("m", big), "enabled": True}]})
-    r = import_json(box, [{"name": "gone", "tagType": "UdtInstance", "typeId": name + "_big"}], "Overwrite")
+    create(box, {"name": "gone2", "tagType": "UdtInstance", "typeId": name + "_big", "tags": [{**member("n", [big, 3]), "enabled": True}]})
+    r = import_json(box, [{"name": "gone", "tagType": "UdtInstance", "typeId": name + "_big"}, {
+        "name": "gone2", "tagType": "UdtInstance", "typeId": name + "_big", "tags": [{"name": "n", "tagType": "AtomicTag", "tooltip": "t"}]}], "Overwrite")
     record("an import with Overwrite of an instance without a member's value takes that member's own away, a number beyond 2^53 with a bound type too",
-           ok(r) is True and stored("gone/m") == "none", [r["text"], stored("gone/m")])
+           ok(r) is True and stored("gone/m") == "none" and stored("gone2/n") == "none", [r["text"], stored("gone/m"), stored("gone2/n")])
+    create(TYPES, {"name": name + "_table", "tagType": "UdtType", "tags": [{"name": "t", "tagType": "AtomicTag", "valueSource": "memory", "dataType": "DataSet"}]})
+    created = {"name": "tabled", "tagType": "UdtInstance", "typeId": name + "_table"}
+    create(box, {**created, "tags": [member("t", table(1, 0))]})
+    r = import_json(box, [{**created, "tags": [{**member("t", table(7, 3)), "enabled": True}]}], "Overwrite")
+    record("...and a table of a member is stored over the one it had, which an explicit enabled: true would leave there",
+           ok(r) is True and json.loads(stored("tabled/t"))["rows"] == table(7, 3)["rows"], [r["text"], stored("tabled/t")])
     create(box, {"name": "list", "tagType": "UdtInstance", "typeId": name + "_big", "tags": [{**member("n", [big, -big]), "enabled": False}]})
     r = import_xml(box, xml_of(box + "/list"), "Overwrite")
     record("an import of XML with a list of such numbers, which has commas in it, keeps every digit and names nothing",
@@ -1695,7 +1703,7 @@ def as_sent_checks():
            [r["text"] for r in seen])
     r = import_json(box, [atomic("named"), {"name": None, "tagType": "AtomicTag"}], "Abort")
     record("...and a tag without a name beside others is said to be left out", ok(r) is False and "without a name" in r["text"] and exists(f"{box}/named"), r["text"])
-    delete(box, *[f"{TYPES}/{name}{end}" for end in ("", "_text", "_save", "_Overwrite", "_MergeOverwrite", "_bound", "_big")])
+    delete(box, *[f"{TYPES}/{name}{end}" for end in ("", "_text", "_save", "_Overwrite", "_MergeOverwrite", "_bound", "_big", "_table")])
 
 
 RUN_SCRIPT = """async ([project, source, csrfToken]) => new Promise((done) => {

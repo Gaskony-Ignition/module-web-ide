@@ -101,7 +101,9 @@ final class ValueTypes {
             return value;
         }
         JsonArray out = new JsonArray();
-        if (!all.isEmpty()) {
+        if (!all.isEmpty() && !all.startsWith("[")) {
+            out.add(value);
+        } else if (!all.isEmpty()) {
             List.of(all.replaceFirst("^\\[", "").replaceFirst("]$", "").split(", ")).forEach(out::add);
         }
         return out;

@@ -52,6 +52,9 @@ final class Before {
         List<String> kinds = new ArrayList<>();
         tops.forEach(top -> addKinds(top.json(), NewTags.path(top), kinds));
         Readings read = Readings.of(provider, kinds);
+        // Only an instance goes by a definition; what else can be at the path of one is a second question.
+        read.add(provider, kinds.stream().filter(each -> each.endsWith(".TypeId")).map(each -> each.substring(0, each.length() - ".TypeId".length()))
+            .filter(each -> !goesByType(read, each)).map(each -> each + ".TagType").toList());
         boolean writes = policy == CollisionPolicy.Overwrite || policy == CollisionPolicy.MergeOverwrite;
         Map<String, JsonObject> units = new LinkedHashMap<>();
         tops.forEach(top -> addUnits(top.json(), NewTags.path(top), read, units));
@@ -59,7 +62,7 @@ final class Before {
         Set<String> values = new LinkedHashSet<>();
         for (var unit : units.entrySet()) {
             String path = unit.getKey();
-            boolean isType = "UdtType".equals(read.text(path + ".TagType"));
+            boolean isType = "UdtType".equals(kind(read, path));
             if (isType || writes && isForConfiguration(unit.getValue(), read.text(path + ".TypeId")) || writes && !askValues(unit.getValue(), path, false, values)) {
                 asWhole.add(path);
             }
@@ -94,19 +97,28 @@ final class Before {
         if (path == null) {
             return;
         }
-        out.add(path.toStringFull() + ".TagType");
         JsonObject tag = named(typed);
-        if ((policy == CollisionPolicy.MergeOverwrite || policy == CollisionPolicy.Overwrite) && tag.has("typeId")) {
-            out.add(path.toStringFull() + ".TypeId");
-        }
+        boolean isInstance = NewTags.isInstanceByType(tag, path.toStringFull());
+        out.add(path.toStringFull() + (isInstance ? ".TypeId" : ".TagType"));
         if (NewTags.isFolder(tag)) {
             children(tag).forEach(each -> addKinds(each, nameIn(named(each)) == null ? null : NewTags.childPath(path, nameIn(named(each))), out));
         }
     }
 
+    /** What is there, or {@code null}. */
+    private static String kind(Readings read, String path) {
+        return goesByType(read, path) ? "UdtInstance" : read.text(path + ".TagType");
+    }
+
+    /** Another tag than an instance has an empty one. */
+    private static boolean goesByType(Readings read, String path) {
+        String typeId = read.text(path + ".TypeId");
+        return typeId != null && !typeId.isEmpty();
+    }
+
     /** Those that are there and are no folder in the document. */
     private static void addUnits(JsonObject typed, TagPath path, Readings read, Map<String, JsonObject> out) {
-        if (path == null || !read.isThere(path.toStringFull())) {
+        if (path == null || kind(read, path.toStringFull()) == null) {
             return;
         }
         JsonObject tag = named(typed);
@@ -161,11 +173,14 @@ final class Before {
         return true;
     }
 
+    /** The members that the document gives a value, by their path in lower case; one without may still have its old one. */
     private static void addGiven(JsonObject tag, String under, Set<String> out) {
         for (JsonObject child : children(tag)) {
             String name = nameIn(named(child));
             if (name != null) {
-                out.add((under + name).toLowerCase(Locale.ROOT));
+                if (named(child).has("value")) {
+                    out.add((under + name).toLowerCase(Locale.ROOT));
+                }
                 addGiven(named(child), under + name + "/", out);
             }
         }
@@ -175,8 +190,8 @@ final class Before {
     private JsonObject tree(JsonObject tag, String path, Readings kinds, Readings had) throws Exception {
         JsonObject out = new JsonObject();
         out.add("name", tag.get("name"));
-        out.addProperty("tagType", kinds.text(path + ".TagType"));
-        if (kinds.text(path + ".TypeId") != null) {
+        out.addProperty("tagType", kind(kinds, path));
+        if (goesByType(kinds, path)) {
             out.addProperty("typeId", kinds.text(path + ".TypeId"));
         }
         if (!addValues(tag, path, had, out)) {
@@ -252,7 +267,7 @@ final class Before {
     }
 
     private static JsonObject withFolders(JsonObject typed, String path, Readings read, Map<String, JsonObject> trees) {
-        if (!read.isThere(path)) {
+        if (kind(read, path) == null) {
             return null;
         }
         JsonObject tag = named(typed);
@@ -261,7 +276,7 @@ final class Before {
         }
         JsonObject out = new JsonObject();
         out.add("name", tag.get("name"));
-        out.addProperty("tagType", read.text(path + ".TagType"));
+        out.addProperty("tagType", kind(read, path));
         JsonArray tags = new JsonArray();
         for (JsonObject child : children(tag)) {
             String name = nameIn(named(child));

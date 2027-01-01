@@ -236,7 +236,8 @@ then spins; the repeat is what makes a Stop reliable. It stops being sent when t
   readings (`Readings`): a tag's value, and each setting as the property of its name, `a/b.EngUnit`. Only a tag that does not
   read as it was sent, and what readings cannot tell (definitions, tables, documents, alarms, a tag that is switched off), has its
   configuration read and compared. A reading takes some 4 microseconds and a configuration 50, because the platform copies each
-  one by way of a stream, one after the other. What was there before the write (`Before`) is read in the same way. With Ignore the
+  one by way of a stream, one after the other. A reading does not wait for what the write has left to do, such as a tag's
+  old value that comes back, so one configuration is read first: that one does. What was there before the write (`Before`) is read in the same way. With Ignore the
   platform leaves out all that a new instance's members are given, so what is missing is compared with the reading. Whether an instance that has a wrong value is there already, and so is
   left alone, is looked up only when a wrong value was found.
 - **Abort stops at a tag, not the import**: the platform makes every other tag, puts what is new in folders that are there, and
