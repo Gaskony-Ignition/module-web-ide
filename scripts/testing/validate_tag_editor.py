@@ -626,6 +626,7 @@ def api_checks():
     whole_truth_checks()
     as_sent_checks()
     everyday_checks()
+    stored_not_read_checks()
     random_documents()
 
     # ---- export / import round trip
@@ -1480,7 +1481,7 @@ def whole_truth_checks():
         table = json.loads(has) if isinstance(has, str) else {}
         cells.append([ok(saved), [json.loads(each) for line in table.get("rows", []) for each in line]])
     record("a tag with a Document that becomes a DataSet, by a merge or because its definition did, is still read, saved and exported, with the Document as text in the table",  # noqa: E501 - one literal, read by check_inventory.py
-           [ok(r) for r in seen] == [True, False] and "tables/i/m' had" in seen[1]["text"] and "has a table now" in seen[1]["text"] and cells == [[True, [was]]] * 2 and out == [200, 200], [[r["text"][:200] for r in seen], cells, out])
+           [ok(r) for r in seen] == [False, False] and all(f"tables/{at}' had" in r["text"] and "has a table now" in r["text"] for at, r in zip(("merged", "i/m"), seen)) and cells == [[True, [was]]] * 2 and out == [200, 200], [[r["text"][:200] for r in seen], cells, out])
 
     # Ignore: a definition that is there gets the file's new members, and their overrides are left out.
     create(TYPES, {"name": name + "3", "tagType": "UdtType", "tags": [atomic("x")]})
@@ -1825,6 +1826,126 @@ system.util.invokeAsynchronous(run)
     delete(box)
     speed_checks(name)
     delete(*[f"{TYPES}/{name}{end}" for end in ("", "2", "_count")])
+
+
+def stored_not_read_checks():
+    """What a tag reads is not always what it has: a Replace over such a tag, and a Merge, whose other alarms, scripts and values stay."""
+    name, box = UDT + "_raw", FP + "/raw"
+    create(FP, folder("raw"))
+    member = lambda tag, *value, **more: {"name": tag, "tagType": "AtomicTag", **({"value": value[0]} if value else {}), **more}  # noqa: E731
+    made = lambda at, *tags, kind=name: {"name": at, "tagType": "UdtInstance", "typeId": kind, "tags": list(tags)}  # noqa: E731
+    stored = lambda at, key="value": (edit(f"{box}/{at}") or {"local_obj": {key: "no tag"}})["local_obj"].get(key, "none")  # noqa: E731
+    project = call("GET", "/api/projects")["json"]["projects"][0]["name"]
+    run = lambda source: C.page.evaluate(RUN_SCRIPT, [project, source, C.csrf])  # noqa: E731
+    on, scale = {"enabled": True}, {"scaleMode": "Linear", "rawLow": 0, "rawHigh": 100, "scaledLow": 0, "scaledHigh": 10}
+
+    # With an explicit enabled: true in one of the two only the platform goes on with the old value
+    seen = []
+    for at, old, new, more, wrote in (("linear", 20, 60, scale, None), ("root", 20, 60, {**scale, "scaleMode": "Square_Root"}, None), ("limit", 200, 60, {"engLow": 0, "engHigh": 100, "engLimitMode": "Clamp_Both"}, None),
+                                      ("deadband", 50, 60, {"deadband": 20}, "55"), ("default", 0.5, 0.6, {}, "0.50005"), ("bad", 1, 60, {}, "Q(20.0, C.Bad)"), ("uncertain", 1, 60, {}, "Q(20.0, C.Uncertain)")):
+        create(TYPES, {"name": name, "tagType": "UdtType", "tags": [atomic("m", "Float8", 1.5, **more), {"name": "deep", "tagType": "Folder", "tags": [atomic("d", value=1)]}]})
+        for first in (True, False):
+            there, sent, n = on if first else {}, {} if first else on, f"{at}{int(first)}"
+            create(box, folder(n, atomic("t", "Float8", old, **more, **there), made("i", member("m", old, **there)), made("j", member("m", old, **on))))
+            if wrote:
+                paths = [f"{box}/{n}/{tag}" for tag in ("t", "i/m", "j/m")]
+                run("from com.inductiveautomation.ignition.common.model.values import BasicQualifiedValue as Q, QualityCode as C\n"
+                    f"system.tag.writeBlocking({paths!r}, [{wrote}] * 3)")
+            r = import_json(f"{box}/{n}", [atomic("t", "Float8", new, **more, **sent), made("i", member("m", new, **sent)), made("j", member("m", tooltip="t"))], "Overwrite")
+            has = [stored(f"{n}/{tag}") for tag in ("t", "i/m", "j/m")]
+            seen.append([ok(r) is True and has == [new, new, "none"], n, r["text"], has])
+    record("an import with Overwrite over tags and members that read another value than they have, scaled, limited, in a deadband or of no good quality, stores what the file has",
+           len(seen) == 14 and all(each[0] for each in seen), [each for each in seen if not each[0]])
+    # The file itself has the scaling that makes the old 200 read as the 20 it is to get
+    plain = {"name": name, "tagType": "UdtType", "tags": [atomic("m", "Float8", 1.5)]}
+    create(TYPES, plain)
+    create(box, made("later", member("m", 200, **on)))
+    r = import_json(ROOT, [folder("_types_", {**plain, "tags": [atomic("m", "Float8", 1.5, **scale)]}), folder(FP[len(ROOT):], folder("raw", made("later", member("m", 20))))], "Overwrite")
+    record("...also where the file brings the scaling with it", ok(r) is True and stored("later/m") == 20, [r["text"], stored("later/m")])
+    create(TYPES, {"name": name, "tagType": "UdtType", "tags": [atomic("m", "Float8", 1.5), {"name": "deep", "tagType": "Folder", "tags": [atomic("d", value=1)]}]})
+    create(box, folder("quiet", made("off", member("m", 20, **on, documentation="d")), {**made("deep"), "tags": [{"name": "deep", "tagType": "Folder", "tags": [member("d", 7, **on)]}]}))
+    now = edit(box + "/quiet/off/m")
+    save(box + "/quiet/off/m", {**now["local_obj"], "enabled": False}, now["signature"])
+    r = import_json(box + "/quiet", [made("off", member("m", tooltip="t")), made("deep")], "Overwrite")
+    has = [stored("quiet/off/m"), stored("quiet/deep/deep/d")]
+    record("...and the value of a member that was switched off, or is in a folder of its instance, goes when the file has none for it", ok(r) is True and has == ["none", "none"], [r["text"], has])
+
+    # Somebody writes to a tag that has another data type now; its value must not be sent once more
+    create(box, atomic("theirs", "String", "x"), "Overwrite")
+    create(box, atomic("again", value=0))
+    create(box, atomic("begun", value=0))
+    run(f"""
+import time
+def run():
+    start, n, mine = time.time(), 0, 0
+    while time.time() - start < 8 and mine < 400:
+        n += 1
+        value = system.tag.readBlocking(['{box}/theirs'])[0].value
+        if value == 5 and mine: system.tag.writeBlocking(['{box}/again'], [1])
+        if value == 5 or mine:
+            mine += 1
+            system.tag.writeBlocking(['{box}/theirs'], [700 + n % 50])
+        if n == 5: system.tag.writeBlocking(['{box}/begun'], [1])
+system.util.invokeAsynchronous(run)
+""")
+    until(lambda: read_values(box + "/begun")[0]["value"] == 1, 8)
+    r = import_json(box, [atomic("theirs", value=5), *[atomic(f"more{k}", value=k) for k in range(1500)]], "Overwrite")
+    time.sleep(.5)
+    has = [each["value"] for each in read_values(box + "/theirs", box + "/again")]
+    record("a value that somebody writes after an import, to a tag that got another data type by it, is not written over", ok(r) is True and has[0] >= 700 and has[1] == 0, [r["text"][-300:], has])
+
+    # A merge: alarms by their name, scripts by their event
+    alarm = lambda at, point, **more: {"name": at, "mode": "AboveValue", "setpointA": point, **more}  # noqa: E731
+    script = lambda event, text: {"eventid": event, "script": text}  # noqa: E731
+    create(TYPES, {"name": name, "tagType": "UdtType", "tags": [atomic("m", value=5)]})
+    seen = []
+    for key, by, old, sent in (("alarms", "name", [alarm("Hi", 80.0)], [alarm("Lo", 10.0)]), ("alarms", "name", [alarm("Hi", 80.0, label="L"), alarm("Lo", 10.0)], [{"name": "Hi", "setpointA": 90.0}]),
+                               ("eventScripts", "eventid", [script("valueChanged", "\tpass")], [script("qualityChanged", "\tx = 1")]),
+                               ("eventScripts", "eventid", [script("valueChanged", "\tpass"), script("qualityChanged", "\tpass")], [script("valueChanged", "\tx = 1")])):
+        create(box, folder("merge", atomic("t", value=1, **{key: old}), made("i", member("m", **{key: old}))))
+        r = import_json(box + "/merge", [member("t", **{key: sent}), made("i", member("m", **{key: sent}))], "MergeOverwrite")
+        wants = {each[by]: {**next((one for one in old if one[by] == each[by]), {}), **next((one for one in sent if one[by] == each[by]), {})} for each in [*old, *sent]}
+        has = [{each[by]: each for each in stored(at, key)} for at in ("merge/t", "merge/i/m")]
+        seen.append([ok(r) is True and has == [wants, wants], key, r["text"], has])
+    record("an import with MergeOverwrite of an alarm or a script leaves the tag's others and is called a success", len(seen) == 4 and all(each[0] for each in seen), [each for each in seen if not each[0]])
+    create(box, folder("merge", atomic("t", value=1, eventScripts=[script("valueChanged", "\tpass")])))
+    r = import_json(box + "/merge", [member("t", eventScripts=[{"eventid": "valueChanged", "enabled": False}])], "MergeOverwrite")
+    record("...and one that the gateway drops, a script with no text, is named", ok(r) is False and "eventScripts: the gateway has something else for 't'" in r["text"], r["text"])
+
+    seen = []
+    create(box, folder("typed", atomic("a", value=70000), atomic("b", "String", "abc"), atomic("c", value=7), made("i", member("m", 70000))))
+    r = import_json(box + "/typed", [member("a", dataType="Int2"), member("b", dataType="Int4"), member("c", dataType="Int2"), made("i", member("m", dataType="Int2"))], "MergeOverwrite")
+    said = ["typed/a' had 70000 of its own, which Int2 does not hold, and has 0 now", "typed/b' had \\\"abc\\\" of its own, which Int4 does not hold", "typed/i/m' had 70000 of its own, which Int2 does not hold, and has 0 now"]
+    record("an import with MergeOverwrite that gives a tag or a member another data type and no value names the value that was lost, and not one that fits",
+           ok(r) is False and all(each in r["text"] for each in said) and "typed/c'" not in r["text"] and stored("typed/c") == 7, r["text"])
+
+    # A definition's parameter that a data type is bound to, a whole number in a Float4, a date with a part of a millisecond
+    bound = lambda kind: {"name": name + "_b", "tagType": "UdtType", "parameters": {"k": {"dataType": "String", "value": kind}},  # noqa: E731
+                          "tags": [{**atomic("m"), "dataType": {"bindType": "parameter", "binding": "{k}"}}]}
+    create(TYPES, bound("Int4"))
+    create(box, made("bound", member("m", 70000), kind=name + "_b"))
+    r = import_json(TYPES, [bound("Int2")], "Overwrite")
+    record("an import that gives a definition another parameter, which a data type is bound to, names the instance's value that was lost",
+           ok(r) is False and "raw/bound/m' had 70000 of its own, which Int2 does not hold" in r["text"], r["text"])
+    create(TYPES, {"name": name + "_f", "tagType": "UdtType", "tags": [atomic("m", value=5), atomic("d", "DateTime", 1)]})
+    create(box, made("float", member("m", 16777217), kind=name + "_f"))
+    now = edit(f"{TYPES}/{name}_f/m")
+    r = save(f"{TYPES}/{name}_f/m", {**now["local_obj"], "dataType": "Float4"}, now["signature"])
+    record("...and so does a Float4 for 16777217, which it has no room for", ok(r) is False and "raw/float/m' had 16777217 of its own, which Float4 does not hold" in r["text"], r["text"])
+    r = import_json(box, [made("dated", member("d", 1767225600000.5), kind=name + "_f"), atomic("date", "DateTime", 1767225600000.5)], "Overwrite")
+    record("a date with a part of a millisecond, which the gateway leaves out, is not called lost", ok(r) is True and abs(stored("date") - 1767225600000) <= 1, [r["text"], stored("date")])
+
+    create(box, {"name": "back", "tagType": "AtomicTag", "valueSource": "expr", "expression": "1", "dataType": "Int4"})
+    now = edit(box + "/back")
+    sent = {key: each for key, each in now["local_obj"].items() if key != "expression"} | {"valueSource": "memory", "value": 7}
+    first = save(box + "/back", sent, now["signature"])
+    second = save(box + "/back", {**sent, "documentation": "d"}, first["json"].get("signature", "none"))
+    record("an expression tag that becomes a memory tag with a value can be saved again at once", ok(first) is True and ok(second) is True, [first["text"], second["text"]])
+    create(box, atomic("list", "StringArray", ["x"]))
+    r = [call("POST", "/api/tags/write", {"path": box + "/list", "value": "[]"}), import_json(box, [atomic("list", "StringArray", '["a", "b"]')], "Overwrite")]
+    record("text for a list is refused as text, and [] written to a list of text as what it would be", [each["status"] for each in r] == [400, 400] and "one empty value" in r[0]["text"]
+           and "is text, and only a list is kept here" in r[1]["text"] and stored("list") == ["x"], [[each["text"] for each in r], stored("list")])
+    delete(box, *[f"{TYPES}/{name}{end}" for end in ("", "_b", "_f")])
 
 
 def speed_checks(name):
@@ -3510,6 +3631,39 @@ def editor_checks():
         done = wait_saved(FP + "/tabled/m", lambda e: e["local_obj"].get("documentation") == "typed beside a table")
     record("a member whose definition went from Document to DataSet opens on the page and is saved there, its value kept in the table",
            bool(done) and '{\\"a\\":1}' in edit(FP + "/tabled/m")["local_obj"].get("value", "") and notice() == "Saved m.", [notice(), edit(FP + "/tabled/m")])
+
+    # A backup with a scaled tag, which somebody switched off and on and wrote to since
+    scale = {"scaleMode": "Linear", "rawLow": 0, "rawHigh": 100, "scaledLow": 0, "scaledHigh": 10}
+    create(FP, folder("saved", atomic("scaled", "Float8", 60.0, **scale), atomic("level", value=5, alarms=[{"name": "Hi", "mode": "AboveValue", "setpointA": 80.0}]),
+                      atomic("table", "DataSet", {"columns": [{"name": "a", "type": "java.lang.Integer"}], "rows": [[1]]})))
+    backup = json.loads(call("GET", "/api/tags/export?path=" + q(FP + "/saved/scaled"))["json"]["json"])
+    page.get_by_role("button", name="Refresh", exact=True).click()
+    expand(FP)
+    open_tag(FP + "/saved/scaled")
+    for on in (False, True):
+        now = edit(FP + "/saved/scaled")
+        field("Enabled", "Basic").set_checked(on)
+        page.locator(".workspace-save").click()
+        wait_saved(FP + "/saved/scaled", lambda e, on=on, was=now["signature"]: e["local_obj"].get("enabled") is on and e["signature"] != was)
+        until(lambda: notice().startswith("Saved"), 8)
+    close_all_tabs()
+    ctx(FP + "/saved/scaled", "Write Value…")
+    fill_dialog("2")
+    until(dialog_gone, 5)
+    written = wait_saved(FP + "/saved/scaled", lambda e: e["local_obj"].get("value") == 20)
+    told, _ = import_file({"tags": [backup]}, "Overwrite", into=FP + "/saved")
+    record("Replace on the page with the backup of a scaled tag that was switched off and on, and written to, puts its value back",
+           bool(written) and told.startswith("Imported new.json") and edit(FP + "/saved/scaled")["local_obj"].get("value") == 60, [told, edit(FP + "/saved/scaled")["local_obj"]])
+    told, _ = import_file({"tags": [{"name": "level", "tagType": "AtomicTag", "alarms": [{"name": "Lo", "mode": "BelowValue", "setpointA": 1.0}]}]}, "MergeOverwrite", into=FP + "/saved")
+    record("Merge on the page with a file that has one more alarm for a tag says Imported, and the tag has both",
+           told.startswith("Imported new.json") and sorted(each["name"] for each in edit(FP + "/saved/level")["local_obj"]["alarms"]) == ["Hi", "Lo"], told)
+    open_tag(FP + "/saved/table")
+    field("Value", "Value").fill("")
+    page.locator(".workspace-save").click()
+    done = wait_saved(FP + "/saved/table", lambda e: e["local_obj"].get("value") is None, 6)
+    record("a DataSet's Value emptied in the form is saved as no value", bool(done) and until(lambda: notice() == "Saved table.", 4) is True, [notice(), edit(FP + "/saved/table")["local_obj"]])
+    close_all_tabs()
+    delete(FP + "/saved")
 
     # A file with text for a date and a Boolean, over tags with other values
     create(FP, folder("words", atomic("d", "DateTime", 1), atomic("on", "Boolean", False), atomic("level", value=12)))

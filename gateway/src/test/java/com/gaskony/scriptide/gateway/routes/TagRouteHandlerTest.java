@@ -403,7 +403,7 @@ class TagRouteHandlerTest {
         TagProvider provider = mock(TagProvider.class);
         doAnswer(asked -> CompletableFuture.completedFuture(asked.<List<?>>getArgument(0).stream().map(each -> String.valueOf(each).toLowerCase(Locale.ROOT))
             .map(each -> new BasicQualifiedValue(each.endsWith("tagtype") ? "AtomicTag" : each.endsWith("datatype") ? "Int4"
-                : each.endsWith("source") ? "memory" : (Object) (each.endsWith("/c") ? 4 : 5), QualityCode.Good, new Date(900))).toList()))
+                : each.endsWith("source") ? "memory" : each.endsWith("mode") ? "Off" : (Object) (each.endsWith("/c") ? 4 : 5), QualityCode.Good, new Date(900))).toList()))
             .when(provider).readAsync(anyList(), any(SecurityContext.class));
         List<String> read = new ArrayList<>();
         doAnswer(asked -> {
@@ -757,7 +757,7 @@ class TagRouteHandlerTest {
                 .isNull();
         }
         // The platform stores no value for the text of a list.
-        assertThat(range("{\"dataType\":\"Int4Array\",\"value\":\"[1,2]\"}")).contains("is not a list");
+        assertThat(range("{\"dataType\":\"Int4Array\",\"value\":\"[1,2]\"}")).contains("is text, and only a list is kept here");
     }
 
     @Test

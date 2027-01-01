@@ -9,10 +9,12 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonPrimitive;
 import com.inductiveautomation.ignition.common.tags.config.CollisionPolicy;
 import com.inductiveautomation.ignition.common.tags.model.TagPath;
 import com.inductiveautomation.ignition.common.tags.model.TagProvider;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -22,6 +24,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Stream;
 
 /**
  * What is there, before the write, of the tags that a document has: their kinds, and the values that a tag may still
@@ -68,6 +71,9 @@ final class Before {
             }
         }
         Readings had = Readings.of(provider, values);
+        // A number can read as another one than the tag has.
+        had.add(provider, values.stream().filter(each -> had.value(each) instanceof JsonPrimitive one && one.isNumber())
+            .flatMap(each -> Stream.of(SCALE, DEADBAND, DEADBAND_MODE).map(each::concat)).toList());
         Map<String, JsonObject> trees = new HashMap<>();
         for (var unit : units.entrySet()) {
             String path = unit.getKey();
@@ -146,6 +152,10 @@ final class Before {
         if (inside && (tag.has("dataType") || tag.has("valueSource")) || tag.get("value") instanceof JsonObject) {
             return false;
         }
+        // Nor can what becomes of the value with another type, when the document gives none, be told from a reading.
+        if (policy == CollisionPolicy.MergeOverwrite && tag.has("dataType") && !tag.has("value") && ValueTypes.usesValue(tag)) {
+            return false;
+        }
         if (tag.has("value")) {
             out.add(path);
             if (tag.has("dataType")) {
@@ -202,7 +212,7 @@ final class Before {
             addGiven(tag, "", given);
             for (var member : members(NewTags.text(tag.get("typeId"))).entrySet()) {
                 JsonElement was = given.contains(member.getKey()) ? null : had.value(path + "/" + member.getKey());
-                if (was == null && !given.contains(member.getKey()) && had.isUntold(path + "/" + member.getKey())) {
+                if (!given.contains(member.getKey()) && !isStored(had, path + "/" + member.getKey())) {
                     return null;
                 }
                 JsonElement byDefault = member.getValue().has("value") ? member.getValue().get("value") : JsonNull.INSTANCE;
@@ -228,6 +238,29 @@ final class Before {
             at = next;
         }
         at.add("value", value);
+        at.addProperty(IS_READ, true);
+    }
+
+    /** In a tag's JSON: its value is a reading, which can be up to {@link #LEAST_DEADBAND} away from the one that is stored. */
+    static final String IS_READ = " isRead";
+    /** What a tag has by default. */
+    static final BigDecimal LEAST_DEADBAND = new BigDecimal("0.0001");
+
+    private static final String SCALE = ".ScaleMode";
+    private static final String DEADBAND = ".Deadband";
+    private static final String DEADBAND_MODE = ".DeadbandMode";
+
+    /**
+     * Whether what the tag reads is what it has stored, or there is no such tag. Scaling shows another number, and a deadband the last one
+     * before those that differ too little from it; a value beyond an engineering limit has no good quality.
+     */
+    private static boolean isStored(Readings had, String path) {
+        if (!(had.value(path) instanceof JsonPrimitive one) || !one.isNumber()) {
+            return !had.isUntold(path);
+        }
+        String deadband = had.text(path + DEADBAND);
+        return "Off".equals(had.text(path + SCALE)) && ("Off".equals(had.text(path + DEADBAND_MODE)) || "Absolute".equals(had.text(path + DEADBAND_MODE))
+            && ValueTypes.isNumber(deadband) && new BigDecimal(deadband).compareTo(LEAST_DEADBAND) <= 0);
     }
 
     private static boolean addValues(JsonObject tag, String path, Readings had, JsonObject out) {
@@ -239,11 +272,12 @@ final class Before {
                 out.addProperty("dataType", had.text(path + ".DataType"));
             }
             if (ValueTypes.usesValue(out)) {
-                if (had.isUntold(path)) {
+                if (!isStored(had, path)) {
                     return false;
                 }
                 if (had.value(path) != null) {
                     out.add("value", had.value(path));
+                    out.addProperty(IS_READ, true);
                 }
             }
         }

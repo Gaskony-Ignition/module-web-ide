@@ -653,6 +653,7 @@ validate_tag_editor.py	'Keep mine' overwrites: the gateway now holds my Document
 validate_tag_editor.py	'Reload theirs' discards mine and shows the gateway's copy
 validate_tag_editor.py	...Data Type and Value Source show the definition's values
 validate_tag_editor.py	...a disabled item says why (title)
+validate_tag_editor.py	...also where the file brings the scaling with it
 validate_tag_editor.py	...and 7 sent as text is kept as 7
 validate_tag_editor.py	...and Copy, Copy Path, Export and Refresh stay enabled
 validate_tag_editor.py	...and Script Console is pressed again, Query not
@@ -677,12 +678,14 @@ validate_tag_editor.py	...and nothing was changed
 validate_tag_editor.py	...and nothing was written
 validate_tag_editor.py	...and one of a definition that changes no data type takes a small part of it, however many instances there are
 validate_tag_editor.py	...and one that fits what the parameter gives, 3000000000 in an Int8 and 4.7 in a Float8 included, is saved as it is
+validate_tag_editor.py	...and one that the gateway drops, a script with no text, is named
 validate_tag_editor.py	...and one that the platform would store as another list is a 400, and leaves the tag's
 validate_tag_editor.py	...and one with Abort takes that number as it is, and does not say that everything was made where a value became none
 validate_tag_editor.py	...and one with Ignore that adds a member to a definition names what that member was given and did not get
 validate_tag_editor.py	...and removes them all
 validate_tag_editor.py	...and saving makes the gateway agree
 validate_tag_editor.py	...and saving reverts the override on the gateway (deadband gone from local, resolved 0.5)
+validate_tag_editor.py	...and so does a Float4 for 16777217, which it has no room for
 validate_tag_editor.py	...and so does a save of an instance whose parameter is its member's data type
 validate_tag_editor.py	...and so does a save, which hands back the signature of what is stored
 validate_tag_editor.py	...and so is a folder in the export of a whole tag provider
@@ -702,6 +705,7 @@ validate_tag_editor.py	...and the secondary side bar toggle is pressed and enabl
 validate_tag_editor.py	...and the secondary side bar toggle reads not pressed, aria-disabled, with the reason in its name
 validate_tag_editor.py	...and the stale write changed nothing
 validate_tag_editor.py	...and the tree shows it
+validate_tag_editor.py	...and the value of a member that was switched off, or is in a folder of its instance, goes when the file has none for it
 validate_tag_editor.py	...and the {label} tab closes in this page
 validate_tag_editor.py	...and then closes the tab
 validate_tag_editor.py	...and two such folders in one file, one of them spelled in another case, get the next free name beside a folder and a tag of their own
@@ -777,6 +781,7 @@ validate_tag_editor.py	Home goes to the first row
 validate_tag_editor.py	Import (file chooser) creates the tag under the chosen folder
 validate_tag_editor.py	Keep both on the page, for a folder that is there, makes the new folder with everything in it, from a JSON and an XML file, and says it was imported
 validate_tag_editor.py	Keep both on the page, for ten numbered instances that are there, makes ten more, each with its own value and one with none
+validate_tag_editor.py	Merge on the page with a file that has one more alarm for a tag says Imported, and the tag has both
 validate_tag_editor.py	New Folder creates a Folder (and opens no tab)
 validate_tag_editor.py	New UDT Definition is disabled outside Data Types
 validate_tag_editor.py	New UDT Definition is enabled on Data Types
@@ -796,6 +801,7 @@ validate_tag_editor.py	Reload on a dirty tab raises the conflict dialog; 'Reload
 validate_tag_editor.py	Rename (F2 then Enter) renames
 validate_tag_editor.py	Rename (menu) renames on the gateway
 validate_tag_editor.py	Replace on the page with a file that has text for a date and a Boolean says Imported
+validate_tag_editor.py	Replace on the page with the backup of a scaled tag that was switched off and on, and written to, puts its value back
 validate_tag_editor.py	Reset + save puts the member back to inherited on the gateway (value false again)
 validate_tag_editor.py	Reset after refused text shows the definition's Deadband 0.5 dimmed, not the refused text
 validate_tag_editor.py	Reset of a Value overridden with the definition's own 3.5 drops the text the box refused and shows 3.5
@@ -819,6 +825,7 @@ validate_tag_editor.py	XML export -> XML import into another folder: recursive c
 validate_tag_editor.py	XML export of a missing tag is a 404
 validate_tag_editor.py	XML import of broken XML never 500s
 validate_tag_editor.py	XML import under a base path succeeds
+validate_tag_editor.py	a DataSet's Value emptied in the form is saved as no value
 validate_tag_editor.py	a Documentation typed and saved on the page leaves the tag's null, where its definition has 5
 validate_tag_editor.py	a JSON and an XML import with Rename of a folder whose name is taken make the new folder complete, its instances and folders in it, and leave the old one as it was
 validate_tag_editor.py	a UDT definition (parameter, member, alarm) survives XML export then import into _types_
@@ -830,6 +837,7 @@ validate_tag_editor.py	a create and an import of a new UDT instance with a child
 validate_tag_editor.py	a create and an import of a whole number beyond 2^53 for a new UDT instance's Int8, Int8Array and bound member keep every digit, negative too
 validate_tag_editor.py	a create over an instance's member is refused by the type that it has, and an import that stored no value answers ok: false and says so
 validate_tag_editor.py	a create with Rename that brings _types_ is a 400 and changes no definition
+validate_tag_editor.py	a date with a part of a millisecond, which the gateway leaves out, is not called lost
 validate_tag_editor.py	a definition's Data Type changed in the form names the instance whose own value is another one now, whole at 1366x640 and 1920x1080
 validate_tag_editor.py	a definition's member gets a larger data type while a script counts in the instances: what it wrote is not called changed by that
 validate_tag_editor.py	a delete whose outcome is unknown says so in the gateway's words and re-reads the tree
@@ -886,6 +894,7 @@ validate_tag_editor.py	a tag without a value that is given another data type can
 validate_tag_editor.py	a value saved on the page together with enabled: true, and one with it taken out, are both stored
 validate_tag_editor.py	a value that a script writes while an import with Overwrite runs, or just after it, stays, though another tag has to be saved again
 validate_tag_editor.py	a value that its data type cannot hold is a 400 on a create, an import, a merge, a save and a write, and changes nothing
+validate_tag_editor.py	a value that somebody writes after an import, to a tag that got another data type by it, is not written over
 validate_tag_editor.py	a value the gateway did not keep is said on the page, not called saved, and what was typed stays in the tab
 validate_tag_editor.py	a whole number sent as text with a space after it is kept as that number by a save, a write and a create
 validate_tag_editor.py	a write and a save of 3000000000 and of 4.7 to an Int4 are a 400 saying what fits, and leave its value
@@ -903,6 +912,7 @@ validate_tag_editor.py	an edit on the JSON tab marks it dirty and the Properties
 validate_tag_editor.py	an event script gets a CodeMirror editor with its def signature shown
 validate_tag_editor.py	an explicit null in a member's value and settings and in a Document is kept by an import and a create with every choice that writes it, beside a large number too
 validate_tag_editor.py	an expression tag shows Expression (with its text) and Execution Mode
+validate_tag_editor.py	an expression tag that becomes a memory tag with a value can be saved again at once
 validate_tag_editor.py	an expression, OPC, reference or derived tag that still has a value of an earlier data type can be saved, and nothing is said of that value
 validate_tag_editor.py	an import of 12000 tags that are there takes no more than sixteen times as long as one of 1500, with Ignore and with Overwrite
 validate_tag_editor.py	an import of 500 instances with sixty members each over themselves takes a part of the time of one read of their configurations
@@ -911,12 +921,16 @@ validate_tag_editor.py	an import of XML with a list of such numbers, which has c
 validate_tag_editor.py	an import of a file with no tag in it says so and is not called a success
 validate_tag_editor.py	an import of such forms, for tags and for an instance's members, stores them and is called a success
 validate_tag_editor.py	an import that brings the definition with the instance judges each value by it: the one that fits is kept, the other named
+validate_tag_editor.py	an import that gives a definition another parameter, which a data type is bound to, names the instance's value that was lost
 validate_tag_editor.py	an import that skips an instance already there does not blame it for the values that were not written
 validate_tag_editor.py	an import whose UDT definition the gateway leaves out of an ordinary folder is not called a success, and names it
 validate_tag_editor.py	an import with Abort of a file with _types_ and a folder beside it, none of it there, is a success: JSON, XML and the export of a whole provider
 validate_tag_editor.py	an import with Ignore of a definition that is there adds the member that only the file's has, and names nothing
+validate_tag_editor.py	an import with MergeOverwrite of an alarm or a script leaves the tag's others and is called a success
 validate_tag_editor.py	an import with MergeOverwrite of one kind of tag over another, which the gateway leaves as it is, names each and is not called a success
+validate_tag_editor.py	an import with MergeOverwrite that gives a tag or a member another data type and no value names the value that was lost, and not one that fits
 validate_tag_editor.py	an import with Overwrite of an instance without a member's value takes that member's own away, a number beyond 2^53 with a bound type too
+validate_tag_editor.py	an import with Overwrite over tags and members that read another value than they have, scaled, limited, in a deadband or of no good quality, stores what the file has
 validate_tag_editor.py	an open tag is read-only with a note and Save disabled
 validate_tag_editor.py	an outside write appears inline on the next poll (~5 s)
 validate_tag_editor.py	an overridden field has a Reset button; the Name has none
@@ -1044,6 +1058,7 @@ validate_tag_editor.py	splitting a tag tab opens a second pane
 validate_tag_editor.py	ten numbered instances whose names are taken are all made with Rename, each with its own value, five times over
 validate_tag_editor.py	text a number field refuses, typed over a member's overridden Deadband (0.25), is marked invalid
 validate_tag_editor.py	text for a date and for a Boolean, over tags with other values, is stored and called a success by an import with Overwrite and MergeOverwrite
+validate_tag_editor.py	text for a list is refused as text, and [] written to a list of text as what it would be
 validate_tag_editor.py	text that is no plain whole number, typed on the JSON tab for one, is refused in the same way, and the tag on the gateway is unchanged
 validate_tag_editor.py	text with a plus sign in front, which the gateway would drop, is a 400 on a save, a create and an import, and changes nothing
 validate_tag_editor.py	the 20-item context menu fits inside the 1366x640 window (every item reachable)

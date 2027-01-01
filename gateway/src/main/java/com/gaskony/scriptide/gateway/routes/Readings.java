@@ -81,10 +81,10 @@ final class Readings {
         return one != null && String.valueOf(one.getQuality()).contains("NotFound");
     }
 
-    /** Whether the tag has a value that is not said here: it is switched off, or the value is a table or a document. */
+    /** Whether the tag has a value that is not said here: it is switched off, its quality is not good, or the value is a table or a document. */
     boolean isUntold(String path) {
         QualifiedValue one = read.get(path.toLowerCase(Locale.ROOT));
-        return one != null && value(path) == null && (one.getQuality().isGood() || String.valueOf(one.getQuality()).contains("Disabled"));
+        return one != null && value(path) == null && !isMissing(path);
     }
 
     /**

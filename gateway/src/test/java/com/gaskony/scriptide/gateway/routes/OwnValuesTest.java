@@ -2,9 +2,14 @@ package com.gaskony.scriptide.gateway.routes;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.when;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -12,11 +17,14 @@ import com.google.gson.JsonParser;
 import com.google.gson.JsonPrimitive;
 import com.inductiveautomation.ignition.common.model.values.BasicQualifiedValue;
 import com.inductiveautomation.ignition.common.model.values.QualityCode;
+import com.inductiveautomation.ignition.common.tags.TagUtilities;
+import com.inductiveautomation.ignition.common.tags.config.TagConfigurationModel;
 import com.inductiveautomation.ignition.common.tags.model.SecurityContext;
 import com.inductiveautomation.ignition.common.tags.model.TagProvider;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.mockito.MockedStatic;
 
 import java.util.Date;
 import java.util.List;
@@ -89,8 +97,18 @@ class OwnValuesTest {
         doAnswer(asked -> CompletableFuture.completedFuture(asked.<List<?>>getArgument(0).stream().map(each -> String.valueOf(each).toLowerCase(Locale.ROOT))
             .map(each -> new BasicQualifiedValue(each.endsWith("datatype") ? "Int2" : each.endsWith("source") ? "memory" : (Object) 7,
                 QualityCode.Good, new Date(each.contains("late") ? 1100 : 900))).toList())).when(provider).readAsync(anyList(), any(SecurityContext.class));
+        // What is stored counts, which for a scaled tag is another number than it reads.
+        TagConfigurationModel now = mock(TagConfigurationModel.class);
+        TagConfigurationModel late = mock(TagConfigurationModel.class);
+        when(now.getPath()).thenReturn(TagRouteHandler.parse("[default]i/m"));
+        when(late.getPath()).thenReturn(TagRouteHandler.parse("[default]late/m"));
+        doReturn(CompletableFuture.completedFuture(List.of(now, late))).when(provider).getTagConfigsAsync(anyList(), anyBoolean(), anyBoolean());
         JsonElement had = new JsonPrimitive(70000);
-        assertThat(OwnValues.changed(provider, Map.of("[default]i/m", had, "[default]late/m", had, "[default]i/fits", new JsonPrimitive(5)), null, 1000))
-            .containsExactly("'i/m' had 70000 of its own, which Int2 does not hold, and has 7 now");
+        var stored = TagUtilities.stringToJson("{\"name\":\"m\",\"tagType\":\"AtomicTag\",\"value\":70}").getAsJsonObject();
+        try (MockedStatic<TagUtilities> utilities = mockStatic(TagUtilities.class, CALLS_REAL_METHODS)) {
+            utilities.when(() -> TagUtilities.toJsonObject(any(TagConfigurationModel.class))).thenReturn(stored);
+            assertThat(OwnValues.changed(provider, Map.of("[default]i/m", had, "[default]late/m", had, "[default]i/fits", new JsonPrimitive(5)), null, 1000))
+                .containsExactly("'i/m' had 70000 of its own, which Int2 does not hold, and has 70 now");
+        }
     }
 }

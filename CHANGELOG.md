@@ -70,6 +70,8 @@ Numbers a tag cannot hold, and overriding what a project inherits (GAS-650).
 - When a UDT definition's member got another data type, by a save or an import, the instances' own values were converted without
   a word: 70000 was 0 for an Int2. The gateway cannot keep such a value; the answer now names each instance's value that the
   new type does not hold, with what it was and what it is. The same goes for a changed parameter that a data type is bound to (GAS-650).
+- A "Merge" that gives a tag another data type and no value did the same to the tag's own value, without a word. It is now named
+  in the same way (GAS-650).
 - An import of a file with no tag in it said "Imported"; it now says that there was nothing. A tag without a name is named as
   left out (GAS-650).
 - Over REST, a delete or a rename of a project's own copy that the parent project has locked since said that the script had

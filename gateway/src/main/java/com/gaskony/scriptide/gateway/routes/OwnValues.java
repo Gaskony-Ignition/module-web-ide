@@ -24,7 +24,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.stream.IntStream;
-import java.util.stream.Stream;
 
 /**
  * The values that members of UDT instances have of their own. When a definition's member gets another data type, or a
@@ -146,11 +145,9 @@ final class OwnValues {
         Readings types = Readings.of(provider, paths.stream().map(path -> path + ".DataType").toList());
         List<String> lost = paths.stream().filter(path -> types.text(path + ".DataType") != null
             && !holds(types.text(path + ".DataType"), before.get(path))).toList();
-        Readings read = Readings.of(provider, lost.stream().flatMap(path -> Stream.of(path, path + ".ValueSource")).toList());
+        Readings sources = Readings.of(provider, lost.stream().map(path -> path + ".ValueSource").toList());
         Map<String, JsonElement> stored = new HashMap<>();
-        // One that is disabled, or in a definition, has no reading.
-        for (TagConfigurationModel model : TagRouteHandler.fetchAll(provider,
-                lost.stream().filter(path -> read.value(path) == null).map(TagRouteHandler::parse).toList(), false, true)) {
+        for (TagConfigurationModel model : TagRouteHandler.fetchAll(provider, lost.stream().map(TagRouteHandler::parse).toList(), false, true)) {
             JsonObject config = NewTags.config(model);
             if (config != null) {
                 stored.put(model.getPath().toStringFull().toLowerCase(Locale.ROOT), config.has("value") ? config.get("value") : JsonNull.INSTANCE);
@@ -158,8 +155,8 @@ final class OwnValues {
         }
         Map<String, String> found = new LinkedHashMap<>();
         for (String path : lost) {
-            JsonElement has = read.value(path) != null ? read.value(path) : stored.get(path.toLowerCase(Locale.ROOT));
-            String source = read.text(path + ".ValueSource");
+            JsonElement has = stored.get(path.toLowerCase(Locale.ROOT));
+            String source = sources.text(path + ".ValueSource");
             if (has != null && (source == null || "memory".equalsIgnoreCase(source)) && !isSame(before.get(path), has)) {
                 found.put(path, "'" + path.substring(path.indexOf(']') + 1) + "' had " + TagRouteHandler.brief(before.get(path))
                     + " of its own, which " + types.text(path + ".DataType") + " does not hold, and has "

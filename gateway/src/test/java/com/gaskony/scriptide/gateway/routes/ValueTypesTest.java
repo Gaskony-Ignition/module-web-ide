@@ -29,8 +29,8 @@ class ValueTypesTest {
     @CsvSource(delimiter = '|', value = {"Boolean | 2 | neither true nor false", "Boolean | \"yes\" | neither true nor false", "Boolean | \"\" | neither true nor false",
         "BooleanArray | [0,5] | neither true nor false", "Float8 | \"true\" | not a number", "Float4 | \"2026-01-01\" | not a number", "DateTime | false | not a date",
         "Int4 | \"1,23\" | not a whole number", "Int4 | \"1e3\" | not a whole number",
-        "Int4 | \"1,234.5\" | not a whole number", "Float8 | \"12%\" | not a number", "Int4Array | \"[1, 2]\" | not a list", "DateTime | \"\" | not a date", "Int4 | [1,2] | not one value", "String | {\"a\":1} | not one value", "Int4Array | 7 | not a list",
-        "StringArray | \"a\" | not a list", "DataSet | 300 | not a table", "DataSet | {\"a\":1} | not a table"})
+        "Int4 | \"1,234.5\" | not a whole number", "Float8 | \"12%\" | not a number", "Int4Array | \"[1, 2]\" | quotes around it", "DateTime | \"\" | not a date", "Int4 | [1,2] | not one value", "String | {\"a\":1} | not one value", "Int4Array | 7 | not a list",
+        "StringArray | \"a\" | only a list is kept", "DataSet | 300 | not a table", "DataSet | {\"a\":1} | not a table"})
     void isNotKept(String type, String value, String why) {
         assertThat(ValueTypes.problem(type, json(value))).contains(why);
     }
@@ -47,7 +47,7 @@ class ValueTypesTest {
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {"Boolean | 0.5 | neither true nor false", "Boolean | \"abc\" | neither true nor false", "Boolean | \"\" | neither true nor false",
         "Int4Array | \"[]\" | an empty text is the empty list", "StringArray | \"[]\" | an empty text is the empty list", "Int4Array | 5 | not a list", "Int4Array | \"[1,2]\" | not a whole number",
-        "Int4Array | \"[1.5]\" | not a whole number", "BooleanArray | \"true, false\" | not a list", "Int4 | [5] | not one value", "Float8 | \"1e3\" | has an exponent", "Int4 | \"+5\" | plus sign"})
+        "Int4Array | \"[1.5]\" | not a whole number", "BooleanArray | \"true, false\" | only a list is kept", "Int4 | [5] | not one value", "Float8 | \"1e3\" | has an exponent", "Int4 | \"+5\" | plus sign"})
     @DisplayName("what it would store as another value, and say nothing, is not")
     void isNotKeptWhenBrought(String type, String value, String why) {
         assertThat(ValueTypes.problem(type, json(value), true)).contains(why);

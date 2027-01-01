@@ -478,6 +478,11 @@ final class NewTags {
         List<Tag> can = policy != CollisionPolicy.Overwrite && policy != CollisionPolicy.MergeOverwrite ? List.of()
             : tags.stream().filter(each -> each.isWhole() && (definesTypes(each.before()) ? changesTypes
                 : policy == CollisionPolicy.MergeOverwrite && hasParameters(each.json()))).toList();
+        if (policy == CollisionPolicy.MergeOverwrite) {
+            Map<String, JsonElement> had = new LinkedHashMap<>();
+            tags.stream().filter(Tag::isWhole).forEach(each -> addRetyped(each.json(), each.before(), each.path().toStringFull(), had));
+            lost.addAll(OwnValues.changed(provider, had, null, written));
+        }
         if (can.isEmpty()) {
             return;
         }
@@ -491,6 +496,9 @@ final class NewTags {
                 String path = tag.path().toStringFull();
                 Map<String, JsonElement> had = OwnValues.in(tag.before(), path);
                 OwnValues.in(tag.json(), path).keySet().forEach(given -> had.keySet().removeIf(given::equalsIgnoreCase));
+                Map<String, JsonElement> named = new HashMap<>();
+                addRetyped(tag.json(), tag.before(), path, named);
+                had.keySet().removeAll(named.keySet());
                 lost.addAll(OwnValues.changed(provider, had, some, written));
             }
             if (stored != null && definesTypes(stored)) {
@@ -505,6 +513,22 @@ final class NewTags {
             Set<String> ours = tags.stream().filter(tag -> !isFolder(named(tag.json()))).map(tag -> key(tag.path())).collect(Collectors.toSet());
             owned.keySet().removeIf(path -> isUnder(path, ours));
             lost.addAll(OwnValues.changed(provider, owned, known ? names : null, written));
+        }
+    }
+
+    /** Add the values, by path, of the tags that the document gives another data type and no value. */
+    private static void addRetyped(JsonObject typed, JsonObject before, String path, Map<String, JsonElement> out) {
+        JsonObject tag = named(typed);
+        if (tag.has("dataType") && !tag.has("value") && before.has("value") && !before.get("value").isJsonNull()
+            && !(before.has("dataType") && HandlerSupport.sameJson(tag.get("dataType"), before.get("dataType")))) {
+            out.put(path, before.get("value"));
+        }
+        Map<String, JsonObject> there = byName(before);
+        for (JsonObject child : children(tag)) {
+            JsonObject was = nameIn(named(child)) == null ? null : there.get(lower(nameIn(named(child))));
+            if (was != null) {
+                addRetyped(child, was, path + "/" + nameIn(was), out);
+            }
         }
     }
 
@@ -624,7 +648,7 @@ final class NewTags {
     private boolean isAsSent(Asked asked, Readings read) {
         JsonElement has = read.value(asked.path());
         if (asked.isOld()) {
-            return has != null && !isSameValue(asked.sent(), has);
+            return has != null && !isOldValue(asked.sent(), has, true);
         }
         return has != null && (asked.sent() == null || asked.path().endsWith(".TypeId")
             ? asked.sent() == null || typeName(asked.sent().getAsString()).equalsIgnoreCase(typeName(String.valueOf(text(has))))
@@ -667,9 +691,13 @@ final class NewTags {
                 }
                 if (ValueTypes.usesValue(tag)) {
                     out.add(new Asked(path, sent, false));
+                    if (inside && sent instanceof JsonPrimitive) {
+                        // Its definition may scale it, and then it reads another number than it has.
+                        out.add(new Asked(path + ".ScaleMode", new JsonPrimitive("Off"), false));
+                    }
                 }
             } else if (!STRUCTURE.contains(key) && !(hasReading && ("dataType".equals(key) || "valueSource".equals(key))) && !(isText && !skips && !sent.isJsonNull())) {
-                if (!(sent instanceof JsonPrimitive)) {
+                if (!(sent instanceof JsonPrimitive) || "scaleMode".equals(key) && !"Off".equals(text(sent))) {
                     return false;
                 }
                 out.add(new Asked(path + "." + key, sent, false));
@@ -747,6 +775,33 @@ final class NewTags {
                 out.add((sent instanceof JsonObject ? "A table or document" : TagRouteHandler.brief(asJson(sent)))
                     + " was not kept: the gateway reads " + (reads.isJsonNull() ? "no value" : TagRouteHandler.brief(reads))
                     + " for '" + each.at() + "'");
+            }
+        }
+        return out;
+    }
+
+    /** What the platform merges one by one, and by what it knows each of them. Everything else the one of the document replaces. */
+    private static final Map<String, String> MERGED = Map.of("alarms", "name", "eventScripts", "eventid");
+
+    /** Whether the gateway has this setting as it was sent. With a merge, alarms and scripts that the document does not name stay. */
+    private boolean isKept(String key, JsonElement sent, JsonElement has) {
+        String by = policy == CollisionPolicy.MergeOverwrite ? MERGED.get(key) : null;
+        if (by == null || !(sent instanceof JsonArray mine) || !(has instanceof JsonArray theirs)) {
+            return isSame(sent, has);
+        }
+        Map<String, JsonObject> stored = byId(theirs, by);
+        return byId(mine, by).entrySet().stream().allMatch(each -> {
+            JsonObject there = stored.get(each.getKey());
+            return there != null && each.getValue().entrySet().stream().allMatch(one -> there.has(one.getKey()) && isSame(one.getValue(), there.get(one.getKey())));
+        });
+    }
+
+    /** Of two with one name the second is merged into the first. */
+    private static Map<String, JsonObject> byId(JsonArray list, String by) {
+        Map<String, JsonObject> out = new HashMap<>();
+        for (JsonElement each : list) {
+            if (each instanceof JsonObject one) {
+                one.entrySet().forEach(entry -> out.computeIfAbsent(String.valueOf(text(one.get(by))), id -> new JsonObject()).add(entry.getKey(), entry.getValue()));
             }
         }
         return out;
@@ -855,8 +910,7 @@ final class NewTags {
             return;
         }
         if (sent == null) {
-            if (inside && policy == CollisionPolicy.Overwrite && was != null
-                && isSameValue(was, kept)) {
+            if (inside && policy == CollisionPolicy.Overwrite && was != null && isOldValue(was, kept, before.has(Before.IS_READ))) {
                 JsonObject without = stored.deepCopy();
                 without.remove("value");
                 found.stayed().put(path, new Stayed(at, "'" + at + "' still has a value of its own " + TagRouteHandler.brief(kept),
@@ -869,7 +923,7 @@ final class NewTags {
         }
         boolean isSure = isComparable(sent, kept);
         String said = TagRouteHandler.brief(sent) + " was not kept: '" + at + "' has " + TagRouteHandler.brief(kept);
-        if (before != null && (isText && isItsText || was != null && (isSameValue(was, kept) || !fits(was, kept, stored, true)) || isAnotherSort(before, stored))) {
+        if (before != null && (isText && isItsText || was != null && (isOldValue(was, kept, before.has(Before.IS_READ)) || !fits(was, kept, stored, true)) || isAnotherSort(before, stored))) {
             JsonObject again = new JsonObject();
             again.add("name", stored.get("name"));
             again.add("tagType", stored.get("tagType"));
@@ -882,6 +936,12 @@ final class NewTags {
             // A new tag can have the value of one that was deleted there a moment before.
             found.stayed().put(path, new Stayed(at, said, null, null));
         }
+    }
+
+    /** {@code isRead}: {@code was} is what the tag read, which a default deadband keeps a little away from what it had. */
+    private boolean isOldValue(JsonElement was, JsonElement kept, boolean isRead) {
+        return isSameValue(was, kept) || isRead && was instanceof JsonPrimitive mine && kept instanceof JsonPrimitive theirs && mine.isNumber() && theirs.isNumber()
+            && mine.getAsBigDecimal().subtract(theirs.getAsBigDecimal()).abs().compareTo(Before.LEAST_DEADBAND) <= 0;
     }
 
     /** Whether the tag has a value of another sort than before, so that an old one cannot be told by comparing. */
@@ -1017,7 +1077,7 @@ final class NewTags {
             } else if (!COMPARED_ELSEWHERE.contains(key) && !isSame(each.getValue(), stored.get(key))) {
                 // As the platform's own parser reads it: it has other words for some of them.
                 read = read != null ? read : isText ? tag : TagRouteHandler.asRead(tag);
-                if (!isSame(read.has(key) ? read.get(key) : JsonNull.INSTANCE, stored.get(key))) {
+                if (!isKept(key, each.getValue(), stored.get(key)) && !isKept(key, read.has(key) ? read.get(key) : JsonNull.INSTANCE, stored.get(key))) {
                     others.add(key);
                 }
             }
@@ -1077,6 +1137,7 @@ final class NewTags {
         values.forEach(each -> paths.add(parse(each.path() + ".DataType")));
         values.forEach(each -> paths.add(parse(each.path())));
         values.forEach(each -> paths.add(parse(each.path() + ".ValueSource")));
+        values.forEach(each -> paths.add(parse(each.path() + ".ScaleMode")));
         List<QualifiedValue> read = provider.readAsync(paths, SecurityContext.systemContext())
             .get(TagRouteHandler.TIMEOUT_SECONDS, TimeUnit.SECONDS);
         List<String> out = new ArrayList<>();
@@ -1104,7 +1165,7 @@ final class NewTags {
             } else if (!isText && "Document".equals(type) && value.sent() instanceof JsonArray && !HandlerSupport.sameJson(value.sent(), value.kept())) {
                 // Without its type beside it, the platform reads ["3"] as [3].
                 out.add(TagRouteHandler.brief(value.sent()) + " was not kept: '" + value.at() + "' has " + TagRouteHandler.brief(value.kept()));
-            } else if (!isText && reading.getQuality().isGood() && (type == null
+            } else if (!isText && "Off".equals(TagRouteHandler.goodText(read.get(3 * values.size() + i))) && reading.getQuality().isGood() && (type == null
                     ? isOtherPlain(value.sent(), TagRouteHandler.plain(reading.getValue()))
                     : ExactNumbers.isBeyondDouble(value.sent()) && isOther(value.sent(), json(reading.getValue())))) {
                 // A parameter that names no data type, such as Double. A UDT definition's own member has no reading.

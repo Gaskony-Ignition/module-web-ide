@@ -237,7 +237,11 @@ then spins; the repeat is what makes a Stop reliable. It stops being sent when t
   read as it was sent, and what readings cannot tell (definitions, tables, documents, alarms, a tag that is switched off), has its
   configuration read and compared. A reading takes some 4 microseconds and a configuration 50, because the platform copies each
   one by way of a stream, one after the other. A reading does not wait for what the write has left to do, such as a tag's
-  old value that comes back, so one configuration is read first: that one does. What was there before the write (`Before`) is read in the same way. With Ignore the
+  old value that comes back, so one configuration is read first: that one does.
+  **A reading is not always the value that a tag has stored**: scaling shows another number, a deadband the last one that
+  differed enough (0.0001 by default), and a tag that is off, beyond an engineering limit or of no good quality shows none or one
+  that is not to be trusted. `Before` asks for those settings and reads the configuration of each tag that has one of them.
+  `defaultValue` is no way round: it is the value of the last save, not of the last write. What was there before the write (`Before`) is read in the same way. With Ignore the
   platform leaves out all that a new instance's members are given, so what is missing is compared with the reading. Whether an instance that has a wrong value is there already, and so is
   left alone, is looked up only when a wrong value was found.
 - **Abort stops at a tag, not the import**: the platform makes every other tag, puts what is new in folders that are there, and
@@ -277,6 +281,10 @@ then spins; the repeat is what makes a Stop reliable. It stops being sent when t
   before (`OwnValues`), and names those that are another value now and that the new type does not hold. That it is another value
   is not enough: a script may be counting there. The platform has no way to keep them. This one read of all configurations takes about
   0.2 ms an instance; it is left out when the document gives the definition the data types that it has.
+- **A merge joins alarms by their name and event scripts by their event**, and keeps those that the document does not name; an
+  alarm's own settings are joined too. Every other list or object is replaced whole: permissions, custom properties, a Document.
+- **The platform adds `defaultValue` to a tag that becomes a memory tag.** As with the null above, a save's signature is compared without
+  one that was not sent. An empty DataSet field of the form takes the old copy out with it, or the platform would put it back.
 - **A DataSet can hold a Document, and the platform cannot write that as JSON.** A Document's value that stays in a tag which
   becomes a DataSet, by a merge or through its definition, is a table with one cell of type `Document`. `TagUtilities.toJsonObject`
   then ends in a `StackOverflowError`. Read a tag's JSON through `TagJson` only: it writes such a cell as text. The stored

@@ -617,6 +617,13 @@ public final class TagRouteHandler {
                 conflict.addProperty("signature", currentSignature);
                 return conflict;
             }
+            if ("DataSet".equals(NewTags.text(edited.get("dataType"))) && "".equals(NewTags.text(edited.get("value")))) {
+                // The form's empty field. The platform's copy of the value beside it would become the value again.
+                edited.add("value", JsonNull.INSTANCE);
+                if (Objects.equals(edited.get("defaultValue"), parseObject(currentJson).get("value"))) {
+                    edited.remove("defaultValue");
+                }
+            }
             String problem = identityProblem(edited, path.getItemName(), tagTypeOf(currentJson));
             if (problem == null) {
                 problem = rangeProblem(provider, path, edited, false);
@@ -664,6 +671,10 @@ public final class TagRouteHandler {
                 if (written != null && stored != null && !written.has("value") && stored.get("value") instanceof JsonNull) {
                     // The platform's own, for a tag without a value that gets another data type.
                     stored.remove("value");
+                }
+                if (written != null && stored != null && !written.has("defaultValue")) {
+                    // And this, for one that becomes a memory tag: the value once more.
+                    stored.remove("defaultValue");
                 }
                 if (written != null && stored != null && HandlerSupport.sameJson(written, stored)) {
                     result.addProperty("signature", signature(now));

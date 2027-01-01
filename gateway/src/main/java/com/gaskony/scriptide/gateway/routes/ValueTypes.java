@@ -85,7 +85,8 @@ final class ValueTypes {
             return null;
         }
         JsonElement list = isBrought ? listIn(value, "string".equals(each)) : value;
-        return !(list instanceof JsonArray items) ? TagRouteHandler.brief(value) + " is not a list, and only those are kept here"
+        return !(list instanceof JsonArray items) ? TagRouteHandler.brief(value) + (!(value instanceof JsonPrimitive text) || !text.isString() ? " is not a list, and only those are kept here"
+                : " is text, and only a list is kept here" + (isBrought || !text.getAsString().strip().startsWith("[") ? "" : ": on the JSON tab, take the quotes around it out"))
             : StreamSupport.stream(items.spliterator(), false).map(one -> problem(each, one, isBrought)).filter(Objects::nonNull)
                 .findFirst().orElse(null);
     }
