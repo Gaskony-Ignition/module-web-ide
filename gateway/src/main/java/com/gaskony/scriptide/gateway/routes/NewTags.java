@@ -902,10 +902,7 @@ final class NewTags {
             return sent;
         }
         if (!"StringArray".equals(type) && asJson(sent) instanceof JsonArray list) {
-            JsonArray out = new JsonArray();
-            list.forEach(each -> out.add(each instanceof JsonPrimitive text && GROUPED.matcher(text.getAsString()).matches()
-                ? new JsonPrimitive(text.getAsString().replace(",", "")) : each));
-            return out;
+            return list;
         }
         return sent instanceof JsonPrimitive text && GROUPED.matcher(text.getAsString()).matches()
             ? new JsonPrimitive(text.getAsString().replace(",", "")) : isEmptyText(sent) ? JsonNull.INSTANCE : asJson(sent);
@@ -970,8 +967,7 @@ final class NewTags {
             return true;
         }
         return sent instanceof JsonPrimitive mine && kept instanceof JsonPrimitive theirs
-            && (!theirs.isNumber() || isNumber(mine) || GROUPED.matcher(mine.getAsString()).matches()
-                || ValueTypes.asDate(mine.getAsString()) != null);
+            && (!theirs.isNumber() || isNumber(mine) || ValueTypes.asDate(mine.getAsString()) != null);
     }
 
     private static String called(String kind) {
@@ -1142,9 +1138,6 @@ final class NewTags {
         if (!(sent instanceof JsonPrimitive mine) || !(has instanceof JsonPrimitive theirs)) {
             return false;
         }
-        if (isText && theirs.isNumber() && GROUPED.matcher(mine.getAsString()).matches()) {
-            mine = new JsonPrimitive(mine.getAsString().replace(",", ""));
-        }
         return theirs.isNumber() && !mine.isBoolean() && isNumber(mine) ? !isOther(mine, theirs)
             : mine.getAsString().equals(theirs.getAsString());
     }
@@ -1169,7 +1162,7 @@ final class NewTags {
 
     private static boolean isNumber(JsonPrimitive value) {
         try {
-            value.getAsBigDecimal();
+            ValueTypes.asNumber(value.getAsString());
             return true;
         } catch (NumberFormatException e) {
             return false;
