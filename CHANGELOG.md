@@ -74,12 +74,14 @@ Numbers a tag cannot hold, and overriding what a project inherits (GAS-650).
   in the same way (GAS-650).
 - A UDT instance's member that has its value from the definition, and gets another data type, lost that value without a word:
   70000 became 0 for an Int2, and the page said "Saved" and still showed 70000. The gateway makes the converted value the
-  instance's own. A save is now refused with the reason when the new type does not hold the value. When it does, the next
-  save and a Reset of the **Data Type** in the same tab no longer say that somebody else changed the tag. An import, or another
-  parameter that the data type is bound to, names each value that was lost, and so does one of the definition. A "Merge" that
+  instance's own. A save with a type that does not hold the value is now refused with the reason, or, for a few types such as
+  text that becomes a Document, names what was lost. When the value stays what it was, the next save and a Reset of the
+  **Data Type** in the same tab no longer say that somebody else changed the tag. An import, or another
+  parameter that the data type is bound to, names the values that were lost, and so does one of the definition. A "Merge" that
   gives the definition itself a data type that does not hold its value names that too (GAS-650).
-- A DataSet whose value was emptied in the Properties form got its table back. It now stays empty, also with the next saves
-  in that tab (GAS-650).
+- A DataSet tag whose value was emptied in the Properties form got its table back. It now stays empty, also with the next saves
+  in that tab. After a save of the table of a UDT instance's DataSet member, the next save in that tab said that somebody else had
+  changed the tag. It no longer does; such a member that is emptied has an empty table (GAS-650).
 - "Replace" over a list with a deadband of its own could leave the list that a script had written. The file's is now stored (GAS-650).
 - An import of a file with no tag in it said "Imported"; it now says that there was nothing. A tag without a name is named as
   left out (GAS-650).

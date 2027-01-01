@@ -287,7 +287,10 @@ then spins; the repeat is what makes a Stop reliable. It stops being sent when t
   compared with what the member has after the write. A save of the member is refused beforehand when the type does not hold it;
   when it does, the signature after the save is compared without the platform's copy, as with its null above. A value that the
   same document gives the definition or the instance is that document's doing and is not called lost. A definition keeps 70000
-  in its configuration under an Int2, and its instances read 0: that is said as "still has".
+  in its configuration under an Int2, and its instances read 0: that is said as "still has", but only of a memory
+  member of the definition that is written, and only when this write gave it another data type. What an earlier write left, or an
+  OPC tag or an expression does not use, is nothing that this write did. A member's table is text in its configuration, so it is
+  compared as JSON and not as text, and a Float4's 0.1 is 0.10000000149011612 in a Float8.
 - **A merge joins alarms by their name and event scripts by their event**, and keeps those that the document does not name; an
   alarm's own settings are joined too. Every other list or object is replaced whole: permissions, custom properties, a Document.
 - **The platform adds `defaultValue` to a tag that becomes a memory tag.** As with the null above, a save's signature is compared without
