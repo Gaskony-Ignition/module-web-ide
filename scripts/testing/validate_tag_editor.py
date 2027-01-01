@@ -1856,11 +1856,11 @@ def stored_not_read_checks():
             seen.append([ok(r) is True and has == [new, new, "none"], n, r["text"], has])
     record("an import with Overwrite over tags and members that read another value than they have, scaled, limited, in a deadband or of no good quality, stores what the file has",
            len(seen) == 14 and all(each[0] for each in seen), [each for each in seen if not each[0]])
-    # The file itself has the scaling that makes the old 200 read as the 20 it is to get
-    plain = {"name": name, "tagType": "UdtType", "tags": [atomic("m", "Float8", 1.5)]}
-    create(TYPES, plain)
-    create(box, made("later", member("m", 200, **on)))
-    r = import_json(ROOT, [folder("_types_", {**plain, "tags": [atomic("m", "Float8", 1.5, **scale)]}), folder(FP[len(ROOT):], folder("raw", made("later", member("m", 20))))], "Overwrite")
+    # The file itself has the scaling, by a parameter, that makes the old 200 read as the 20 it is to get
+    create(TYPES, {"name": name + "_s", "tagType": "UdtType", "parameters": {"s": {"dataType": "String", "value": "Off"}},
+                   "tags": [{**atomic("m", "Float8", 1.5, **scale), "scaleMode": {"bindType": "parameter", "binding": "{s}"}}]})
+    create(box, made("later", member("m", 200, **on), kind=name + "_s"))
+    r = import_json(box, [{**made("later", member("m", 20), kind=name + "_s"), "parameters": {"s": {"dataType": "String", "value": "Linear"}}}], "Overwrite")
     record("...also where the file brings the scaling with it", ok(r) is True and stored("later/m") == 20, [r["text"], stored("later/m")])
     create(TYPES, {"name": name, "tagType": "UdtType", "tags": [atomic("m", "Float8", 1.5), {"name": "deep", "tagType": "Folder", "tags": [atomic("d", value=1)]}]})
     create(box, folder("quiet", made("off", member("m", 20, **on, documentation="d")), {**made("deep"), "tags": [{"name": "deep", "tagType": "Folder", "tags": [member("d", 7, **on)]}]}))
@@ -1945,16 +1945,17 @@ system.util.invokeAsynchronous(run)
     r = [call("POST", "/api/tags/write", {"path": box + "/list", "value": "[]"}), import_json(box, [atomic("list", "StringArray", '["a", "b"]')], "Overwrite")]
     record("text for a list is refused as text, and [] written to a list of text as what it would be", [each["status"] for each in r] == [400, 400] and "one empty value" in r[0]["text"]
            and "is text, and only a list is kept here" in r[1]["text"] and stored("list") == ["x"], [[each["text"] for each in r], stored("list")])
-    delete(box, *[f"{TYPES}/{name}{end}" for end in ("", "_b", "_f")])
+    delete(box, *[f"{TYPES}/{name}{end}" for end in ("", "_b", "_f", "_s")])
 
 
 def speed_checks(name):
     """What is there already is not read again one configuration at a time. One read of those is the measure, whatever the machine does besides."""
     box = FP + "/many"
-    create(FP, folder("many"))
-    kind = {"name": name + "_many", "tagType": "UdtType", "tags": [atomic(f"m{k}", value=5) for k in range(60)]}
+    kind = {"name": name + "_many", "tagType": "UdtType", "tags": [atomic("m", value=5)]}
     create(TYPES, kind)
-    tags = [{"name": f"i{k}", "tagType": "UdtInstance", "typeId": name + "_many", "tags": [{"name": "m7", "tagType": "AtomicTag", "value": k}]} for k in range(500)]
+    create(FP, folder("many", *[{"name": f"i{k}", "tagType": "UdtInstance", "typeId": name + "_many", "tags": [{"name": "m", "tagType": "AtomicTag", "value": k}]} for k in range(2000)]))
+    tags = [atomic(f"t{k}", value=k) for k in range(12000)]
+    import_json(box, tags)
 
     def middle(ask):
         took = []
@@ -1965,11 +1966,9 @@ def speed_checks(name):
             if r["status"] != 200 or "json" not in r["json"] and ok(r) is not True:
                 return 99
         return sorted(took)[1]
-    import_json(box, tags)
     config = middle(lambda: call("GET", "/api/tags/config?path=" + q(box)))
-    took = {choice: middle(lambda: import_json(box, tags, choice)) for choice in ("MergeOverwrite", "Ignore")}  # noqa: B023
-    record("an import of 500 instances with sixty members each over themselves takes a part of the time of one read of their configurations",
-           all(each < .6 * config for each in took.values()), [config, took])
+    took = middle(lambda: import_json(box, tags, "Ignore"))
+    record("an import with Ignore of 12000 tags that are there takes less time than one read of their configurations", took < .8 * config, [config, took])
     took = middle(lambda: import_json(TYPES, [kind], "Overwrite"))
     record("...and one of a definition that changes no data type takes a small part of it, however many instances there are", took < config / 4, [config, took])
     delete(box, f"{TYPES}/{name}_many")

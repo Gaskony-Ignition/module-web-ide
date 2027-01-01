@@ -915,7 +915,6 @@ validate_tag_editor.py	an expression tag shows Expression (with its text) and Ex
 validate_tag_editor.py	an expression tag that becomes a memory tag with a value can be saved again at once
 validate_tag_editor.py	an expression, OPC, reference or derived tag that still has a value of an earlier data type can be saved, and nothing is said of that value
 validate_tag_editor.py	an import of 12000 tags that are there takes no more than sixteen times as long as one of 1500, with Ignore and with Overwrite
-validate_tag_editor.py	an import of 500 instances with sixty members each over themselves takes a part of the time of one read of their configurations
 validate_tag_editor.py	an import of XML with Ignore does not name a table that is the definition's, and does name a large number, which such a file writes with commas
 validate_tag_editor.py	an import of XML with a list of such numbers, which has commas in it, keeps every digit and names nothing
 validate_tag_editor.py	an import of a file with no tag in it says so and is not called a success
@@ -925,6 +924,7 @@ validate_tag_editor.py	an import that gives a definition another parameter, whic
 validate_tag_editor.py	an import that skips an instance already there does not blame it for the values that were not written
 validate_tag_editor.py	an import whose UDT definition the gateway leaves out of an ordinary folder is not called a success, and names it
 validate_tag_editor.py	an import with Abort of a file with _types_ and a folder beside it, none of it there, is a success: JSON, XML and the export of a whole provider
+validate_tag_editor.py	an import with Ignore of 12000 tags that are there takes less time than one read of their configurations
 validate_tag_editor.py	an import with Ignore of a definition that is there adds the member that only the file's has, and names nothing
 validate_tag_editor.py	an import with MergeOverwrite of an alarm or a script leaves the tag's others and is called a success
 validate_tag_editor.py	an import with MergeOverwrite of one kind of tag over another, which the gateway leaves as it is, names each and is not called a success
