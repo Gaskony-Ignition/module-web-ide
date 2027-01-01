@@ -2062,14 +2062,19 @@ def inherited_value_checks():
 
     # A deadband goes to a list as well
     project = call("GET", "/api/projects")["json"]["projects"][0]["name"]
-    seen = []
-    for at, data_type, file, wrote in (("one", "Int4Array", [1], [2]), ("two", "Int4Array", [1, 2], [1, 3]), ("part", "Float8Array", [1.5], [2.5])):
-        create(box, atomic(at, data_type, file, deadband=5.0, enabled=True))
-        C.page.evaluate(RUN_SCRIPT, [project, f"system.tag.writeBlocking(['{box}/{at}'], [{wrote}])", C.csrf])
-        had = local(f"{box}/{at}").get("value")
-        r = import_json(box, [atomic(at, data_type, file, deadband=5.0)], "Overwrite")
-        seen.append([had == wrote and ok(r) is True and local(f"{box}/{at}").get("value") == file, at, had, r["text"], local(f"{box}/{at}")])
-    record("an import with Overwrite over a list with a deadband, of one number or of two, which a script wrote to, stores what the file has", all(each[0] for each in seen), [each for each in seen if not each[0]])
+    lists = [(f"{at}{n}", data_type, file, wrote) for at, data_type, file, wrote in (("one", "Int4Array", [1], [2]), ("two", "Int4Array", [1, 2], [1, 3]), ("part", "Float8Array", [1.5], [2.5])) for n in range(30)]
+    dead = lambda **more: folder("dead", *[atomic(at, data_type, file, deadband=5.0, **more) for at, data_type, file, _ in lists])  # noqa: E731
+    create(box, dead(enabled=True))
+    paths = [f"{box}/dead/{at}" for at, *_ in lists]
+    C.page.evaluate(RUN_SCRIPT, [project, f"system.tag.writeBlocking({paths!r}, {[wrote for *_, wrote in lists]!r})", C.csrf])
+    time.sleep(.5)
+    # The gateway holds the reading back for most of them, not for all: a list that it has not read yet has no deadband to go by
+    held = sum(each["value"] != wrote for each, (*_, wrote) in zip(read_values(*paths), lists))
+    had = [local(path).get("value") for path in paths] == [wrote for *_, wrote in lists]
+    r = import_json(box, [dead()], "Overwrite")
+    seen = [[local(path).get("value") == file, path, local(path).get("value")] for path, (_, _, file, _) in zip(paths, lists)]
+    record("an import with Overwrite over a list with a deadband, of one number or of two, which a script wrote to, stores what the file has",
+           held > 0 and had and ok(r) is True and all(each[0] for each in seen), [held, had, r["text"][:200], [each for each in seen if not each[0]][:5]])
 
     # A table that is emptied
     table = lambda n: {"columns": [{"name": "a", "type": "java.lang.Integer"}], "rows": [[n]]}  # noqa: E731
@@ -3900,8 +3905,11 @@ def editor_checks():
         clean = until(lambda: not dirty_tab(), 6)
         seen.append([bool(done) and bool(clean) and page.locator("[role=alertdialog],[role=dialog]").count() == 0 and field("Value", "Value").input_value() == "70000"
                      and read_values(member)[0]["value"] == 70000, step, notice(), field("Value", "Value").input_value(), edit(member)["local_obj"]])
+        if page.locator("[role=alertdialog],[role=dialog]").count():
+            page.keyboard.press("Escape")
+            break
     record("...one with room for it is saved, the field shows the value that is stored, and neither the next save nor the Reset of the Data Type in that tab meets a conflict",
-           all(each[0] for each in seen), [each for each in seen if not each[0]])
+           len(seen) == 3 and all(each[0] for each in seen), [each for each in seen if not each[0]])
     close_all_tabs()
     create(FP, {"name": "has", "tagType": "UdtInstance", "typeId": name + "4"}, "Overwrite")  # the value is the definition's again
     told, _ = import_file({"tags": [{"name": "has", "tagType": "UdtInstance", "typeId": name + "4", "tags": [{"name": "m", "tagType": "AtomicTag", "dataType": "Int2"}]}]}, "MergeOverwrite")
